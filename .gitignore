@@ -9,3 +9,4 @@ __pycache__/
 *.pcap
 *.pcap.part
 .env
+.pytest-tmp/
