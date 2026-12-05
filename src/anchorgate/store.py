@@ -1,0 +1,113 @@
+"""SQLite storage for session predictions, alerts and processed pcap files."""
+
+from __future__ import annotations
+
+import json
+import sqlite3
+import threading
+import time
+from pathlib import Path
+
+SCHEMA = """
+CREATE TABLE IF NOT EXISTS sessions (
+  session_id TEXT PRIMARY KEY,
+  client_ip TEXT, window_start REAL, window_end REAL,
+  decision TEXT, top_label TEXT, probabilities TEXT, prediction_set TEXT,
+  outlier_score REAL, model_version TEXT, pcap_file TEXT, created_at REAL
+);
+CREATE TABLE IF NOT EXISTS alerts (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  created_at REAL, session_id TEXT UNIQUE, client_ip TEXT,
+  window_start REAL, window_end REAL, decision TEXT, severity TEXT,
+  reason TEXT, model_version TEXT
+);
+CREATE TABLE IF NOT EXISTS processed_files (
+  path TEXT PRIMARY KEY, processed_at REAL, sessions INTEGER
+);
+CREATE INDEX IF NOT EXISTS idx_alerts_created ON alerts(created_at);
+"""
+
+
+class Store:
+    def __init__(self, path: str | Path):
+        Path(path).parent.mkdir(parents=True, exist_ok=True)
+        self._lock = threading.Lock()
+        self.conn = sqlite3.connect(str(path), check_same_thread=False)
+        self.conn.row_factory = sqlite3.Row
+        self.conn.executescript(SCHEMA)
+        self.conn.commit()
+
+    # --- writes -------------------------------------------------------------
+    def upsert_session(self, rec: dict) -> None:
+        with self._lock:
+            self.conn.execute(
+                "INSERT OR REPLACE INTO sessions VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",
+                (
+                    rec["session_id"], rec["client_ip"], rec["window_start"], rec["window_end"],
+                    rec["decision"], rec["top_label"], json.dumps(rec["probabilities"]),
+                    json.dumps(rec["prediction_set"]), rec["outlier_score"], rec["model_version"],
+                    rec.get("pcap_file", ""), time.time(),
+                ),
+            )
+            self.conn.commit()
+
+    def add_alert(self, rec: dict, severity: str, reason: str) -> None:
+        with self._lock:
+            self.conn.execute(
+                "INSERT OR REPLACE INTO alerts (created_at, session_id, client_ip, window_start, window_end, "
+                "decision, severity, reason, model_version) VALUES (?,?,?,?,?,?,?,?,?)",
+                (time.time(), rec["session_id"], rec["client_ip"], rec["window_start"], rec["window_end"],
+                 rec["decision"], severity, reason, rec["model_version"]),
+            )
+            self.conn.commit()
+
+    def mark_processed(self, path: str, sessions: int) -> None:
+        with self._lock:
+            self.conn.execute("INSERT OR REPLACE INTO processed_files VALUES (?,?,?)", (path, time.time(), sessions))
+            self.conn.commit()
+
+    # --- reads --------------------------------------------------------------
+    def is_processed(self, path: str) -> bool:
+        return self.conn.execute("SELECT 1 FROM processed_files WHERE path=?", (path,)).fetchone() is not None
+
+    def alerts(self, since: float | None = None, decision: str | None = None, limit: int = 100) -> list[dict]:
+        q, args = "SELECT * FROM alerts WHERE 1=1", []
+        if since is not None:
+            q += " AND created_at >= ?"
+            args.append(since)
+        if decision:
+            q += " AND decision = ?"
+            args.append(decision)
+        q += " ORDER BY id DESC LIMIT ?"
+        args.append(limit)
+        return [dict(r) for r in self.conn.execute(q, args).fetchall()]
+
+    def alert(self, alert_id: int) -> dict | None:
+        r = self.conn.execute("SELECT * FROM alerts WHERE id=?", (alert_id,)).fetchone()
+        return dict(r) if r else None
+
+    def sessions(self, client_ip: str | None = None, limit: int = 100) -> list[dict]:
+        q, args = "SELECT * FROM sessions", []
+        if client_ip:
+            q += " WHERE client_ip = ?"
+            args.append(client_ip)
+        q += " ORDER BY window_start DESC LIMIT ?"
+        args.append(limit)
+        rows = []
+        for r in self.conn.execute(q, args).fetchall():
+            d = dict(r)
+            d["probabilities"] = json.loads(d["probabilities"])
+            d["prediction_set"] = json.loads(d["prediction_set"])
+            d.pop("created_at", None)
+            rows.append(d)
+        return rows
+
+    def counts(self) -> dict:
+        c = self.conn
+        last = c.execute("SELECT MAX(processed_at) FROM processed_files").fetchone()[0]
+        return {
+            "pcaps_processed": c.execute("SELECT COUNT(*) FROM processed_files").fetchone()[0],
+            "last_processed_at": last,
+            "sessions_total": c.execute("SELECT COUNT(*) FROM sessions").fetchone()[0],
+            "alerts_total": c.execute("SELECT COUNT(*) FROM alerts").fetchone()[0],
+        }

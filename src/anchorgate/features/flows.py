@@ -1,0 +1,125 @@
+"""pcap -> packet table -> flow table.
+
+Only metadata is used: timestamps, addresses, ports, payload sizes, direction,
+and the SNI from the ClientHello. Column definitions live in docs/DATA_SPEC.md.
+"""
+
+from __future__ import annotations
+
+import json
+import socket
+from pathlib import Path
+
+import dpkt
+import numpy as np
+import pandas as pd
+
+from anchorgate.features.tls import parse_sni
+
+FIRST_N = 32  # number of leading non-empty packets kept per flow for sequence models
+
+PACKET_COLUMNS = ["ts", "flow_key", "client_ip", "server_ip", "client_port", "server_port", "dir", "size", "pcap_file"]
+
+
+def _ip(b: bytes) -> str:
+    return socket.inet_ntoa(b)
+
+
+def read_packets(pcap_path: str | Path, tls_ports: list[int]) -> tuple[pd.DataFrame, dict[str, str]]:
+    """Return (packets, sni_by_flow).
+
+    packets: one row per TCP packet with payload > 0 on a TLS port.
+    dir = +1 client->server (up), -1 server->client (down).
+    The client is the side that is not on a TLS port.
+    """
+    rows = []
+    sni_by_flow: dict[str, str] = {}
+    ports = set(tls_ports)
+    name = Path(pcap_path).name
+    with open(pcap_path, "rb") as fh:
+        try:
+            reader = dpkt.pcap.Reader(fh)
+        except ValueError:
+            return pd.DataFrame(columns=PACKET_COLUMNS), {}
+        for ts, buf in reader:
+            try:
+                eth = dpkt.ethernet.Ethernet(buf)
+            except (dpkt.dpkt.NeedData, dpkt.dpkt.UnpackError):
+                continue
+            ip = eth.data
+            if not isinstance(ip, dpkt.ip.IP) or ip.p != dpkt.ip.IP_PROTO_TCP:
+                continue
+            tcp = ip.data
+            if not isinstance(tcp, dpkt.tcp.TCP):
+                continue
+            payload_len = ip.len - ip.hl * 4 - tcp.off * 4
+            if tcp.dport in ports:
+                client, server, cport, sport, d = _ip(ip.src), _ip(ip.dst), tcp.sport, tcp.dport, 1
+            elif tcp.sport in ports:
+                client, server, cport, sport, d = _ip(ip.dst), _ip(ip.src), tcp.dport, tcp.sport, -1
+            else:
+                continue
+            key = f"{client}:{cport}-{server}:{sport}"
+            if d == 1 and key not in sni_by_flow and tcp.data[:1] == b"\x16":
+                sni = parse_sni(bytes(tcp.data))
+                if sni:
+                    sni_by_flow[key] = sni
+            if payload_len <= 0:
+                continue
+            rows.append((float(ts), key, client, server, cport, sport, d, int(payload_len), name))
+    df = pd.DataFrame(rows, columns=PACKET_COLUMNS)
+    return df, sni_by_flow
+
+
+def attach_sni(packets: pd.DataFrame, sni_by_flow: dict[str, str]) -> pd.DataFrame:
+    packets = packets.copy()
+    packets["sni"] = packets["flow_key"].map(sni_by_flow).fillna("")
+    return packets
+
+
+def build_flows(packets: pd.DataFrame) -> pd.DataFrame:
+    """One row per TCP connection (flow_key) with summary stats and the first-N signed size sequence."""
+    if packets.empty:
+        return pd.DataFrame()
+    out = []
+    for key, g in packets.sort_values("ts").groupby("flow_key", sort=False):
+        up = g[g["dir"] == 1]
+        down = g[g["dir"] == -1]
+        head = g.head(FIRST_N)
+        iat = np.diff(head["ts"].to_numpy(), prepend=head["ts"].iloc[0])
+        out.append(
+            {
+                "flow_key": key,
+                "client_ip": g["client_ip"].iloc[0],
+                "server_ip": g["server_ip"].iloc[0],
+                "client_port": int(g["client_port"].iloc[0]),
+                "server_port": int(g["server_port"].iloc[0]),
+                "sni": g["sni"].iloc[0] if "sni" in g else "",
+                "start_ts": float(g["ts"].min()),
+                "end_ts": float(g["ts"].max()),
+                "duration": float(g["ts"].max() - g["ts"].min()),
+                "pkts_up": int(len(up)),
+                "pkts_down": int(len(down)),
+                "bytes_up": int(up["size"].sum()),
+                "bytes_down": int(down["size"].sum()),
+                "first_sizes": json.dumps((head["size"] * head["dir"]).astype(int).tolist()),
+                "first_iats": json.dumps([round(float(x), 6) for x in iat]),
+                "pcap_file": g["pcap_file"].iloc[0],
+            }
+        )
+    return pd.DataFrame(out)
+
+
+def load_pcaps(paths: list[Path], tls_ports: list[int]) -> pd.DataFrame:
+    """Read several pcaps into one packet table with SNI attached.
+
+    SNI is looked up across all files, because a long keep-alive connection can
+    start in one file and continue in the next.
+    """
+    frames, sni_all = [], {}
+    for p in sorted(paths):
+        df, sni = read_packets(p, tls_ports)
+        frames.append(df)
+        sni_all.update(sni)
+    packets = pd.concat(frames, ignore_index=True) if frames else pd.DataFrame(columns=PACKET_COLUMNS)
+    return attach_sni(packets, sni_all)

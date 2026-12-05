@@ -1,0 +1,183 @@
+# Deployment: local Docker test, then Raspberry Pi
+
+Two phases:
+
+1. **Phase 1, local Docker:** the whole lab (gateway, mock AI services, 5 traffic clients) runs on one laptop. Use it to check the pipeline end to end.
+2. **Phase 2, Raspberry Pi:** the Pi becomes the real Wi-Fi gateway for lab laptops, captures their traffic and runs detection.
+
+A native no-Docker run (`scripts/local_smoke.py`) also exists for Linux machines and CI.
+
+---
+
+## Phase 1: local Docker test
+
+### 1.1 Requirements
+
+- Docker Engine 24+ with Compose v2 (Linux), or Docker Desktop with the WSL2 backend (Windows/macOS).
+- About 2 GB free disk and 2 CPU cores.
+- No API keys and no internet access to AI providers are needed; everything is mocked.
+
+### 1.2 One-command smoke test
+
+```bash
+./scripts/docker_smoke.sh 6        # 6 minutes of traffic, then extract -> label -> train -> API
+```
+
+On Windows, run it from a WSL2 shell in the repo folder, or run the steps in 1.3 from PowerShell.
+
+Expected output (counts vary between runs):
+
+```
+packets=26024 sessions=90 -> /data/sessions.csv
+anchors=807 sessions=90 labels={'benign': 36, 'A': 18, 'C': 18, 'B': 17, '(unlabeled)': 1}
+{"macro_f1_top": ..., "conformal_coverage": ..., ...}
+{"model_loaded":true, ..., "pcaps_processed":6, ...}
+[smoke] PASS.
+```
+
+These numbers come from mock traffic. They show the pipeline works, nothing more.
+
+### 1.3 Step by step
+
+```bash
+# 1. Build and start the lab. TIME_SCALE < 1 makes clients sleep less (denser traffic).
+TIME_SCALE=0.15 docker compose up -d --build
+docker compose ps                      # 7 services Up
+docker compose logs -f gateway         # "[gateway] ... forwarding+NAT on" and "[capture] iface=eth0"
+
+# 2. Let it run for 5 to 10 minutes. Pcaps appear in ./data/pcap, anchors in ./data/anchors.
+
+# 3. Stop traffic so the last pcap is closed.
+docker compose stop agent-research agent-coding emulator-a emulator-b emulator-c gateway
+
+# 4. Build features, label, train.
+docker compose run --rm tools anchorgate extract --pcap-dir /data/pcap --out /data/sessions.csv --flows-out /data/flows.csv --window 20
+docker compose run --rm tools anchorgate label --sessions /data/sessions.csv --anchors /data/anchors --out /data/labeled.csv
+docker compose run --rm tools anchorgate train --labeled /data/labeled.csv --model-out /data/models/baseline.joblib --metrics-out /data/metrics.json
+
+# 5. Start the API (it processes every pcap in /data/pcap).
+docker compose --profile detect up -d api
+curl localhost:8080/api/v1/status
+curl "localhost:8080/api/v1/alerts?limit=5"
+# Swagger UI: http://localhost:8080/docs
+
+# 6. Clean up.
+docker compose --profile detect down
+```
+
+Use a short window (`--window 20`) for short runs so there are enough sessions. Use the default 60 s for real data.
+
+### 1.4 How the Docker network works
+
+- `lab` network (172.28.0.0/24, internal): the 5 clients and the gateway's lab side (`.2`).
+- `wan` network (172.29.0.0/24): the gateway's wan side (`.2`), the mock server (`.10`) and the API.
+- Clients resolve `api.mockllm.test`, `mcp.mocktools.test` and `files.mockcdn.test` to the gateway (`extra_hosts`). The gateway DNATs TCP 443 to the mock server and masquerades.
+- Capture runs on the gateway's lab interface, so client IPs are visible before NAT, as on the Pi.
+- Why DNAT and not plain routing: Docker 28+ drops packets on one bridge that are addressed to a container on another bridge (ADR-006). The captured TLS metadata is the same.
+
+### 1.5 Troubleshooting
+
+| Symptom | Cause | Fix |
+|---|---|---|
+| `data/anchors` stays empty | Clients cannot reach the mock server | `docker compose logs gateway` should show `forwarding+NAT on, tcp [443] -> 172.29.0.10`; check `docker compose logs mock-llm` |
+| `iptables: Permission denied` in gateway | Missing capability | Keep `cap_add: [NET_ADMIN, NET_RAW]` |
+| `IP forwarding is off` | sysctl not applied | Keep `sysctls: net.ipv4.ip_forward: "1"` |
+| `need at least 2 classes` in train | Too little traffic | Run longer or use `--window 20` |
+| Subnet conflict on start | 172.28/172.29 already used | Change the subnets and IPs in `docker-compose.yml` consistently |
+| API shows `model_loaded: false` | No model at `/data/models/baseline.joblib` | Run step 4 first; the API loads the model within 5 s of it appearing |
+
+---
+
+## Phase 2: Raspberry Pi gateway
+
+> The Pi steps below follow standard Raspberry Pi OS (Bookworm) tooling. They have not been run on your specific Pi yet, so check each step's output. Record anything that differs in this file (task OPS-01).
+
+### 2.1 Hardware and network
+
+```
+lab laptops (Wi-Fi) ──► Pi wlan0 (hotspot "AnchorGate-Lab", NAT) ──► Pi eth0 ──► router / internet
+                                │
+                                └─ capture + api containers (host network)
+```
+
+- Raspberry Pi 4 (4 GB+) or Pi 5, 32 GB+ microSD or USB SSD, Ethernet uplink.
+- Only team laptops join the hotspot (EMULATION_AND_ETHICS section 4).
+
+### 2.2 Base setup
+
+```bash
+# Raspberry Pi OS Lite 64-bit (Bookworm). Then:
+sudo apt update && sudo apt full-upgrade -y
+sudo timedatectl set-ntp true            # clocks must be synced for anchors
+curl -fsSL https://get.docker.com | sh   # official Docker convenience script
+sudo usermod -aG docker $USER && newgrp docker
+git clone <your repo url> anchorgate && cd anchorgate
+```
+
+### 2.3 Make the Pi a Wi-Fi gateway
+
+Bookworm uses NetworkManager. A hotspot connection with IPv4 "shared" gives DHCP and NAT to `eth0`:
+
+```bash
+sudo nmcli device wifi hotspot ifname wlan0 ssid AnchorGate-Lab password '<strong password>'
+nmcli connection show                    # note the hotspot connection name, e.g. "Hotspot"
+sudo nmcli connection modify Hotspot connection.autoconnect yes
+ip addr show wlan0                       # typically 10.42.0.1/24
+```
+
+Give each lab laptop a fixed address (one actor per IP keeps labels clean). Either set a static IP on each laptop inside 10.42.0.0/24, or add dnsmasq host entries under `/etc/NetworkManager/dnsmasq-shared.d/`.
+
+### 2.4 Run capture and API
+
+```bash
+CAPTURE_IFACE=wlan0 docker compose -f docker-compose.pi.yml up -d --build
+docker compose -f docker-compose.pi.yml logs -f capture   # "[capture] iface=wlan0"
+```
+
+### 2.5 Collect lab data through the Pi
+
+On each lab laptop (joined to `AnchorGate-Lab`):
+
+- **Mock mode (first test):** run `anchorgate mock-llm --certs ./certs --port 443` on one laptop on the **eth0 side** of the Pi, so traffic crosses the Pi. Point the other laptops' hosts file at it for the three `*.test` names, copy `certs/ca.pem` to them, and run `anchorgate lab-client --role <role>` with `ANCHORGATE_CA` and `ANCHORGATE_ANCHOR_DIR` set.
+- **Real agents (DATA-02):** run the agent frameworks with their anchor wrappers, against team-owned accounts.
+
+Then copy anchors and pcaps to a training laptop:
+
+```bash
+rsync -av pi@<pi-ip>:anchorgate/data/pcap/ data/pcap/
+rsync -av <laptop>:anchors/ data/anchors/
+```
+
+### 2.6 Train on a laptop, deploy to the Pi
+
+```bash
+anchorgate extract --pcap-dir data/pcap --out data/sessions.csv
+anchorgate label --sessions data/sessions.csv --anchors data/anchors --out data/labeled.csv
+anchorgate train --labeled data/labeled.csv --model-out data/models/baseline.joblib
+scp data/models/baseline.joblib pi@<pi-ip>:anchorgate/data/models/
+```
+
+The Pi API loads the model within 5 s. Check it:
+
+```bash
+curl http://<pi-ip>:8080/api/v1/status
+curl "http://<pi-ip>:8080/api/v1/alerts?limit=5"
+```
+
+### 2.7 Performance check (EVALUATION E7)
+
+```bash
+docker stats --no-stream
+du -sh data/pcap
+time anchorgate detect --pcap data/pcap/<one file>.pcap --model data/models/baseline.joblib --db /tmp/t.db
+```
+
+### 2.8 Pi troubleshooting
+
+| Symptom | Fix |
+|---|---|
+| Laptops get no IP | `nmcli connection up Hotspot`; check `journalctl -u NetworkManager` |
+| Laptops have no internet | Check that `eth0` has a route: `ip route` |
+| Capture sees nothing | `CAPTURE_IFACE` must be the hotspot interface (`wlan0`); the container needs `NET_RAW` and host networking |
+| Clock skew between Pi and laptops | `timedatectl status` on all machines; anchors need ±0.5 s |
+| SD card filling up | Reduce retention: delete processed pcaps older than N days (task OPS-02) |

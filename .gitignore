@@ -1,0 +1,11 @@
+data/
+!data/.gitkeep
+__pycache__/
+*.pyc
+*.egg-info/
+.pytest_cache/
+.venv/
+*.joblib
+*.pcap
+*.pcap.part
+.env

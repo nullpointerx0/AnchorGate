@@ -1,0 +1,25 @@
+# Raspberry Pi deployment (see docs/DEPLOYMENT.md, Phase 2).
+# The Pi itself is the router (Wi-Fi hotspot with NAT, set up once with nmcli).
+# These containers only capture and analyse; they use the host network so they
+# can see the real Wi-Fi interface.
+#
+#   CAPTURE_IFACE=wlan0 docker compose -f docker-compose.pi.yml up -d --build
+name: anchorgate-pi
+
+services:
+  capture:
+    build: .
+    image: anchorgate:pi
+    network_mode: host
+    cap_add: [NET_RAW]
+    volumes: ["./data:/data"]
+    command: anchorgate capture --iface ${CAPTURE_IFACE:-wlan0} --out-dir /data/pcap --rotate ${ROTATE_SECONDS:-60}
+    restart: unless-stopped
+
+  api:
+    image: anchorgate:pi
+    network_mode: host
+    volumes: ["./data:/data"]
+    command: anchorgate serve --db /data/anchorgate.db --model /data/models/baseline.joblib --pcap-dir /data/pcap --port 8080
+    depends_on: [capture]
+    restart: unless-stopped

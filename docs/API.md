@@ -1,0 +1,250 @@
+# API specification
+
+This document has three parts:
+
+1. **Internal module interfaces:** how capture, features, labeling, models and detection pass data.
+2. **CLI:** the `anchorgate` command.
+3. **External REST API:** served by the gateway for analysts, dashboards and SIEMs.
+
+Table columns referenced here are defined in [DATA_SPEC.md](DATA_SPEC.md).
+
+---
+
+## 1. Internal module interfaces
+
+Rule: modules exchange **pandas DataFrames** for tables and **pydantic models** (`schemas.py`) for records that cross a process boundary. Keep these signatures stable; if you change one, update this file and the tests.
+
+### 1.1 Capture: `anchorgate.capture`
+
+```python
+capture(iface: str, out_dir: str | Path, rotate_s: float = 60.0, duration_s: float | None = None) -> None
+```
+Captures every frame on `iface` until SIGTERM/SIGINT or `duration_s`. Writes `<iface>-<UTC stamp>-<ms>.pcap.part` and renames it to `.pcap` on rotation or stop. TLS handshake packets are kept up to 2048 bytes; other packets are truncated to 96 bytes. The original length is always recorded. On `lo`, duplicate outgoing copies are dropped.
+
+`RotatingPcapWriter(out_dir, rotate_s, prefix)` with `.write(ts, frame, orig_len)`, `.close() -> Path | None` and `.flush()` is reusable for synthetic data.
+
+### 1.2 Network setup (Docker lab): `anchorgate.netsetup`
+
+```python
+setup_gateway(lab_ip: str, wan_ip: str, dnat_to: str | None = None, dnat_ports=(443,)) -> str  # returns lab iface name
+setup_client(gateway_ip: str) -> None                                                         # default route via gateway
+iface_for_ip(ip: str) -> str
+```
+
+### 1.3 Features: `anchorgate.features`
+
+```python
+tls.parse_sni(payload: bytes) -> str | None
+
+flows.read_packets(pcap_path, tls_ports: list[int]) -> tuple[pd.DataFrame, dict[str, str]]  # (packets, sni_by_flow)
+flows.attach_sni(packets, sni_by_flow) -> pd.DataFrame                                       # adds column "sni"
+flows.load_pcaps(paths: list[Path], tls_ports) -> pd.DataFrame                               # many files, SNI shared across files
+flows.build_flows(packets) -> pd.DataFrame                                                   # flow table
+
+sessions.build_sessions(packets, settings: Settings | None = None, require_ai: bool = True) -> pd.DataFrame
+sessions.FEATURE_COLUMNS: list[str]   # model input columns, in order
+sessions.META_COLUMNS: list[str]
+```
+
+### 1.4 Labeling: `anchorgate.labeling`
+
+```python
+load_anchors(anchor_dir) -> pd.DataFrame                        # columns = schemas.Anchor fields
+label_sessions(sessions, anchors, slack_s=1.0) -> pd.DataFrame  # adds label, n_anchors, label_purity
+label_flows(flows, anchors, slack_s=1.0) -> pd.DataFrame        # adds label
+```
+
+### 1.5 Models: `anchorgate.models`
+
+The **model bundle** is a dict saved with joblib. Any model, baseline or deep, must produce this structure so `detect.py` works unchanged:
+
+| Key | Type | Meaning |
+|---|---|---|
+| `clf` | object with `predict_proba(X) -> ndarray[n, k]` | The classifier (deep models wrap an ONNX session, see ML-06) |
+| `classes` | `list[str]` | Column order of `predict_proba` |
+| `features` | `list[str]` | Input columns, in order |
+| `qhat` | `float` | Conformal threshold |
+| `alpha` | `float` | Target miscoverage |
+| `window_s` | `float` | Session window used in training |
+| `iforest`, `iforest_threshold` | object with `score_samples`, `float` | Open-set check |
+| `version` | `str` | e.g. `baseline-0.1.0-<unix time>` |
+| `trained_at` | `float` | Unix time |
+| `metrics` | `dict` | Test metrics from training |
+
+```python
+baseline.train(labeled: pd.DataFrame, alpha=0.1, seed=0) -> tuple[dict, dict]  # (bundle, metrics)
+baseline.predict(bundle, sessions) -> pd.DataFrame  # session_id, decision, top_label, probabilities, prediction_set, outlier_score
+baseline.evaluate(bundle, test) -> dict
+baseline.chrono_split(df, fracs=(0.6, 0.2, 0.2)) -> (train, calib, test)
+baseline.beacon_heuristic(df, cv_threshold=0.25, min_requests=3) -> np.ndarray[bool]
+baseline.save(bundle, path) / baseline.load(path)
+
+conformal.calibrate(probs, y_idx, alpha) -> float
+conformal.prediction_sets(probs, qhat) -> list[list[int]]
+conformal.coverage(sets, y_idx) -> float
+```
+
+### 1.6 Detection and storage
+
+```python
+detect.Detector(model_path, store: Store, settings=None)
+  .process_file(path) -> dict   # {"pcap_path", "sessions", "alerts", "decisions": {decision: count}}
+  .process_new(pcap_dir) -> list[dict]   # every *.pcap not yet in processed_files
+  .version -> str
+
+store.Store(db_path)
+  .upsert_session(rec) / .add_alert(rec, severity, reason) / .mark_processed(path, sessions)
+  .alerts(since=None, decision=None, limit=100) / .alert(id) / .sessions(client_ip=None, limit=100) / .counts()
+```
+
+### 1.7 Lab clients: `anchorgate.lab.clients`
+
+```python
+Lab(role: "benign" | "A" | "B" | "C")
+  .llm(messages, max_tokens, stream=True) -> str
+  .tool(name, args) -> str
+  .request(event, kind: "llm" | "mcp" | "upload", method, path, body=None, stream=False) -> bytes  # writes one anchor
+run_benign(lab, profile="research" | "coding"), run_emulator_a(lab, poll_s=30), run_emulator_b(lab, cycle_s=90), run_emulator_c(lab)
+```
+
+Every request writes exactly one anchor line (`schemas.Anchor`). New lab programs must reuse `Lab.request` so anchoring and the safety guard stay in one place.
+
+---
+
+## 2. CLI
+
+`anchorgate <command> [options]`. All paths below are examples.
+
+| Command | Purpose | Key options |
+|---|---|---|
+| `capture` | Capture an interface to rotating pcaps (Linux, needs CAP_NET_RAW) | `--iface`, `--out-dir`, `--rotate 60`, `--duration` |
+| `gateway` | Docker lab gateway: forwarding + NAT (+ DNAT), then capture | `--lab-ip`, `--wan-ip`, `--dnat-to`, `--out-dir`, `--rotate` |
+| `extract` | pcaps -> session CSV (and optional flow CSV) | `--pcap` (repeatable) or `--pcap-dir`, `--out`, `--flows-out`, `--window` |
+| `label` | Join anchors to sessions (lab only) | `--sessions`, `--anchors`, `--out`, `--flows`, `--flows-out` |
+| `train` | Train a baseline bundle | `--labeled`, `--model-out`, `--metrics-out`, `--alpha 0.1`, `--seed 0` |
+| `detect` | pcaps -> predictions + alerts in SQLite | `--pcap`/`--pcap-dir`, `--model`, `--db` |
+| `serve` | REST API + background detection on new pcaps | `--db`, `--model`, `--pcap-dir`, `--host 0.0.0.0`, `--port 8080`, `--no-watch` |
+| `mock-llm` | Mock LLM/MCP/upload services over TLS (lab only) | `--certs`, `--host`, `--port 443` |
+| `lab-client` | Run a lab traffic generator (lab only) | `--role benign\|A\|B\|C`, `--profile research\|coding`, `--gateway` |
+| `certs` | Generate the lab CA + server cert | `--out` |
+
+Example end-to-end run:
+
+```bash
+anchorgate extract --pcap-dir data/pcap --out data/sessions.csv --flows-out data/flows.csv --window 20
+anchorgate label   --sessions data/sessions.csv --anchors data/anchors --out data/labeled.csv
+anchorgate train   --labeled data/labeled.csv --model-out data/models/baseline.joblib --metrics-out data/metrics.json
+anchorgate detect  --pcap-dir data/pcap --model data/models/baseline.joblib --db data/anchorgate.db
+anchorgate serve   --db data/anchorgate.db --model data/models/baseline.joblib --pcap-dir data/pcap
+```
+
+---
+
+## 3. External REST API
+
+- Base URL: `http://<gateway>:8080/api/v1`
+- Format: JSON (SIEM export is newline-delimited JSON)
+- Auth: none in the starter. Expose on the lab network only. Token auth is task OPS-03.
+- Interactive docs: FastAPI serves `/docs` (Swagger UI) and `/openapi.json` automatically.
+- Times are Unix seconds (float).
+
+### 3.1 Endpoints
+
+| Method | Path | Description |
+|---|---|---|
+| GET | `/health` | Liveness |
+| GET | `/status` | Model and processing status |
+| GET | `/alerts` | List alerts (newest first) |
+| GET | `/alerts/{id}` | One alert |
+| GET | `/alerts/export.jsonl` | Alerts as NDJSON for SIEM ingestion |
+| GET | `/sessions` | Recent session predictions |
+| POST | `/detect` | Run detection on one pcap inside the pcap directory (lab use) |
+
+### 3.2 `GET /health`
+
+```json
+{"status": "ok", "version": "0.1.0"}
+```
+
+### 3.3 `GET /status`
+
+```json
+{
+  "model_loaded": true,
+  "model_version": "baseline-0.1.0-1793950409",
+  "pcap_dir": "/data/pcap",
+  "pcaps_processed": 7,
+  "last_processed_at": 1793950512.4,
+  "sessions_total": 118,
+  "alerts_total": 41
+}
+```
+
+### 3.4 `GET /alerts`
+
+Query parameters: `since` (Unix time, optional), `decision` (`A`, `B`, `C` or `unknown`, optional), `limit` (1 to 1000, default 100).
+
+```json
+[
+  {
+    "id": 12,
+    "created_at": 1793950501.2,
+    "session_id": "172.28.0.13@1793950440",
+    "client_ip": "172.28.0.13",
+    "window_start": 1793950440.0,
+    "window_end": 1793950460.0,
+    "decision": "A",
+    "severity": "high",
+    "reason": "class A (p=0.97, conformal set=['A'])",
+    "model_version": "baseline-0.1.0-1793950409"
+  }
+]
+```
+
+Severity: `high` for `A`/`B`/`C`; `low` for `unknown`. `benign` and `undecided` do not create alerts; they appear in `/sessions`.
+
+### 3.5 `GET /alerts/{id}`
+
+Same object as one element of `/alerts`. `404` if not found.
+
+### 3.6 `GET /alerts/export.jsonl`
+
+Query: `since`, `limit` (default 1000). Response `text/plain`, one alert JSON object per line. Point a SIEM file/HTTP collector at this endpoint.
+
+### 3.7 `GET /sessions`
+
+Query: `client_ip` (optional), `limit` (default 100).
+
+```json
+[
+  {
+    "session_id": "172.28.0.11@1793950440",
+    "client_ip": "172.28.0.11",
+    "window_start": 1793950440.0,
+    "window_end": 1793950460.0,
+    "decision": "benign",
+    "top_label": "benign",
+    "probabilities": {"A": 0.01, "B": 0.0, "C": 0.02, "benign": 0.97},
+    "prediction_set": ["benign"],
+    "outlier_score": -0.41,
+    "model_version": "baseline-0.1.0-1793950409",
+    "pcap_file": "/data/pcap/eth0-20261106T074110-411.pcap"
+  }
+]
+```
+
+### 3.8 `POST /detect`
+
+Request: `{"pcap_path": "/data/pcap/eth0-20261106T074110-411.pcap"}`
+
+Response: `{"pcap_path": "...", "sessions": 9, "alerts": 4, "decisions": {"benign": 3, "A": 2, "C": 2, "undecided": 2}}`
+
+Errors: `400` path outside the pcap directory; `404` file missing; `503` no model loaded.
+
+### 3.9 Error format
+
+FastAPI default: `{"detail": "<message>"}` with the HTTP status code.
+
+### 3.10 Versioning
+
+The path carries the major version (`/api/v1`). Adding fields is allowed; removing or renaming fields needs `/api/v2`.

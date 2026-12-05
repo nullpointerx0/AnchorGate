@@ -1,0 +1,141 @@
+# Data specification
+
+Defines every table, file and feature. Code must match this file; if you change one, change both.
+
+## 1. Raw capture (pcap)
+
+- Format: classic pcap, little-endian, microsecond timestamps, linktype 1 (Ethernet).
+- File name: `<iface>-<YYYYMMDDTHHMMSS>-<ms>.pcap`. In-progress files end in `.pcap.part` and must be ignored.
+- Content policy: frames whose TCP payload starts with a TLS handshake record (`0x16 0x03`) are kept up to 2048 bytes so the SNI can be read; all other frames are truncated to 96 bytes (headers only). `orig_len` always holds the real length. Payloads are encrypted, and we never try to decrypt them.
+- Clock: all lab machines must be NTP-synced (anchors and pcaps are joined by time). In Docker all containers share the host clock.
+
+## 2. Anchor log (lab only)
+
+One JSON object per line in `data/anchors/<actor>.jsonl`. Pydantic model: `schemas.Anchor`.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `ts_start` | float | Unix time the request started (client side) |
+| `ts_end` | float | Unix time the response finished |
+| `src_ip` | str | Client IP as seen by the gateway (lab-side, before NAT) |
+| `actor` | str | Program instance, e.g. `agent-research`, `emulator-a` |
+| `label` | `benign` \| `A` \| `B` \| `C` | Ground-truth class |
+| `event` | str | `llm_call`, `tool_call`, `thread_create`, `c2_poll`, `c2_post`, `upload` |
+| `dst_host` | str | Hostname requested (becomes the SNI) |
+| `request_bytes` | int | Request body size (plaintext, before TLS) |
+| `response_bytes` | int | Response body size (plaintext) |
+| `run_id` | str | Random id per client process start |
+
+Rules: one line per HTTP request; written after the response completes; never contains secrets or prompt text.
+
+Real agent frameworks (DATA-02) must emit the same schema, through a wrapper around their HTTP client or an OpenTelemetry exporter that converts spans into this format.
+
+## 3. Packet table (in memory)
+
+Produced by `features.flows.read_packets` / `load_pcaps`. One row per TCP packet with payload > 0 on a TLS port.
+
+| Column | Type | Meaning |
+|---|---|---|
+| `ts` | float | Capture timestamp |
+| `flow_key` | str | `client_ip:client_port-server_ip:server_port` |
+| `client_ip`, `server_ip` | str | Client = the side not on a TLS port |
+| `client_port`, `server_port` | int | |
+| `dir` | int | +1 client->server (up), -1 server->client (down) |
+| `size` | int | TCP payload bytes, from IP total length minus headers |
+| `pcap_file` | str | Source file name |
+| `sni` | str | Server name of the flow ("" if unknown) |
+
+## 4. Flow table (`flows.csv`)
+
+Produced by `build_flows`. One row per TCP connection.
+
+| Column | Meaning |
+|---|---|
+| `flow_key`, `client_ip`, `server_ip`, `client_port`, `server_port`, `sni` | Identity |
+| `start_ts`, `end_ts`, `duration` | First and last payload packet |
+| `pkts_up`, `pkts_down`, `bytes_up`, `bytes_down` | Payload packet and byte counts |
+| `first_sizes` | JSON list of signed payload sizes of the first 32 payload packets (+up, -down): input for the flow encoder |
+| `first_iats` | JSON list of inter-arrival times (s) for the same packets |
+| `pcap_file` | First file the flow appeared in |
+| `label` | Added by `label_flows` (lab only) |
+
+## 5. Session table (`sessions.csv`, `labeled.csv`)
+
+Produced by `build_sessions`. A session = all TLS packets from one `client_ip` in one tumbling window `[k*W, (k+1)*W)`. Sessions without any AI-domain SNI are dropped.
+
+### 5.1 Meta columns
+
+| Column | Meaning |
+|---|---|
+| `session_id` | `<client_ip>@<window_start as int>` |
+| `client_ip` | |
+| `window_start`, `window_end` | Unix times |
+| `pcap_files` | `;`-joined source files |
+
+### 5.2 Features (`FEATURE_COLUMNS`, in model input order)
+
+Burst = consecutive packets in the same direction with gaps < `burst_gap_s` (0.25 s). Up-bursts approximate requests; down-bursts approximate responses (including streamed tokens).
+
+| # | Feature | Definition | Why it helps |
+|---|---|---|---|
+| 1 | `n_packets` | Payload packets in the window | Activity level |
+| 2 | `n_flows` | Distinct TCP connections | Connection reuse vs. new connections |
+| 3 | `n_sni` | Distinct non-empty SNIs | Agents use LLM + tools; B uses LLM + an upload host |
+| 4 | `ai_bytes_frac` | Bytes to AI domains / all bytes | B sends much of its data to a non-AI host |
+| 5 | `bytes_up` | Total upstream payload bytes | Prompt and context size, exfiltration |
+| 6 | `bytes_down` | Total downstream payload bytes | Response size |
+| 7 | `down_up_ratio` | bytes_down / max(1, bytes_up) | LLM answers are large; C2 polls are small |
+| 8 | `n_bursts_up` | Number of request bursts | Request count |
+| 9 | `n_bursts_down` | Number of response bursts | |
+| 10-12 | `burst_up_mean/std/max` | Stats of request burst sizes | Context growth, padding |
+| 13-15 | `burst_down_mean/std/max` | Stats of response burst sizes | Streaming vs. fixed replies |
+| 16 | `burst_down_dur_mean` | Mean duration of response bursts (s) | Token streaming takes time; C2 replies are instant |
+| 17 | `req_gap_mean` | Mean gap between request burst starts (s) | Loop speed |
+| 18 | `req_gap_std` | Std of those gaps | |
+| 19 | `req_gap_cv` | std / mean | Regularity: low = beacon-like |
+| 20 | `req_gap_min` | Smallest gap | |
+| 21 | `req_gap_max` | Largest gap | |
+| 22 | `req_size_slope` | Linear slope of request burst size over request index | Agents resend a growing context, so requests get bigger |
+| 23 | `active_frac` | Total burst time / window length | Busy vs. idle |
+
+Missing values are 0 (e.g. gap stats with fewer than 2 requests). There must be no NaN in `FEATURE_COLUMNS`.
+
+### 5.3 Label columns (lab only)
+
+| Column | Meaning |
+|---|---|
+| `label` | Majority anchor label, or "" if no anchor overlaps (excluded from training) |
+| `n_anchors` | Matching anchors |
+| `label_purity` | Share of matching anchors with the majority label (expect 1.0 when each IP is one actor) |
+
+## 6. Dataset layout for release (task DATA-05)
+
+```
+anchorgate-dataset-vX/
+  README.md            dataset card (section 8)
+  sessions.parquet     session table + labels (no raw pcaps)
+  flows.parquet        flow table + labels
+  anchors.parquet      anchors with src_ip pseudonymised
+  splits/              json lists of session_ids for each protocol in EVALUATION.md
+  runs.csv             run_id, framework, provider, model, task type, date, client OS
+```
+
+Raw pcaps are kept privately by the team and are not released (they contain lab IPs and handshakes).
+
+## 7. Collection protocol (per run)
+
+1. NTP-sync every machine; record the clock offset in `runs.csv`.
+2. One actor per source IP per run (keeps labels pure). On the Pi, give each laptop or VM a fixed DHCP lease.
+3. Record framework, version, provider, model and task type for every benign run.
+4. Run at least 30 minutes per actor per configuration.
+5. After the run: `extract`, then `label`. Check that `label_purity` is at least 0.95 and the unlabeled share is under 5%. Investigate if not.
+
+## 8. Dataset card fields
+
+Motivation; collection setup (hardware, network, dates); agent frameworks and versions; LLM providers and models; emulator descriptions (classes A/B/C) and their limits; class counts; known biases (lab network, few frameworks, mock vs. real providers); anonymisation; license; contacts; how to cite.
+
+## 9. Privacy and retention
+
+- Only lab traffic from team-owned devices is captured.
+- Pcaps are stored on team machines only and deleted after the project unless the team agrees otherwise.
+- Released tables contain no payloads, no prompts, no API keys and pseudonymised IPs.
