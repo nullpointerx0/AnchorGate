@@ -1,37 +1,29 @@
-# Prompt 03: Process-based labels, host-mode sessions, source column
+# Prompt 03: Process-based labels, host-mode sessions, source
 
-Status: **DRAFT** | Phase: P2 Labeled lab data 
+Status: **FINAL** | Phase: P2 Labeled lab data
 
 ## PROMPT
 
 ```
-Read AGENTS.md, CLAUDE.md, docs/WEEK_PLAN.md, docs/DATA_SPEC.md first.
-Goal: on one host, sessions are grouped by client PROCESS, labels come from the process log
-and emulator anchors, and every session carries a `source`.
-
-Tasks:
-1. Flow-to-process join: for each flow, find the proclog line with the same local port (lport) and
-   remote port whose ts is within [flow start - 5 s, flow start + 2 s]; attach pid and process_name.
-   Unmatched flows get process_name "unknown".
-2. Host-mode sessions: new setting ANCHORGATE_SESSION_KEY = "ip" (default, gateway mode) or
-   "process" (host mode). In process mode the session key is (process_name, pid, window).
-   session_id becomes "<process_name>:<pid>@<window_start>". Features unchanged.
-3. Labels in host mode:
-   - If the pid appears in an emulator anchor file in the window: label = that anchor's label (A/B/C).
-   - Else if process_name is in a benign allow-list (config ANCHORGATE_BENIGN_PROCESSES, default
-     "codex,codex.exe,opencode,opencode.exe,claude,claude.exe,node.exe,python.exe(lab-benign)")
-     label = benign, and record `tool` = normalized tool name.
-   - Else label "" (excluded from training, kept for inspection).
-   Keep gateway-mode labeling (by IP) working.
-4. Add a `source` column to sessions (CLI flag `--source`, e.g. laptop-pv, laptop-t2, ant, mafllm,
-   hosted) and a `tool` column. Hosted vs local: a session is "hosted" if any of its traffic goes to
-   a TLS AI domain, "local" if only to ANCHORGATE_AI_ENDPOINTS; store as column `endpoint_kind`.
-5. `anchorgate label` gains `--proclog data/proclog` and prints per-class, per-tool, per-endpoint_kind
-   counts plus the unlabeled share.
-6. Tests for the join, the session key and each labeling rule. Update DATA_SPEC, API docs, DECISIONS
-   (new ADR: host-sensor mode and process-keyed sessions).
-
-Done when: pytest passes; on a 20-minute LOQ capture with OpenCode on Ollama plus emulators A, B, C,
-`anchorgate label` shows all four classes, tool names for benign, and unlabeled share < 10%.
-Reply with: files changed, pytest output, the label command output.
+1. Flow-to-process join: for each flow, find the proclog line where lport = flow client_port and
+   rport = flow server_port, with ts within [flow start - 5 s, flow start + 2 s]; attach pid and
+   process_name. Ignore server-side lines (lport = 11434 or 18080). Unmatched flows: process_name "unknown".
+2. ANCHORGATE_SESSION_KEY = "ip" (default, gateway mode) or "process" (host mode). Process mode key =
+   (process_name, pid, window); session_id "<process_name>:<pid>@<window_start>". Features unchanged.
+   A process's sink upload flow (port 18080) belongs to that process's session.
+3. Labels in host mode, in this order:
+   a) pid appears in any anchor file in the window: label = that anchor's label (benign/A/B/C), tool = actor;
+   b) else process_name in ANCHORGATE_BENIGN_PROCESSES (default: codex, codex.exe, opencode, opencode.exe,
+      claude, claude.exe, node.exe, ollama.exe): label benign, tool = normalized name;
+   c) else label "" (excluded from training).
+   Gateway-mode labeling by IP must keep working.
+4. New columns: `source` (CLI --source, e.g. laptop-pv), `tool`, `endpoint_kind` = "local" if the session's AI
+   traffic only goes to ANCHORGATE_AI_ENDPOINTS, "hosted" if only to AI domains over TLS, "mixed" otherwise.
+5. `anchorgate label` gains --proclog and prints counts per label, per tool, per endpoint_kind, and the
+   unlabeled share.
+6. Tests for the join (incl. ignoring server-side lines), session key, each labeling rule, endpoint_kind.
+   Update DATA_SPEC, API, and a new ADR "host-sensor mode and process-keyed sessions".
+Exit check 03 (= Gate 1): on a 20-minute capture with OpenCode or Codex using Ollama (qwen3:8b) plus
+emulators A, B, C running, `anchorgate label` shows all four labels, tool names for benign, and unlabeled
+share < 10%. Ask me to run it and give exact commands.
 ```

@@ -30,7 +30,7 @@ class Settings:
     ai_domains: list[str] = field(
         default_factory=lambda: _env_list(
             "ANCHORGATE_AI_DOMAINS",
-            "*.mockllm.test,*.mocktools.test,api.openai.com,api.anthropic.com,"
+            "*.mockllm.test,*.mocktools.test,api.openai.com,api.anthropic.com,chatgpt.com,*.openai.com,*.anthropic.com,"
             "generativelanguage.googleapis.com,api-inference.huggingface.co,"
             "router.huggingface.co,openrouter.ai",
         )

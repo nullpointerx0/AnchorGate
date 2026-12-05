@@ -117,7 +117,7 @@ All settings live in `config.py` and can be overridden with environment variable
 | Variable | Default | Meaning |
 |---|---|---|
 | `ANCHORGATE_TLS_PORTS` | `443,8443` | Server ports treated as TLS services |
-| `ANCHORGATE_AI_DOMAINS` | mock domains + major LLM APIs | SNI patterns that count as AI channels (`*.` = any subdomain) |
+| `ANCHORGATE_AI_DOMAINS` | mock domains + major LLM APIs including `chatgpt.com`, `*.openai.com`, `*.anthropic.com` | SNI patterns that count as AI channels (`*.` = any subdomain) |
 | `ANCHORGATE_WINDOW_S` | `60` | Session window length (training value is stored in the bundle and wins at detection) |
 | `ANCHORGATE_BURST_GAP_S` | `0.25` | Max same-direction gap inside one burst |
 | `ANCHORGATE_ALPHA` | `0.1` | Conformal miscoverage target (CLI `--alpha` overrides) |

@@ -64,7 +64,7 @@ Produced by `build_flows`. One row per TCP connection.
 
 ## 5. Session table (`sessions.csv`, `labeled.csv`)
 
-Produced by `build_sessions`. A session = all TLS packets from one `client_ip` in one tumbling window `[k*W, (k+1)*W)`. Sessions without an AI-domain SNI or configured AI endpoint are dropped.
+Produced by `build_sessions`. A session = all TLS packets from one `client_ip` in one tumbling window `[k*W, (k+1)*W)`. Sessions without an AI-domain SNI or configured AI endpoint are dropped. Default AI domain patterns include `chatgpt.com`, `*.openai.com`, and `*.anthropic.com`.
 
 ### 5.1 Meta columns
 
