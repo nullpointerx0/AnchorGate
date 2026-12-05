@@ -4,10 +4,13 @@ Defines every table, file and feature. Code must match this file; if you change 
 
 ## 1. Raw capture (pcap)
 
-- Format: classic pcap, little-endian, microsecond timestamps, linktype 1 (Ethernet).
-- File name: `<iface>-<YYYYMMDDTHHMMSS>-<ms>.pcap`. In-progress files end in `.pcap.part` and must be ignored.
-- Content policy: frames whose TCP payload starts with a TLS handshake record (`0x16 0x03`) are kept up to 2048 bytes so the SNI can be read; all other frames are truncated to 96 bytes (headers only). `orig_len` always holds the real length. Payloads are encrypted, and we never try to decrypt them.
-- Clock: all lab machines must be NTP-synced (anchors and pcaps are joined by time). In Docker all containers share the host clock.
+Windows host sensor: loopback captures use DLT_NULL (four-byte header), TCP 11434 only, with IPv4 snaplen 38 and IPv6 snaplen 58. These limits end before TCP payload. IP and TCP header lengths supply original payload size; unusually long IP headers may leave insufficient metadata and are skipped. `verify-no-payload` checks captured loopback frames and fails closed on unsupported frames. IPv6 extension headers are not currently parsed.
+
+Wi-Fi captures TCP 443 only into `data/pcap/raw/`, snaplen 2048. Once closed, sanitize into `data/pcap/`, preserving TLS handshake packets and truncating other packets at their actual header boundary while retaining original frame length. Extract reads only top-level pcaps, never `raw`. Raw Wi-Fi pcaps temporarily contain encrypted TLS traffic and are deleted after sanitization. Capture only consenting lab traffic. Linux gateway capture retains its existing policy.
+
+## Process log
+
+`data/proclog/<UTC-YYYYMMDDTHH>.jsonl`: one JSON object per newly observed TCP connection since the previous one-second poll. Fields: `ts` (Unix seconds), `pid`, `process_name`, `laddr`, `lport`, `raddr`, `rport`, and `status`. Missing process names are empty strings. These logs contain connection metadata, not payloads. Only connections with local or remote port 11434 or a port in `ANCHORGATE_AI_ENDPOINTS`, or remote port 443 with a process in the case-insensitive `ANCHORGATE_PROCLOG_PROCESSES` allow-list, are written. Default allow-list: `codex,codex.exe,opencode,opencode.exe,claude,claude.exe,node.exe,python.exe,ollama.exe,ollama app.exe`. Existing logs are not retroactively filtered.
 
 ## 2. Anchor log (lab only)
 
@@ -32,7 +35,7 @@ Real agent frameworks (DATA-02) must emit the same schema, through a wrapper aro
 
 ## 3. Packet table (in memory)
 
-Produced by `features.flows.read_packets` / `load_pcaps`. One row per TCP packet with payload > 0 on a TLS port.
+Produced by `features.flows.read_packets` / `load_pcaps`. One row per TCP packet with payload > 0 on a configured service port.
 
 | Column | Type | Meaning |
 |---|---|---|
@@ -61,7 +64,7 @@ Produced by `build_flows`. One row per TCP connection.
 
 ## 5. Session table (`sessions.csv`, `labeled.csv`)
 
-Produced by `build_sessions`. A session = all TLS packets from one `client_ip` in one tumbling window `[k*W, (k+1)*W)`. Sessions without any AI-domain SNI are dropped.
+Produced by `build_sessions`. A session = all TLS packets from one `client_ip` in one tumbling window `[k*W, (k+1)*W)`. Sessions without an AI-domain SNI or configured AI endpoint are dropped.
 
 ### 5.1 Meta columns
 

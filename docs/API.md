@@ -119,6 +119,9 @@ Every request writes exactly one anchor line (`schemas.Anchor`). New lab program
 |---|---|---|
 | `capture` | Capture an interface to rotating pcaps (Linux, needs CAP_NET_RAW) | `--iface`, `--out-dir`, `--rotate 60`, `--duration` |
 | `gateway` | Docker lab gateway: forwarding + NAT (+ DNAT), then capture | `--lab-ip`, `--wan-ip`, `--dnat-to`, `--out-dir`, `--rotate` |
+| `proclog` | Log new TCP connections each second | `--out data/proclog` |
+| `sanitize` | Sanitize closed raw Wi-Fi pcaps | `--in`, `--out`, `--watch`, `--closed` (only after capture stops) |
+| `verify-no-payload` | Verify loopback frame lengths | `--pcap-dir` |
 | `extract` | pcaps -> session CSV (and optional flow CSV) | `--pcap` (repeatable) or `--pcap-dir`, `--out`, `--flows-out`, `--window` |
 | `label` | Join anchors to sessions (lab only) | `--sessions`, `--anchors`, `--out`, `--flows`, `--flows-out` |
 | `train` | Train a baseline bundle | `--labeled`, `--model-out`, `--metrics-out`, `--alpha 0.1`, `--seed 0` |

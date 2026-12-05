@@ -131,10 +131,53 @@ def cmd_certs(a):
     print(ensure_certs(a.out))
 
 
+def cmd_proclog(a):
+    from anchorgate.proclog import run
+    run(a.out)
+
+
+def cmd_sanitize(a):
+    import time
+    from anchorgate.winpcap import sanitize_directory
+    try:
+        while True:
+            n = sanitize_directory(Path(a.input), Path(a.out), include_newest=a.closed)
+            print(f"[sanitize] files={n}", flush=True)
+            if not a.watch:
+                break
+            time.sleep(10)
+    except KeyboardInterrupt:
+        print("[sanitize] stopped")
+
+
+def cmd_verify(a):
+    from anchorgate.winpcap import verify
+    files, frames, failures = verify(Path(a.pcap_dir))
+    ok = files > 0 and frames > 0 and failures == 0
+    print(f"{'PASS' if ok else 'FAIL'} loopback_files={files} frames={frames} failures={failures}")
+    if not ok:
+        raise SystemExit(1)
+
+
 def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(prog="anchorgate", description="AnchorGate: AI-channel misuse detection from encrypted traffic metadata")
     p.add_argument("--version", action="version", version=__version__)
     sub = p.add_subparsers(dest="cmd", required=True)
+
+    c = sub.add_parser("proclog", help="log new TCP connections each second")
+    c.add_argument("--out", default="data/proclog")
+    c.set_defaults(fn=cmd_proclog)
+
+    c = sub.add_parser("sanitize", help="sanitize closed raw Wi-Fi pcaps")
+    c.add_argument("--in", dest="input", required=True)
+    c.add_argument("--out", required=True)
+    c.add_argument("--watch", action="store_true")
+    c.add_argument("--closed", action="store_true", help="include newest only after capture is stopped")
+    c.set_defaults(fn=cmd_sanitize)
+
+    c = sub.add_parser("verify-no-payload", help="verify loopback capture lengths")
+    c.add_argument("--pcap-dir", required=True)
+    c.set_defaults(fn=cmd_verify)
 
     c = sub.add_parser("capture", help="capture packets on an interface to rotating pcaps (Linux, needs NET_RAW)")
     c.add_argument("--iface", required=True)

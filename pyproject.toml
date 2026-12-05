@@ -19,7 +19,8 @@ dependencies = [
   "httpx>=0.27",
   "pydantic>=2.5",
   "cryptography>=42",
-  "pyroute2>=0.7",
+  "pyroute2>=0.7; sys_platform == 'linux'",
+  "psutil>=5.9",
 ]
 
 [project.optional-dependencies]

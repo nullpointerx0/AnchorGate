@@ -14,7 +14,7 @@ from __future__ import annotations
 import numpy as np
 import pandas as pd
 
-from anchorgate.config import Settings, domain_is_ai
+from anchorgate.config import Settings, domain_is_ai, endpoint_is_ai
 
 FEATURE_COLUMNS = [
     "n_packets",
@@ -64,12 +64,16 @@ def _stats(x: np.ndarray) -> tuple[float, float, float]:
     return float(np.mean(x)), float(np.std(x)), float(np.max(x))
 
 
+def _ai_mask(g: pd.DataFrame, settings: Settings) -> pd.Series:
+    return g.apply(lambda row: domain_is_ai(row["sni"], settings.ai_domains) or endpoint_is_ai(row["server_ip"], row["server_port"], settings.ai_endpoints), axis=1)
+
+
 def _session_features(g: pd.DataFrame, settings: Settings, window_s: float) -> dict:
     g = g.sort_values("ts")
     b = _bursts(g, settings.burst_gap_s)
     up = b[b["dir"] == 1]
     down = b[b["dir"] == -1]
-    is_ai = g["sni"].map(lambda s: domain_is_ai(s, settings.ai_domains))
+    is_ai = _ai_mask(g, settings)
     total = g["size"].sum()
     req_starts = up["start"].to_numpy()
     gaps = np.diff(req_starts) if len(req_starts) > 1 else np.array([])
@@ -120,7 +124,7 @@ def build_sessions(packets: pd.DataFrame, settings: Settings | None = None, requ
     p["win"] = (p["ts"] // w).astype(int)
     rows = []
     for (ip, win), g in p.groupby(["client_ip", "win"], sort=True):
-        if require_ai and not g["sni"].map(lambda s: domain_is_ai(s, settings.ai_domains)).any():
+        if require_ai and not _ai_mask(g, settings).any():
             continue
         feats = _session_features(g, settings, w)
         rows.append(

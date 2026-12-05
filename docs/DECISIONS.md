@@ -46,3 +46,8 @@ Each entry: context, decision, consequences. Add new ones at the bottom; never r
 - **Context:** neighbouring windows from the same actor are near-duplicates; random splits leak and inflate scores.
 - **Decision:** per-class chronological train/calibration/test; generalisation protocols hold out whole frameworks or providers.
 - **Consequences:** lower but honest numbers.
+
+## ADR-010: Metadata-only local HTTP capture on Windows
+- **Context:** Ollama uses plaintext HTTP and raw payloads must not be saved.
+- **Decision:** DLT_NULL loopback capture uses separate TCP 11434 filters with snaplen 38 for IPv4 and 58 for IPv6, ending within the TCP header. Verify frame lengths before using captures. Wi-Fi captures TCP 443 at snaplen 2048 into a temporary raw directory; closed pcaps are sanitized to retain TLS handshakes and otherwise only headers, then raw files are deleted.
+- **Consequences:** Some IP options or IPv6 extensions cannot be parsed; verification fails closed. Wi-Fi raw files temporarily contain encrypted traffic. Capture requires consent and extraction excludes raw files.

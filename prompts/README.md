@@ -15,7 +15,7 @@ Expand-Archive anchorgate.zip -DestinationPath .
 cd anchorgate
 git init; git add .; git commit -m "AnchorGate starter + week plan"
 
-# 2. Python venv (3.11 or 3.12)
+# 2. Python venv (Python 3.11-3.13 (we use 3.13))
 py -3.12 -m venv .venv
 .\.venv\Scripts\Activate.ps1
 pip install -e ".[dev]"

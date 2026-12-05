@@ -181,3 +181,16 @@ time anchorgate detect --pcap data/pcap/<one file>.pcap --model data/models/base
 | Capture sees nothing | `CAPTURE_IFACE` must be the hotspot interface (`wlan0`); the container needs `NET_RAW` and host networking |
 | Clock skew between Pi and laptops | `timedatectl status` on all machines; anchors need ±0.5 s |
 | SD card filling up | Reduce retention: delete processed pcaps older than N days (task OPS-02) |
+
+## Windows host sensor
+
+Use Python 3.11-3.13 (we use 3.13), Npcap loopback support, Wireshark dumpcap, and the project `.venv`. Capture only traffic for which all participants have agreed. By default, the script selects the connected non-VPN, non-virtual adapter with the lowest effective IPv4 default-route metric (route plus interface metric), prints its name and IPv4 address, and refuses to start without an eligible default route. Pass `-NetworkInterface 'Ethernet'` to select an adapter explicitly; it must also have a default route. The script checks that the loopback adapter supports DLT_NULL before starting. Loopback IPv4 and IPv6 use TCP 11434 filters and respective snap lengths 38 and 58; The selected network adapter captures only TCP 443. Raw Wi-Fi files temporarily contain encrypted traffic under `data/pcap/raw/`, and the sanitizer moves closed sanitized files to `data/pcap/`. Do not extract raw files.
+
+```powershell
+.\scripts\win\capture.ps1 -LoopbackInterface 'Adapter for loopback traffic capture'
+# In another terminal:
+.\.venv\Scripts\anchorgate.exe proclog --out data/proclog
+# After stopping both with Ctrl+C:
+.\.venv\Scripts\anchorgate.exe verify-no-payload --pcap-dir data/pcap
+.\.venv\Scripts\anchorgate.exe extract --pcap-dir data/pcap --out data/sessions.csv
+```

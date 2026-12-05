@@ -24,7 +24,7 @@ MALICIOUS = {"A", "B", "C"}
 class Settings:
     # Server ports treated as TLS service ports when building flows.
     tls_ports: list[int] = field(
-        default_factory=lambda: [int(p) for p in _env_list("ANCHORGATE_TLS_PORTS", "443,8443")]
+        default_factory=lambda: [int(p) for p in _env_list("ANCHORGATE_TLS_PORTS", "443,8443,11434")]
     )
     # SNI patterns that count as "AI channels". Leading "*." matches any subdomain.
     ai_domains: list[str] = field(
@@ -35,6 +35,7 @@ class Settings:
             "router.huggingface.co,openrouter.ai",
         )
     )
+    ai_endpoints: list[str] = field(default_factory=lambda: _env_list("ANCHORGATE_AI_ENDPOINTS", "127.0.0.1:11434,::1:11434"))
     # Session window length in seconds (tumbling windows per client IP).
     window_s: float = float(os.environ.get("ANCHORGATE_WINDOW_S", "60"))
     # Packets in the same direction closer than this (seconds) form one burst.
@@ -55,3 +56,7 @@ def domain_is_ai(sni: str | None, patterns: list[str]) -> bool:
         elif sni == p:
             return True
     return False
+
+
+def endpoint_is_ai(ip: str, port: int, endpoints: list[str]) -> bool:
+    return f"{ip}:{port}" in endpoints or f"[{ip}]:{port}" in endpoints

@@ -43,25 +43,55 @@ def read_packets(pcap_path: str | Path, tls_ports: list[int]) -> tuple[pd.DataFr
             return pd.DataFrame(columns=PACKET_COLUMNS), {}
         for ts, buf in reader:
             try:
-                eth = dpkt.ethernet.Ethernet(buf)
-            except (dpkt.dpkt.NeedData, dpkt.dpkt.UnpackError):
+                if reader.datalink() in (0, 108):
+                    raw = buf[4:]
+                    version = raw[0] >> 4
+                    if version == 4:
+                        ihl = (raw[0] & 15) * 4
+                        if raw[9] != 6 or ihl < 20:
+                            continue
+                        src, dst = socket.inet_ntop(socket.AF_INET, raw[12:16]), socket.inet_ntop(socket.AF_INET, raw[16:20])
+                        total = int.from_bytes(raw[2:4], "big")
+                    elif version == 6:
+                        ihl = 40
+                        if raw[6] != 6:
+                            continue
+                        src, dst = socket.inet_ntop(socket.AF_INET6, raw[8:24]), socket.inet_ntop(socket.AF_INET6, raw[24:40])
+                        total = 40 + int.from_bytes(raw[4:6], "big")
+                    else:
+                        continue
+                    if len(raw) < ihl + 14:
+                        continue
+                    t = raw[ihl:]
+                    source, dest = int.from_bytes(t[:2], "big"), int.from_bytes(t[2:4], "big")
+                    tcp_hl = (t[12] >> 4) * 4
+                    if tcp_hl < 20:
+                        continue
+                    payload_len = total - ihl - tcp_hl
+                    payload = t[tcp_hl:]
+                elif reader.datalink() == 1:
+                    eth = dpkt.ethernet.Ethernet(buf)
+                    ip = eth.data
+                    if not isinstance(ip, dpkt.ip.IP) or ip.p != dpkt.ip.IP_PROTO_TCP or not isinstance(ip.data, dpkt.tcp.TCP):
+                        continue
+                    tcp = ip.data
+                    src, dst = _ip(ip.src), _ip(ip.dst)
+                    source, dest = tcp.sport, tcp.dport
+                    payload_len = ip.len - ip.hl * 4 - tcp.off * 4
+                    payload = bytes(tcp.data)
+                else:
+                    continue
+            except (IndexError, ValueError, dpkt.dpkt.NeedData, dpkt.dpkt.UnpackError):
                 continue
-            ip = eth.data
-            if not isinstance(ip, dpkt.ip.IP) or ip.p != dpkt.ip.IP_PROTO_TCP:
-                continue
-            tcp = ip.data
-            if not isinstance(tcp, dpkt.tcp.TCP):
-                continue
-            payload_len = ip.len - ip.hl * 4 - tcp.off * 4
-            if tcp.dport in ports:
-                client, server, cport, sport, d = _ip(ip.src), _ip(ip.dst), tcp.sport, tcp.dport, 1
-            elif tcp.sport in ports:
-                client, server, cport, sport, d = _ip(ip.dst), _ip(ip.src), tcp.dport, tcp.sport, -1
+            if dest in ports:
+                client, server, cport, sport, d = src, dst, source, dest, 1
+            elif source in ports:
+                client, server, cport, sport, d = dst, src, dest, source, -1
             else:
                 continue
             key = f"{client}:{cport}-{server}:{sport}"
-            if d == 1 and key not in sni_by_flow and tcp.data[:1] == b"\x16":
-                sni = parse_sni(bytes(tcp.data))
+            if d == 1 and key not in sni_by_flow and payload[:1] == b"\x16":
+                sni = parse_sni(payload)
                 if sni:
                     sni_by_flow[key] = sni
             if payload_len <= 0:

@@ -1,7 +1,7 @@
 Agent: Codex
 Date: 2026-12-05
-Goal: Record the session protocol and begin authorized P1.
-What changed and why: Added the session protocol and configured pytest temporary files inside the repository.
-Files touched: AGENTS.md, .gitignore, pyproject.toml, .ai/handoff.md.
-Open issues: P1 has not started.
-Next step: Read prompt 01 and follow its instructions after the protocol commit.
+Goal: Complete P1 Windows host sensor.
+What changed and why: Implemented metadata-only loopback capture, network capture sanitization, process logging with privacy filter, endpoint extraction, tests and documentation.
+Files touched: P1 source, scripts, tests, dependencies, prompt and docs; see P1 commit.
+Open issues: Existing process logs from before the privacy filter remain in ignored data/. Hosted chatgpt.com flows are extracted but are not in the default AI-domain list.
+Next step: Await user authorization for the next phase or P1 review/fixes.

@@ -11,7 +11,7 @@ Agents (Codex, OpenCode, Claude Code) run natively on Windows. Local models use 
 127.0.0.1:11434 over plain HTTP. Hosted agents use TLS on port 443.
 
 Tasks:
-1. Make the project install and pass `python -m pytest -q` on native Windows (Python 3.11/3.12 venv).
+1. Make the project install and pass `python -m pytest -q` on native Windows (Python 3.11-3.13 (we use 3.13) venv).
    pyroute2 and AF_PACKET are Linux-only: make those imports lazy/optional so Windows works.
    Keep Linux behaviour unchanged. Mark Linux-only tests with a skip on Windows.
 2. Add scripts/win/capture.ps1: runs Wireshark's dumpcap with a ring buffer (-b duration:60),
@@ -41,3 +41,7 @@ Done when:
 
 Reply with: files changed, pytest output, the extract output, and 5 sample proclog lines.
 ```
+
+## Approved P1 capture decision
+
+Loopback uses separate DLT_NULL IPv4 and IPv6 captures, filters `ip and tcp port 11434` and `ip6 and tcp port 11434`, with snap lengths 38 and 58 respectively. Parse the captured TCP header prefix for metadata and verify each loopback frame using `anchorgate verify-no-payload`. Wi-Fi uses TCP port 443, snap length 2048, and raw files are sanitized after closure, preserving TLS handshakes and headers only for other packets. Extract only from `data/pcap`, never its `raw` subdirectory. See ADR-010. The exit check additionally requires verification PASS.
