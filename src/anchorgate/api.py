@@ -72,7 +72,8 @@ def create_app(db_path: str, model_path: str | None, pcap_dir: str, watch: bool 
         counts = {r[0]: r[1] for r in store.conn.execute("SELECT decision, COUNT(*) FROM sessions GROUP BY decision")}
         total = sum(counts.values())
         elapsed = store.conn.execute("SELECT AVG(duration_s) FROM processed_files").fetchone()[0]
-        return dict(decisions=counts, alerts_expected=expected, alerts_unexpected=len(alerts)-expected,
+        timings = [dict(path=r[0], duration_s=r[1] or 0) for r in store.conn.execute("SELECT path, duration_s FROM processed_files ORDER BY processed_at DESC LIMIT 1000")]
+        return dict(pcap_timings=timings, decisions=counts, alerts_expected=expected, alerts_unexpected=len(alerts)-expected,
                     redteam_detected=detected, redteam_total=len(runs), abstain_rate=counts.get("undecided", 0)/total if total else 0,
                     mean_processing_s=elapsed or 0)
 
@@ -81,7 +82,7 @@ def create_app(db_path: str, model_path: str | None, pcap_dir: str, watch: bool 
         return """<!doctype html><html><head><meta charset="utf-8"><title>AnchorGate</title></head><body>
 <h1>AnchorGate</h1><h2>Status</h2><pre id="status"></pre><h2>Last hour decisions</h2><pre id="decisions"></pre>
 <h2>Latest per process</h2><pre id="processes"></pre><h2>Alerts (expected marked)</h2><pre id="alerts"></pre>
-<h2>Metrics and mean processing time</h2><pre id="metrics"></pre><script>
+<h2>Metrics and processing time per pcap</h2><pre id="metrics"></pre><script>
 async function refresh(){let [st,ss,aa,mm]=await Promise.all(['/api/v1/status','/api/v1/sessions?limit=1000','/api/v1/alerts?limit=1000','/api/v1/metrics'].map(x=>fetch(x).then(r=>r.json())));let d={},p={};ss.filter(x=>x.window_start>Date.now()/1000-3600).forEach(x=>{d[x.decision]=(d[x.decision]||0)+1;if(!p[x.process_name])p[x.process_name]=x});for(let [id,v] of Object.entries({status:st,decisions:d,processes:p,alerts:aa,metrics:mm}))document.getElementById(id).textContent=JSON.stringify(v,null,2)}refresh();setInterval(refresh,5000)</script></body></html>"""
 
     @app.get("/api/v1/health", response_model=Health)

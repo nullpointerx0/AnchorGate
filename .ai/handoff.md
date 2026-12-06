@@ -1,7 +1,7 @@
 Agent: Codex
 Date: 2026-12-06
-Goal: Verify OpenCode V1 permissions for P3 prompt 04.
-What changed and why: Recorded V2 configuration rejection; user supplied V1 syntax and approved V1 verification. Pytest 38 passed.
-Files touched: .ai/handoff.md; existing P3 code remains in checkpoint e7d83cd.
-Open issues: V1 configuration and real permission tests pending; do not run agent-runner until they all pass. Human collection and live checks also remain.
-Next step: Install V1 config only in data/agentwork, verify resolved config and run the requested tests with a clean main-repository tripwire; stop if README changes.
+Goal: Finish P3 prompt 04 code and verify OpenCode worktree controls.
+What changed and why: qwen3:8b smoke returned READY in 67.7 s. External README write was denied (agent then timed out); worktree file creation succeeded; PowerShell command denied; git status allowed, verifying precedence. README hash and in-scope main Git status remained unchanged. Added process aggregation and per-pcap dashboard metrics; ensured three redteam roles fit the hourly budget. Pytest 39 passed.
+Files touched: See P3 checkpoints; data/agentwork/opencode.json and permission test logs are ignored. .ai is excluded from tripwire as directed.
+Open issues: Prompt 04 requires a human 30-minute collection and 10-minute live test; no P3 phase exit or final commit yet. External edit test's process timed out after the explicit denial. Prompt 05 remains DRAFT.
+Next step: Run the two documented human exit checks, review evidence, and wait for authorization before prompt 05.

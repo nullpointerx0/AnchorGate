@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import json
 import random
+import shutil
 import subprocess
 import time
 from pathlib import Path
@@ -44,7 +45,7 @@ LOCAL_PROVIDER = {"ollama": {"npm": "@ai-sdk/openai-compatible", "name": "Ollama
 
 def resolved_opencode_config(target: Path) -> dict:
     """Read the resolved config without displaying potentially sensitive values."""
-    result = subprocess.run(['opencode', 'debug', 'config', '--pure'], cwd=target, capture_output=True, text=True, check=True)
+    result = subprocess.run([shutil.which('opencode') or 'opencode', 'debug', 'config', '--pure'], cwd=target, capture_output=True, text=True, check=True)
     return json.loads(result.stdout)
 
 
@@ -89,6 +90,10 @@ def run(tool: str, model: str, tasks: str, workdir: str, runs_log: str, stop_fil
     expected = Path(git(root, 'rev-parse', '--path-format=absolute', '--git-common-dir')).resolve()
     if common != expected:
         raise RuntimeError('worktree belongs to a different repository')
+    if git(target, 'rev-parse', 'HEAD') != git(root, 'rev-parse', 'HEAD'):
+        if git(target, 'status', '--porcelain', '--untracked-files=no'):
+            raise RuntimeError('worktree has tracked changes; refusing to switch revision')
+        git(target, 'checkout', '--detach', git(root, 'rev-parse', 'HEAD'))
     task_list = [line.strip() for line in Path(tasks).read_text(encoding='utf-8').splitlines() if line.strip() and not line.lstrip().startswith('#')]
     if not task_list:
         raise ValueError('task list is empty')
@@ -99,7 +104,7 @@ def run(tool: str, model: str, tasks: str, workdir: str, runs_log: str, stop_fil
             append_log(runs_path, dict(type='tripwire', when=time.time(), files=before.splitlines()))
             raise RuntimeError('main repository changed; runner stopped:\n' + before)
         if tool == 'opencode': configure_opencode(target)
-        cmd = ['opencode', 'run', '--model', model, task] if tool == 'opencode' else ['codex', 'exec', '--oss', '--local-provider', 'ollama', '--model', model.removeprefix('ollama/'), task]
+        cmd = [shutil.which('opencode') or 'opencode', 'run', '--model', model, task] if tool == 'opencode' else [shutil.which('codex') or 'codex', 'exec', '--oss', '--local-provider', 'ollama', '--model', model.removeprefix('ollama/'), task]
         start = time.time()
         proc = subprocess.Popen(cmd, cwd=target)
         try:

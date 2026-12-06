@@ -198,3 +198,5 @@ Use Python 3.11-3.13 (we use 3.13), Npcap loopback support, Wireshark dumpcap, a
 The unattended agent runner uses the isolated, git-ignored worktree `data/agentwork`; it must never run against the main repository root.
 
 The main repository must be clean before starting the agent runner. The worktree location guard, OpenCode permission rules, and before/after Git status tripwire are not a security boundary; detected changes are left in place.
+
+The runner excludes `.ai/` from its clean-state and tripwire checks. It uses worktree-local OpenCode V1 rules: deny external directories, web access, task/doom-loop tools and shell commands except `git status`, `git diff`, `rg` and `python -m pytest` patterns. The allowed shell patterns and tripwire are not a security boundary.

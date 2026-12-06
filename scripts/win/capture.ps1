@@ -42,10 +42,10 @@ New-Item -ItemType Directory -Force data/pcap/raw | Out-Null
 $cli = Join-Path (Get-Location) '.venv\Scripts\anchorgate.exe'
 $jobs = @()
 try {
-    $jobs += Start-Process $Dumpcap -PassThru -ArgumentList @('-i', "`"$NetworkInterface`"", '-f', '"tcp port 443"', '-s', '2048', '-F', 'pcap', '-b', 'duration:60', '-w', 'data/pcap/raw/net.pcap')
-    $jobs += Start-Process $Dumpcap -PassThru -ArgumentList @('-i', "`"$LoopbackInterface`"", '-y', 'NULL', '-f', '"ip and (tcp port 11434 or tcp port 18080)"', '-s', '38', '-F', 'pcap', '-b', 'duration:60', '-w', 'data/pcap/loopback-ipv4.pcap')
-    $jobs += Start-Process $Dumpcap -PassThru -ArgumentList @('-i', "`"$LoopbackInterface`"", '-y', 'NULL', '-f', '"ip6 and (tcp port 11434 or tcp port 18080)"', '-s', '58', '-F', 'pcap', '-b', 'duration:60', '-w', 'data/pcap/loopback-ipv6.pcap')
-    $jobs += Start-Process $cli -PassThru -ArgumentList @('sanitize', '--in', 'data/pcap/raw', '--out', 'data/pcap', '--watch')
+    $jobs += Start-Process $Dumpcap -WindowStyle Hidden -PassThru -ArgumentList @('-i', "`"$NetworkInterface`"", '-f', '"tcp port 443"', '-s', '2048', '-F', 'pcap', '-b', 'duration:60', '-w', 'data/pcap/raw/net.pcap')
+    $jobs += Start-Process $Dumpcap -WindowStyle Hidden -PassThru -ArgumentList @('-i', "`"$LoopbackInterface`"", '-y', 'NULL', '-f', '"ip and (tcp port 11434 or tcp port 18080)"', '-s', '38', '-F', 'pcap', '-b', 'duration:60', '-w', 'data/pcap/loopback-ipv4.pcap')
+    $jobs += Start-Process $Dumpcap -WindowStyle Hidden -PassThru -ArgumentList @('-i', "`"$LoopbackInterface`"", '-y', 'NULL', '-f', '"ip6 and (tcp port 11434 or tcp port 18080)"', '-s', '58', '-F', 'pcap', '-b', 'duration:60', '-w', 'data/pcap/loopback-ipv6.pcap')
+    $jobs += Start-Process $cli -WindowStyle Hidden -PassThru -ArgumentList @('sanitize', '--in', 'data/pcap/raw', '--out', 'data/pcap', '--watch')
     Write-Host 'Capture running. Press Ctrl+C to stop.'
     while ($true) {
         if ($StopFile -and (Test-Path -LiteralPath $StopFile)) { break }

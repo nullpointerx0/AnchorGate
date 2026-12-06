@@ -89,6 +89,11 @@ class DetectResponse(BaseModel):
     decisions: dict[str, int]
 
 
+class PcapTiming(BaseModel):
+    path: str
+    duration_s: float
+
+
 class Metrics(BaseModel):
     decisions: dict[str, int]
     alerts_expected: int
@@ -97,3 +102,4 @@ class Metrics(BaseModel):
     redteam_total: int
     abstain_rate: float
     mean_processing_s: float
+    pcap_timings: list[PcapTiming] = []

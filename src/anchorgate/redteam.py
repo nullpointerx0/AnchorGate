@@ -24,8 +24,10 @@ def plan_durations(minutes: float, rng=random) -> list[int]:
         raise ValueError('minutes per hour must be between 3 and 60')
     remaining = int(minutes * 60)
     result = []
+    minimum_runs = 3 if remaining >= 540 else 1
     while remaining >= 180:
-        duration = rng.randint(180, min(600, remaining))
+        reserve = 180 * max(0, minimum_runs - len(result) - 1)
+        duration = rng.randint(180, min(600, remaining - reserve))
         result.append(duration)
         remaining -= duration
     return result
