@@ -122,6 +122,9 @@ def cmd_lab_client(a):
         from anchorgate.netsetup import setup_client
 
         setup_client(a.gateway)
+    if a.run_seconds is not None:
+        import os
+        os.environ["ANCHORGATE_RUN_SECONDS"] = str(a.run_seconds)
     main(a.role, a.profile)
 
 
@@ -133,7 +136,12 @@ def cmd_certs(a):
 
 def cmd_proclog(a):
     from anchorgate.proclog import run
-    run(a.out)
+    run(a.out, a.interval)
+
+
+def cmd_coverage(a):
+    from anchorgate.proclog_coverage import report
+    report(a.flows, a.proclog)
 
 
 def cmd_sanitize(a):
@@ -159,14 +167,29 @@ def cmd_verify(a):
         raise SystemExit(1)
 
 
+def cmd_sink(a):
+    from anchorgate.lab.sink import run
+    run(a.port)
+
+
 def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(prog="anchorgate", description="AnchorGate: AI-channel misuse detection from encrypted traffic metadata")
     p.add_argument("--version", action="version", version=__version__)
     sub = p.add_subparsers(dest="cmd", required=True)
 
-    c = sub.add_parser("proclog", help="log new TCP connections each second")
+    c = sub.add_parser("sink", help="run a loopback-only inert upload sink")
+    c.add_argument("--port", type=int, default=18080)
+    c.set_defaults(fn=cmd_sink)
+
+    c = sub.add_parser("proclog", help="log new TCP connections")
     c.add_argument("--out", default="data/proclog")
+    c.add_argument("--interval", type=float, default=0.25, help="poll interval in seconds")
     c.set_defaults(fn=cmd_proclog)
+
+    c = sub.add_parser("proclog-coverage", help="report flow process-name coverage")
+    c.add_argument("--flows", required=True)
+    c.add_argument("--proclog", required=True)
+    c.set_defaults(fn=cmd_coverage)
 
     c = sub.add_parser("sanitize", help="sanitize closed raw Wi-Fi pcaps")
     c.add_argument("--in", dest="input", required=True)
@@ -243,6 +266,7 @@ def build_parser() -> argparse.ArgumentParser:
     c.add_argument("--role", required=True, choices=["benign", "A", "B", "C"])
     c.add_argument("--profile", default="research", choices=["research", "coding"])
     c.add_argument("--gateway", help="set default route via this IP first (Docker lab)")
+    c.add_argument("--run-seconds", type=float, help="stop after this many seconds")
     c.set_defaults(fn=cmd_lab_client)
 
     c = sub.add_parser("certs", help="generate lab CA + server cert")

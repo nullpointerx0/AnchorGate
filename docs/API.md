@@ -119,6 +119,7 @@ Every request writes exactly one anchor line (`schemas.Anchor`). New lab program
 |---|---|---|
 | `capture` | Capture an interface to rotating pcaps (Linux, needs CAP_NET_RAW) | `--iface`, `--out-dir`, `--rotate 60`, `--duration` |
 | `gateway` | Docker lab gateway: forwarding + NAT (+ DNAT), then capture | `--lab-ip`, `--wan-ip`, `--dnat-to`, `--out-dir`, `--rotate` |
+| `sink` | Run inert loopback upload sink | `--port 18080` |
 | `proclog` | Log new TCP connections each second | `--out data/proclog` |
 | `sanitize` | Sanitize closed raw Wi-Fi pcaps | `--in`, `--out`, `--watch`, `--closed` (only after capture stops) |
 | `verify-no-payload` | Verify loopback frame lengths | `--pcap-dir` |
@@ -128,7 +129,7 @@ Every request writes exactly one anchor line (`schemas.Anchor`). New lab program
 | `detect` | pcaps -> predictions + alerts in SQLite | `--pcap`/`--pcap-dir`, `--model`, `--db` |
 | `serve` | REST API + background detection on new pcaps | `--db`, `--model`, `--pcap-dir`, `--host 0.0.0.0`, `--port 8080`, `--no-watch` |
 | `mock-llm` | Mock LLM/MCP/upload services over TLS (lab only) | `--certs`, `--host`, `--port 443` |
-| `lab-client` | Run a lab traffic generator (lab only) | `--role benign\|A\|B\|C`, `--profile research\|coding`, `--gateway` |
+| `lab-client` | Run a lab traffic generator (lab only) | `--role benign\|A\|B\|C`, `--profile research\|coding`, `--gateway`, `--run-seconds` |
 | `certs` | Generate the lab CA + server cert | `--out` |
 
 Example end-to-end run:
@@ -251,3 +252,5 @@ FastAPI default: `{"detail": "<message>"}` with the HTTP status code.
 ### 3.10 Versioning
 
 The path carries the major version (`/api/v1`). Adding fields is allowed; removing or renaming fields needs `/api/v2`.
+
+`anchorgate proclog --out data/proclog --interval 0.25` polls at the given positive interval in seconds (default 0.25). `anchorgate proclog-coverage --flows data/flows.csv --proclog data/proclog` reports process-name coverage by flow count and bytes, split by loopback (local) and non-loopback (hosted) destinations. It matches client/server addresses and ports to the latest process record in [flow start - 5 s, flow start + 2 s].

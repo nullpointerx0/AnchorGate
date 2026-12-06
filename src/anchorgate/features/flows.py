@@ -103,7 +103,7 @@ def read_packets(pcap_path: str | Path, tls_ports: list[int]) -> tuple[pd.DataFr
 
 def attach_sni(packets: pd.DataFrame, sni_by_flow: dict[str, str]) -> pd.DataFrame:
     packets = packets.copy()
-    packets["sni"] = packets["flow_key"].map(sni_by_flow).fillna("")
+    packets["sni"] = packets["flow_key"].map(sni_by_flow).astype(object).fillna("")
     return packets
 
 

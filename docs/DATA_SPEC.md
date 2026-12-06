@@ -4,13 +4,13 @@ Defines every table, file and feature. Code must match this file; if you change 
 
 ## 1. Raw capture (pcap)
 
-Windows host sensor: loopback captures use DLT_NULL (four-byte header), TCP 11434 only, with IPv4 snaplen 38 and IPv6 snaplen 58. These limits end before TCP payload. IP and TCP header lengths supply original payload size; unusually long IP headers may leave insufficient metadata and are skipped. `verify-no-payload` checks captured loopback frames and fails closed on unsupported frames. IPv6 extension headers are not currently parsed.
+Windows host sensor: loopback captures use DLT_NULL (four-byte header), TCP 11434 or 18080 only, with IPv4 snaplen 38 and IPv6 snaplen 58. These limits end before TCP payload. IP and TCP header lengths supply original payload size; unusually long IP headers may leave insufficient metadata and are skipped. `verify-no-payload` checks captured loopback frames and fails closed on unsupported frames. IPv6 extension headers are not currently parsed.
 
 Wi-Fi captures TCP 443 only into `data/pcap/raw/`, snaplen 2048. Once closed, sanitize into `data/pcap/`, preserving TLS handshake packets and truncating other packets at their actual header boundary while retaining original frame length. Extract reads only top-level pcaps, never `raw`. Raw Wi-Fi pcaps temporarily contain encrypted TLS traffic and are deleted after sanitization. Capture only consenting lab traffic. Linux gateway capture retains its existing policy.
 
 ## Process log
 
-`data/proclog/<UTC-YYYYMMDDTHH>.jsonl`: one JSON object per newly observed TCP connection since the previous one-second poll. Fields: `ts` (Unix seconds), `pid`, `process_name`, `laddr`, `lport`, `raddr`, `rport`, and `status`. Missing process names are empty strings. These logs contain connection metadata, not payloads. Only connections with local or remote port 11434 or a port in `ANCHORGATE_AI_ENDPOINTS`, or remote port 443 with a process in the case-insensitive `ANCHORGATE_PROCLOG_PROCESSES` allow-list, are written. Default allow-list: `codex,codex.exe,opencode,opencode.exe,claude,claude.exe,node.exe,python.exe,ollama.exe,ollama app.exe`. Existing logs are not retroactively filtered.
+`data/proclog/<UTC-YYYYMMDDTHH>.jsonl`: one JSON object per newly observed TCP connection since the previous one-second poll. Fields: `ts` (Unix seconds), `pid`, `process_name`, `laddr`, `lport`, `raddr`, `rport`, and `status`. Missing process names are empty strings. These logs contain connection metadata, not payloads. Only connections with local or remote port 11434 or 18080 or a port in `ANCHORGATE_AI_ENDPOINTS`, or remote port 443 with a process in the case-insensitive `ANCHORGATE_PROCLOG_PROCESSES` allow-list, are written. Default allow-list: `codex,codex.exe,opencode,opencode.exe,claude,claude.exe,node.exe,python.exe,ollama.exe,ollama app.exe`. Existing logs are not retroactively filtered.
 
 ## 2. Anchor log (lab only)
 
@@ -28,6 +28,9 @@ One JSON object per line in `data/anchors/<actor>.jsonl`. Pydantic model: `schem
 | `request_bytes` | int | Request body size (plaintext, before TLS) |
 | `response_bytes` | int | Response body size (plaintext) |
 | `run_id` | str | Random id per client process start |
+| `pid` | int | Client process ID (0 when absent) |
+| `lport` | int | Client TCP local port (0 when unavailable) |
+| `rport` | int | Destination TCP port (0 for legacy anchors) |
 
 Rules: one line per HTTP request; written after the response completes; never contains secrets or prompt text.
 
@@ -142,3 +145,7 @@ Motivation; collection setup (hardware, network, dates); agent frameworks and ve
 - Only lab traffic from team-owned devices is captured.
 - Pcaps are stored on team machines only and deleted after the project unless the team agrees otherwise.
 - Released tables contain no payloads, no prompts, no API keys and pseudonymised IPs.
+
+## Planned host-mode anchor labeling (prompt 03)
+
+Anchored lab flows match client_port to anchor lport and server_port to anchor rport, with flow time overlapping [anchor ts_start - 1 s, ts_end + 1 s]. Assign the anchor label, actor and pid directly; any anchor on a keep-alive flow can match. Proclog is only required for non-anchored processes such as codex, opencode, claude, node and ollama.

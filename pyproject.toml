@@ -36,3 +36,5 @@ where = ["src"]
 testpaths = ["tests"]
 pythonpath = ["src"]
 addopts = "--basetemp=.pytest-tmp"
+
+cache_dir = ".pytest-tmp/cache"

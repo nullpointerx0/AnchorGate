@@ -13,7 +13,7 @@ DEFAULT_PROCESSES = "codex,codex.exe,opencode,opencode.exe,claude,claude.exe,nod
 
 def allowed(lport: int, rport: int, name: str) -> bool:
     from anchorgate.config import Settings
-    ports = {11434}
+    ports = {11434, 18080}
     for endpoint in Settings().ai_endpoints:
         try:
             ports.add(int(endpoint.rsplit(":", 1)[1]))
@@ -50,11 +50,13 @@ def poll(out: Path, previous: set[tuple]) -> set[tuple]:
     return current
 
 
-def run(out: str) -> None:
+def run(out: str, interval: float = 0.25) -> None:
+    if interval <= 0:
+        raise ValueError("interval must be positive")
     previous: set[tuple] = set()
     try:
         while True:
             previous = poll(Path(out), previous)
-            time.sleep(1)
+            time.sleep(interval)
     except KeyboardInterrupt:
         print("[proclog] stopped")

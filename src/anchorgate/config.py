@@ -24,7 +24,7 @@ MALICIOUS = {"A", "B", "C"}
 class Settings:
     # Server ports treated as TLS service ports when building flows.
     tls_ports: list[int] = field(
-        default_factory=lambda: [int(p) for p in _env_list("ANCHORGATE_TLS_PORTS", "443,8443,11434")]
+        default_factory=lambda: [int(p) for p in _env_list("ANCHORGATE_TLS_PORTS", "443,8443,11434,18080")]
     )
     # SNI patterns that count as "AI channels". Leading "*." matches any subdomain.
     ai_domains: list[str] = field(

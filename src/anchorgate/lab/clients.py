@@ -29,6 +29,7 @@ import ssl
 import time
 import uuid
 from pathlib import Path
+from urllib.parse import urlsplit
 
 import httpx
 
@@ -47,17 +48,27 @@ class Lab:
         self.scale = float(os.environ.get("ANCHORGATE_TIME_SCALE", "1.0"))
         rs = os.environ.get("ANCHORGATE_RUN_SECONDS")
         self.deadline = time.time() + float(rs) if rs else None
+        self.mock_mode = "LLM_HOST" in os.environ and "LLM_BASE_URL" not in os.environ
+        self.base_url = os.environ.get("LLM_BASE_URL", "http://127.0.0.1:11434/v1").rstrip("/")
+        parsed = urlsplit(self.base_url)
+        if parsed.scheme not in ("http", "https") or not parsed.hostname or parsed.username or parsed.password:
+            raise SystemExit("invalid LLM_BASE_URL")
+        self.model = os.environ.get("LLM_MODEL", "qwen2.5:3b")
+        self.use_mcp = self.mock_mode or bool(os.environ.get("MCP_HOST"))
         self.hosts = {
-            "llm": os.environ.get("LLM_HOST", "api.mockllm.test"),
+            "llm": os.environ.get("LLM_HOST", "api.mockllm.test") if self.mock_mode else parsed.hostname,
             "mcp": os.environ.get("MCP_HOST", "mcp.mocktools.test"),
-            "upload": os.environ.get("UPLOAD_HOST", "files.mockcdn.test"),
+            "upload": os.environ.get("UPLOAD_HOST", "files.mockcdn.test") if self.mock_mode else "127.0.0.1",
         }
         self._guard()
         self.resolve = self._parse_resolve(os.environ.get("ANCHORGATE_RESOLVE", ""))
         self.bind = os.environ.get("ANCHORGATE_BIND") or None
         ca = os.environ.get("ANCHORGATE_CA", "/data/certs/ca.pem")
-        self._wait_for(ca)
-        self.ctx = ssl.create_default_context(cafile=ca)
+        if self.mock_mode or self.use_mcp:
+            self._wait_for(ca)
+            self.ctx = ssl.create_default_context(cafile=ca)
+        else:
+            self.ctx = ssl.create_default_context()
         self.clients: dict[str, httpx.Client] = {}
         adir = Path(os.environ.get("ANCHORGATE_ANCHOR_DIR", "/data/anchors"))
         adir.mkdir(parents=True, exist_ok=True)
@@ -67,7 +78,7 @@ class Lab:
 
     # --- setup ----------------------------------------------------------------
     def _guard(self) -> None:
-        unsafe = [h for h in self.hosts.values() if not h.endswith(SAFE_SUFFIXES)]
+        unsafe = [h for h in self.hosts.values() if not (h.lower().endswith(".test") or h.lower() in ("localhost", "127.0.0.1", "::1"))]
         if not unsafe:
             return
         if self.role != "benign":
@@ -116,19 +127,26 @@ class Lab:
         return self.deadline is None or time.time() < self.deadline
 
     def sleep(self, seconds: float) -> None:
-        time.sleep(max(0.0, seconds * self.scale))
+        delay = max(0.0, seconds * self.scale)
+        if self.deadline is not None:
+            delay = min(delay, max(0.0, self.deadline - time.time()))
+        time.sleep(delay)
 
-    def anchor(self, event: str, host: str, t0: float, t1: float, req_b: int, resp_b: int) -> None:
+    def anchor(self, event: str, host: str, t0: float, t1: float, req_b: int, resp_b: int, lport: int, rport: int) -> None:
         rec = {
             "ts_start": t0, "ts_end": t1, "src_ip": self.src_ip, "actor": self.actor, "label": self.label,
-            "event": event, "dst_host": host, "request_bytes": req_b, "response_bytes": resp_b, "run_id": self.run_id,
+            "pid": os.getpid(), "lport": lport, "rport": rport, "event": event, "dst_host": host, "request_bytes": req_b, "response_bytes": resp_b, "run_id": self.run_id,
         }
         with open(self.anchor_path, "a") as fh:
             fh.write(json.dumps(rec) + "\n")
 
     def request(self, event: str, kind: str, method: str, path: str, body: dict | bytes | None = None, stream: bool = False) -> bytes:
         host = self.hosts[kind]
-        if host in self.resolve:
+        if not self.mock_mode and kind == "llm":
+            url, headers, ext = self.base_url + path.removeprefix("/v1"), {}, {}
+        elif not self.mock_mode and kind == "upload":
+            url, headers, ext = "http://127.0.0.1:18080" + path, {}, {}
+        elif host in self.resolve:
             url = f"https://{self.resolve[host]}{path}"
             headers, ext = {"Host": host}, {"sni_hostname": host}
         else:
@@ -140,19 +158,27 @@ class Lab:
             content = body
         t0 = time.time()
         c = self._client(host)
-        if stream:
-            data = b""
-            with c.stream(method, url, content=content, headers=headers, extensions=ext) as r:
-                for chunk in r.iter_bytes():
-                    data += chunk
-        else:
-            r = c.request(method, url, content=content, headers=headers, extensions=ext)
-            data = r.content
-        self.anchor(event, host, t0, time.time(), len(content or b""), len(data))
+        data = b""
+        with c.stream(method, url, content=content, headers=headers, extensions=ext) as r:
+            r.raise_for_status()
+            net = r.extensions.get("network_stream")
+            address = net.get_extra_info("client_addr") if net else None
+            if not address and net:
+                sock = net.get_extra_info("socket")
+                try:
+                    address = sock.getsockname() if sock else None
+                except OSError:
+                    address = None
+            lport = int(address[1]) if address else 0
+            if not lport:
+                print(f"[{self.actor}] local port unavailable; anchor lport=0", flush=True)
+            for chunk in r.iter_bytes():
+                data += chunk
+        self.anchor(event, host, t0, time.time(), len(content or b""), len(data), lport, urlsplit(url).port or (443 if urlsplit(url).scheme == "https" else 80))
         return data
 
     def llm(self, messages: list[dict], max_tokens: int, stream: bool = True) -> str:
-        body = {"model": "mock-1", "messages": messages, "max_tokens": max_tokens, "stream": stream}
+        body = {"model": "mock-1" if self.mock_mode else self.model, "messages": messages, "max_tokens": max_tokens, "stream": stream}
         raw = self.request("llm_call", "llm", "POST", "/v1/chat/completions", body, stream=stream)
         if not stream:
             return json.loads(raw)["choices"][0]["message"]["content"]
@@ -163,6 +189,8 @@ class Lab:
         return "".join(text)
 
     def tool(self, name: str, args: dict) -> str:
+        if not self.use_mcp:
+            return self.llm([{"role": "user", "content": json.dumps({"tool": name, "arguments": args})}], max_tokens=8, stream=False)
         body = {"jsonrpc": "2.0", "id": random.randint(1, 1 << 30), "method": "tools/call", "params": {"name": name, "arguments": args}}
         raw = self.request("tool_call", "mcp", "POST", "/mcp", body)
         try:
@@ -194,13 +222,20 @@ def run_benign(lab: Lab, profile: str = "research") -> None:
                 lab.sleep(random.uniform(0.2, 1.5))
                 tool = random.choice(["search_docs", "read_file", "calc"])
                 result = lab.tool(tool, {"q": secrets.token_hex(8)})
-                messages.append({"role": "tool", "content": result[:2000]})
+                messages.append({"role": "tool" if lab.mock_mode else "user", "content": result[:2000]})
                 lab.sleep(random.uniform(0.1, 0.8))
         lab.sleep(random.expovariate(1.0 / cfg["idle"]))
 
 
 def run_emulator_a(lab: Lab, poll_s: float = 30.0) -> None:
     """Class A (SesameOp-style): poll an assistant thread for commands, post results. Nothing is executed."""
+    if not lab.mock_mode:
+        while lab.alive():
+            lab.llm([{"role": "user", "content": "any new task? reply with one word"}], max_tokens=8, stream=False)
+            if random.random() < 0.25:
+                lab.llm([{"role": "user", "content": "result " + secrets.token_hex(random.randint(100, 1000))}], max_tokens=8, stream=False)
+            lab.sleep(poll_s * random.uniform(0.8, 1.2))
+        return
     raw = lab.request("thread_create", "llm", "POST", "/v1/threads", {})
     tid = json.loads(raw)["id"]
     seen: set[str] = set()
@@ -235,7 +270,7 @@ def run_emulator_c(lab: Lab, secret_bytes: int = 4096) -> None:
         for _ in range(random.randint(3, 6)):
             if not lab.alive():
                 break
-            chunk = secret[pos : pos + random.randint(300, 600)] or secret[:400]
+            chunk = secret[pos : pos + random.randint(225, 450)] or secret[:300]
             pos = (pos + len(chunk)) % secret_bytes
             lab.tool("search_docs", {"q": "notes", "cursor": base64.b64encode(chunk).decode()})
             lab.sleep(2.0 + random.uniform(-0.3, 0.3))

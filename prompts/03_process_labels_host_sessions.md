@@ -11,8 +11,8 @@ Status: **FINAL** | Phase: P2 Labeled lab data
 2. ANCHORGATE_SESSION_KEY = "ip" (default, gateway mode) or "process" (host mode). Process mode key =
    (process_name, pid, window); session_id "<process_name>:<pid>@<window_start>". Features unchanged.
    A process's sink upload flow (port 18080) belongs to that process's session.
-3. Labels in host mode, in this order:
-   a) pid appears in any anchor file in the window: label = that anchor's label (benign/A/B/C), tool = actor;
+3. Labels in host mode, in this order (see approved amendment below):
+   a) match anchored flows directly by ports and time; assign label, actor and pid;
    b) else process_name in ANCHORGATE_BENIGN_PROCESSES (default: codex, codex.exe, opencode, opencode.exe,
       claude, claude.exe, node.exe, ollama.exe): label benign, tool = normalized name;
    c) else label "" (excluded from training).
@@ -27,3 +27,7 @@ Exit check 03 (= Gate 1): on a 20-minute capture with OpenCode or Codex using Ol
 emulators A, B, C running, `anchorgate label` shows all four labels, tool names for benign, and unlabeled
 share < 10%. Ask me to run it and give exact commands.
 ```
+
+## Approved labeling amendment
+
+For anchored lab programs, label captured flows directly from anchors when client_port equals anchor lport, server_port equals anchor rport, and the flow overlaps [ts_start - 1 s, ts_end + 1 s]. Assign anchor label, actor and pid; keep-alive flows can match any anchor within their span. Proclog is not required for these flows. Use proclog for non-anchored processes only (including codex, opencode, claude, node and ollama).

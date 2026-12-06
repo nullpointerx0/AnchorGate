@@ -28,6 +28,9 @@ class Anchor(BaseModel):
     request_bytes: int = 0
     response_bytes: int = 0
     run_id: str = ""
+    pid: int = 0
+    lport: int = 0
+    rport: int = 0
 
 
 class SessionPrediction(BaseModel):
