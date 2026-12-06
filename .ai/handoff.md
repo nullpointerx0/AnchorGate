@@ -1,7 +1,7 @@
 Agent: Codex
 Date: 2026-12-06
-Goal: P3 prompt 04 checkpoint before OpenCode permission tests.
-What changed and why: Added randomized emulators, guarded worktree runner and tripwire, collection script, process-only session construction, dashboard and metrics, permission configuration verification, tests and documentation. Local loopback clarification added to AGENTS.md. Existing Gate 1: 7/427 unlabeled; attribution gap A=1 B=12.
-Files touched: See checkpoint commit; data/agentwork is an ignored detached worktree with a candidate opencode.jsonc.
-Open issues: OpenCode config discovery and the three real permission tests have not yet been run. Do not run agent-runner until all three pass. 30-minute collection and 10-minute live exit checks remain human tasks.
-Next step: On clean main repo, run debug config and the three explicitly authorized tests with a tripwire. Stop immediately if README changes.
+Goal: Verify OpenCode V1 permissions for P3 prompt 04.
+What changed and why: Recorded V2 configuration rejection; user supplied V1 syntax and approved V1 verification. Pytest 38 passed.
+Files touched: .ai/handoff.md; existing P3 code remains in checkpoint e7d83cd.
+Open issues: V1 configuration and real permission tests pending; do not run agent-runner until they all pass. Human collection and live checks also remain.
+Next step: Install V1 config only in data/agentwork, verify resolved config and run the requested tests with a clean main-repository tripwire; stop if README changes.
