@@ -1,7 +1,7 @@
 Agent: Codex
 Date: 2026-12-06
-Goal: Complete P2a prompt 02 and prepare prompt 03 labeling design.
-What changed and why: Added lab clients, sink, PID/port anchors, keep-alive matching, configurable process polling and coverage; documented direct anchor flow labeling for prompt 03. Latest full runs: benign 15/15, A 7/7, B 2/4 (short sink uploads), C 27/27; all have nonzero PID and lport. Pytest 24 passed. Poll CPU 0.68% of one core over 60 s.
-Files touched: P2a implementation, tests, API/DATA_SPEC/DEPLOYMENT, prompt 03, pyproject and capture script; see commit.
-Open issues: Two B uploads were too short for the old polling interval; direct anchor labeling will cover them. Older historical anchor runs contain zero ports. Prompt 03 remains unimplemented.
-Next step: Wait for GO before implementing prompt 03; its Gate 1 requires a 20-minute human capture.
+Goal: Finish P2 process labels and host-mode sessions using approved Gate 1 scope.
+What changed and why: Added anchor-first flow attribution and one-hour latest tuple process matching, process-keyed sessions, unknown destination grouping, Gate 1 reporting, tests and docs. Reprocessed existing capture: scoped unlabeled 0/426, hosted unknown 127/553, dropped 661 unknown non-AI flows, 103 anchor-matched flows labeled; 31 OpenCode sessions benign. Pytest 32 passed.
+Files touched: .gitignore, host attribution, session and CLI code, config, tests, API/architecture/data specs, ADR and handoff.
+Open issues: Capture spans about 110 minutes rather than the originally intended 20; hosted unknown sessions are separately reported. Coverage diagnostic still uses its documented five-second window. No data committed.
+Next step: Wait for user direction after P2 report; do not start P3 without authorization.

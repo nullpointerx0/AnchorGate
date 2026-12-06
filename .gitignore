@@ -10,3 +10,4 @@ __pycache__/
 *.pcap.part
 .env
 .pytest-tmp/
+codex-session-*.md

@@ -111,6 +111,16 @@ def _session_features(g: pd.DataFrame, settings: Settings, window_s: float) -> d
     }
 
 
+
+def _endpoint_kind(g: pd.DataFrame, settings: Settings) -> str:
+    kinds = set()
+    for row in g.itertuples():
+        if endpoint_is_ai(row.server_ip, row.server_port, settings.ai_endpoints):
+            kinds.add("local")
+        elif domain_is_ai(row.sni, settings.ai_domains):
+            kinds.add("hosted")
+    return next(iter(kinds)) if len(kinds) == 1 else ("mixed" if kinds else "unknown")
+
 def build_sessions(packets: pd.DataFrame, settings: Settings | None = None, require_ai: bool = True) -> pd.DataFrame:
     """Group packets by (client_ip, window) and compute FEATURE_COLUMNS.
 
@@ -123,18 +133,40 @@ def build_sessions(packets: pd.DataFrame, settings: Settings | None = None, requ
     p = packets.copy()
     p["win"] = (p["ts"] // w).astype(int)
     rows = []
-    for (ip, win), g in p.groupby(["client_ip", "win"], sort=True):
-        if require_ai and not _ai_mask(g, settings).any():
+    if settings.session_key not in ("ip", "process"):
+        raise ValueError("ANCHORGATE_SESSION_KEY must be ip or process")
+    if settings.session_key == "process" and not {"process_name", "pid", "anchor_label", "anchor_actor", "n_anchors"}.issubset(p.columns):
+        raise ValueError("process sessions require attributed packets")
+    if settings.session_key == "process":
+        is_unknown = p["process_name"] == "unknown"
+        is_ai = _ai_mask(p, settings)
+        p = p.loc[~is_unknown | is_ai].copy()
+        p.loc[p["process_name"] == "unknown", "pid"] = 0
+        p["unknown_target"] = ""
+        unknown = p["process_name"] == "unknown"
+        p.loc[unknown, "unknown_target"] = p.loc[unknown].apply(
+            lambda row: row["sni"] or f"{row['server_ip']}:{row['server_port']}", axis=1)
+    keys = ["process_name", "pid", "unknown_target", "win"] if settings.session_key == "process" else ["client_ip", "win"]
+    for group_key, g in p.groupby(keys, sort=True, dropna=False):
+        win = group_key[-1]
+        ip = g["client_ip"].iloc[0]
+        if (require_ai or settings.session_key == "process") and not _ai_mask(g, settings).any():
             continue
         feats = _session_features(g, settings, w)
         rows.append(
             {
-                "session_id": f"{ip}@{int(win * w)}",
+                "session_id": ((f"unknown:{group_key[2]}@{int(win * w)}" if group_key[0] == "unknown" else f"{group_key[0]}:{int(group_key[1])}@{int(win * w)}") if settings.session_key == "process" else f"{ip}@{int(win * w)}"),
                 "client_ip": ip,
                 "window_start": float(win * w),
                 "window_end": float((win + 1) * w),
                 "pcap_files": ";".join(sorted(g["pcap_file"].unique())),
+                **({"process_name": group_key[0], "pid": int(group_key[1]),
+                    "anchor_label": next((v for v in g["anchor_label"] if v), ""),
+                    "anchor_actor": next((v for v in g["anchor_actor"] if v), ""),
+                    "n_anchors": int(g.drop_duplicates("flow_key")["n_anchors"].sum()),
+                    "endpoint_kind": _endpoint_kind(g, settings)} if settings.session_key == "process" else {}),
                 **feats,
             }
         )
-    return pd.DataFrame(rows, columns=META_COLUMNS + FEATURE_COLUMNS)
+    extra = ["process_name", "pid", "anchor_label", "anchor_actor", "n_anchors", "endpoint_kind"] if settings.session_key == "process" else []
+    return pd.DataFrame(rows, columns=META_COLUMNS + extra + FEATURE_COLUMNS)

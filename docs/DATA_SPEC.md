@@ -10,7 +10,7 @@ Wi-Fi captures TCP 443 only into `data/pcap/raw/`, snaplen 2048. Once closed, sa
 
 ## Process log
 
-`data/proclog/<UTC-YYYYMMDDTHH>.jsonl`: one JSON object per newly observed TCP connection since the previous one-second poll. Fields: `ts` (Unix seconds), `pid`, `process_name`, `laddr`, `lport`, `raddr`, `rport`, and `status`. Missing process names are empty strings. These logs contain connection metadata, not payloads. Only connections with local or remote port 11434 or 18080 or a port in `ANCHORGATE_AI_ENDPOINTS`, or remote port 443 with a process in the case-insensitive `ANCHORGATE_PROCLOG_PROCESSES` allow-list, are written. Default allow-list: `codex,codex.exe,opencode,opencode.exe,claude,claude.exe,node.exe,python.exe,ollama.exe,ollama app.exe`. Existing logs are not retroactively filtered.
+`data/proclog/<UTC-YYYYMMDDTHH>.jsonl`: one JSON object per newly observed TCP connection since the previous poll (default 0.25 seconds). Fields: `ts` (Unix seconds), `pid`, `process_name`, `laddr`, `lport`, `raddr`, `rport`, and `status`. Missing process names are empty strings. These logs contain connection metadata, not payloads. Only connections with local or remote port 11434 or 18080 or a port in `ANCHORGATE_AI_ENDPOINTS`, or remote port 443 with a process in the case-insensitive `ANCHORGATE_PROCLOG_PROCESSES` allow-list, are written. Default allow-list: `codex,codex.exe,opencode,opencode.exe,claude,claude.exe,node.exe,python.exe,ollama.exe,ollama app.exe`. Existing logs are not retroactively filtered.
 
 ## 2. Anchor log (lab only)
 
@@ -149,3 +149,9 @@ Motivation; collection setup (hardware, network, dates); agent frameworks and ve
 ## Planned host-mode anchor labeling (prompt 03)
 
 Anchored lab flows match client_port to anchor lport and server_port to anchor rport, with flow time overlapping [anchor ts_start - 1 s, ts_end + 1 s]. Assign the anchor label, actor and pid directly; any anchor on a keep-alive flow can match. Proclog is only required for non-anchored processes such as codex, opencode, claude, node and ollama.
+
+## Host-mode tables
+
+With `ANCHORGATE_SESSION_KEY=process`, extract attributes each flow before constructing sessions. Anchors take precedence; conflicting anchor identities leave a flow unknown. Otherwise use the latest client-side process record matching local port, remote address and remote port in [flow start - 3600 s, flow start + 2 s]. Process sessions group by `(process_name, pid, window)`; `session_id` is `process_name:pid@window_start`. Unknown non-AI flows are excluded and counted; unknown AI flows group by destination SNI (or IP:port when SNI is absent) and window, with ID `unknown:<destination>@<window_start>`. Known process sessions include non-AI traffic only in windows with AI traffic. `pid`, `process_name`, `anchor_label`, `anchor_actor`, and `n_anchors` carry attribution. The lab anchor label and actor take precedence over the configured benign process allow-list; unmatched processes remain unlabeled. `tool` is the anchor actor or normalized benign process name, and `source` is the supplied collection source. `endpoint_kind` describes AI traffic: `local` for configured AI endpoints, `hosted` for AI domains, `mixed` for both, and `unknown` when no AI traffic is present. Non-AI sink traffic does not determine endpoint kind. Anchor-derived labels are for training only.
+
+Gate 1 scope includes all local and mixed sessions plus hosted sessions with a known process. Hosted unknown sessions are reported separately as unattributable (privacy filter), with their count and share of all sessions. The gate remains unlabeled share below 10% within the scoped sessions.

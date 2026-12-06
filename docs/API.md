@@ -120,11 +120,11 @@ Every request writes exactly one anchor line (`schemas.Anchor`). New lab program
 | `capture` | Capture an interface to rotating pcaps (Linux, needs CAP_NET_RAW) | `--iface`, `--out-dir`, `--rotate 60`, `--duration` |
 | `gateway` | Docker lab gateway: forwarding + NAT (+ DNAT), then capture | `--lab-ip`, `--wan-ip`, `--dnat-to`, `--out-dir`, `--rotate` |
 | `sink` | Run inert loopback upload sink | `--port 18080` |
-| `proclog` | Log new TCP connections each second | `--out data/proclog` |
+| `proclog` | Log newly observed TCP connections | `--out data/proclog`, `--interval 0.25` |
 | `sanitize` | Sanitize closed raw Wi-Fi pcaps | `--in`, `--out`, `--watch`, `--closed` (only after capture stops) |
 | `verify-no-payload` | Verify loopback frame lengths | `--pcap-dir` |
-| `extract` | pcaps -> session CSV (and optional flow CSV) | `--pcap` (repeatable) or `--pcap-dir`, `--out`, `--flows-out`, `--window` |
-| `label` | Join anchors to sessions (lab only) | `--sessions`, `--anchors`, `--out`, `--flows`, `--flows-out` |
+| `extract` | pcaps -> session CSV (and optional flow CSV) | `--pcap` (repeatable) or `--pcap-dir`, `--out`, `--flows-out`, `--window`, `--anchors`, `--proclog` |
+| `label` | Join anchors to sessions (lab only) | `--sessions`, `--anchors`, `--out`, `--flows`, `--flows-out`, `--proclog`, `--source` |
 | `train` | Train a baseline bundle | `--labeled`, `--model-out`, `--metrics-out`, `--alpha 0.1`, `--seed 0` |
 | `detect` | pcaps -> predictions + alerts in SQLite | `--pcap`/`--pcap-dir`, `--model`, `--db` |
 | `serve` | REST API + background detection on new pcaps | `--db`, `--model`, `--pcap-dir`, `--host 0.0.0.0`, `--port 8080`, `--no-watch` |
@@ -254,3 +254,7 @@ FastAPI default: `{"detail": "<message>"}` with the HTTP status code.
 The path carries the major version (`/api/v1`). Adding fields is allowed; removing or renaming fields needs `/api/v2`.
 
 `anchorgate proclog --out data/proclog --interval 0.25` polls at the given positive interval in seconds (default 0.25). `anchorgate proclog-coverage --flows data/flows.csv --proclog data/proclog` reports process-name coverage by flow count and bytes, split by loopback (local) and non-loopback (hosted) destinations. It matches client/server addresses and ports to the latest process record in [flow start - 5 s, flow start + 2 s].
+
+Host mode: set `ANCHORGATE_SESSION_KEY=process`; extract requires `--anchors` and `--proclog` to attribute flows before grouping packets, then label with the same directories and `--source`. Label prints label/tool/endpoint-kind counts and unlabeled session share. Gateway mode defaults to `ip` and retains IP-based labeling.
+
+In process mode extract reports the count of unknown non-AI flows dropped. Label reports Gate 1 unlabeled count/share among local or mixed sessions and hosted sessions with known process, plus hosted unknown count/share among all sessions. `proclog-coverage` remains a separate diagnostic using its documented five-second flow-start window; its counts do not measure the one-hour attribution rule.

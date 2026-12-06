@@ -36,6 +36,8 @@ class Settings:
         )
     )
     ai_endpoints: list[str] = field(default_factory=lambda: _env_list("ANCHORGATE_AI_ENDPOINTS", "127.0.0.1:11434,::1:11434"))
+    session_key: str = field(default_factory=lambda: os.environ.get("ANCHORGATE_SESSION_KEY", "ip"))
+    benign_processes: list[str] = field(default_factory=lambda: _env_list("ANCHORGATE_BENIGN_PROCESSES", "codex,codex.exe,opencode,opencode.exe,claude,claude.exe,node.exe,ollama.exe"))
     # Session window length in seconds (tumbling windows per client IP).
     window_s: float = float(os.environ.get("ANCHORGATE_WINDOW_S", "60"))
     # Packets in the same direction closer than this (seconds) form one burst.

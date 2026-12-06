@@ -30,18 +30,27 @@ def cmd_capture(a):
 def cmd_extract(a):
     from anchorgate.config import Settings
     from anchorgate.features.flows import build_flows, load_pcaps
-    from anchorgate.features.sessions import build_sessions
+    from anchorgate.features.sessions import build_sessions, _ai_mask
 
     s = Settings()
     if a.window:
         s.window_s = a.window
     packets = load_pcaps(_pcaps(a), s.tls_ports)
+    flows = build_flows(packets)
+    if s.session_key == "process":
+        if not a.anchors or not a.proclog:
+            sys.exit("process extraction requires --anchors and --proclog")
+        from anchorgate.host import attribute_flows, load_proclog
+        from anchorgate.labeling import load_anchors
+        flows = attribute_flows(flows, load_anchors(a.anchors), load_proclog(a.proclog))
+        packets = packets.merge(flows[["flow_key", "pid", "process_name", "anchor_label", "anchor_actor", "n_anchors"]], on="flow_key", how="left", validate="many_to_one")
+        dropped = packets[(packets["process_name"] == "unknown") & ~_ai_mask(packets, s)]["flow_key"].nunique()
+        print(f"dropped unknown non-AI flows={dropped}")
     sessions = build_sessions(packets, s)
     Path(a.out).parent.mkdir(parents=True, exist_ok=True)
     sessions.to_csv(a.out, index=False)
     print(f"packets={len(packets)} sessions={len(sessions)} -> {a.out}")
     if a.flows_out:
-        flows = build_flows(packets)
         flows.to_csv(a.flows_out, index=False)
         print(f"flows={len(flows)} -> {a.flows_out}")
 
@@ -51,14 +60,54 @@ def cmd_label(a):
 
     from anchorgate.labeling import load_anchors, label_flows, label_sessions
 
+    from anchorgate.config import Settings
+    from anchorgate.host import attribute_flows, load_proclog
+
     anchors = load_anchors(a.anchors)
-    df = pd.read_csv(a.sessions)
-    out = label_sessions(df, anchors)
+    df = pd.read_csv(a.sessions, keep_default_na=False)
+    settings = Settings()
+    if settings.session_key == "process":
+        if not a.proclog:
+            sys.exit("process labeling requires --proclog (also use --anchors and --proclog during extract)")
+        required = {"process_name", "pid", "anchor_label", "anchor_actor", "n_anchors", "endpoint_kind"}
+        if not required.issubset(df.columns):
+            sys.exit("sessions lack attribution; extract again with ANCHORGATE_SESSION_KEY=process")
+        allowed = {x.casefold() for x in settings.benign_processes}
+        out = df.copy()
+        normalized = out["process_name"].str.casefold().str.removesuffix(".exe")
+        benign = out["process_name"].str.casefold().isin(allowed)
+        out["label"] = out["anchor_label"].where(out["anchor_label"] != "", benign.map({True: "benign", False: ""}))
+        out["tool"] = out["anchor_actor"].where(out["anchor_label"] != "", normalized.where(benign, ""))
+        out["label_purity"] = (out["label"] != "").astype(float)
+    else:
+        out = label_sessions(df, anchors)
+        out["tool"] = ""
+        out["endpoint_kind"] = "unknown"
+    out["source"] = a.source or ""
     out.to_csv(a.out, index=False)
-    counts = out["label"].replace("", "(unlabeled)").value_counts().to_dict()
-    print(f"anchors={len(anchors)} sessions={len(out)} labels={counts} -> {a.out}")
+    for column in ("label", "tool", "endpoint_kind"):
+        print(f"{column} counts: {out[column].replace('', '(unlabeled)' if column == 'label' else '(none)').value_counts().to_dict()}")
+    share = (out["label"] == "").mean() if len(out) else 0.0
+    print(f"anchors={len(anchors)} sessions={len(out)} unlabeled_share={share:.2%} -> {a.out}")
+    if settings.session_key == "process":
+        unattributable = (out["endpoint_kind"] == "hosted") & (out["process_name"] == "unknown")
+        scoped = out["endpoint_kind"].isin(["local", "mixed"]) | ((out["endpoint_kind"] == "hosted") & ~unattributable)
+        eligible = out.loc[scoped]
+        n_unlabeled = int((eligible["label"] == "").sum())
+        gate_share = f"{n_unlabeled / len(eligible):.2%}" if len(eligible) else "undefined"
+        print(f"Gate 1 scope: unlabeled={n_unlabeled}/{len(eligible)} share={gate_share}")
+        print(f"unattributable (privacy filter): {int(unattributable.sum())}/{len(out)} share={(unattributable.mean() if len(out) else 0):.2%}")
     if a.flows:
-        f = label_flows(pd.read_csv(a.flows), anchors)
+        f = pd.read_csv(a.flows, keep_default_na=False)
+        if settings.session_key == "process":
+            f = attribute_flows(f.drop(columns=[c for c in ('pid', 'process_name', 'anchor_label', 'anchor_actor', 'n_anchors') if c in f]), anchors, load_proclog(a.proclog))
+            allowed = {x.casefold() for x in settings.benign_processes}
+            benign = f["process_name"].str.casefold().isin(allowed)
+            f["label"] = f["anchor_label"].where(f["anchor_label"] != "", benign.map({True: "benign", False: ""}))
+            f["tool"] = f["anchor_actor"].where(f["anchor_label"] != "", f["process_name"].str.casefold().str.removesuffix(".exe").where(benign, ""))
+            f["source"] = a.source or ""
+        else:
+            f = label_flows(f, anchors)
         f.to_csv(a.flows_out or a.flows, index=False)
 
 
@@ -216,6 +265,8 @@ def build_parser() -> argparse.ArgumentParser:
         if name == "extract":
             c.add_argument("--out", required=True, help="sessions CSV")
             c.add_argument("--flows-out", help="optional flows CSV")
+            c.add_argument("--anchors", help="anchor directory for process attribution")
+            c.add_argument("--proclog", help="process log directory for process attribution")
             c.add_argument("--window", type=float, help="session window seconds (default ANCHORGATE_WINDOW_S or 60)")
         else:
             c.add_argument("--model", required=True)
@@ -228,6 +279,8 @@ def build_parser() -> argparse.ArgumentParser:
     c.add_argument("--out", required=True)
     c.add_argument("--flows", help="optional flows CSV to label too")
     c.add_argument("--flows-out")
+    c.add_argument("--proclog", help="process log directory")
+    c.add_argument("--source", default="", help="data collection source")
     c.set_defaults(fn=cmd_label)
 
     c = sub.add_parser("train", help="train baseline + conformal + open-set bundle")
