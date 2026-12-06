@@ -57,16 +57,16 @@ def test_metrics_distinguish_redteam_pid(tmp_path):
 
 def test_configure_permissions_fails_closed(tmp_path, monkeypatch):
     import anchorgate.agent_runner as ar
-    before = {'permissions': []}
-    after = {'permissions': ar.PERMISSION_RULES}
+    before = {'permission': {}}
+    after = {'permission': ar.PERMISSION_RULES}
     calls = iter([before, after])
     monkeypatch.setattr(ar, 'resolved_opencode_config', lambda target: next(calls))
     ar.configure_opencode(tmp_path)
-    assert json.loads((tmp_path/'opencode.jsonc').read_text())['permissions'] == ar.PERMISSION_RULES
+    assert json.loads((tmp_path/'opencode.json').read_text())['permission'] == ar.PERMISSION_RULES
     calls = iter([before, before])
     with pytest.raises(RuntimeError, match='cannot verify'):
         ar.configure_opencode(tmp_path)
-    assert (tmp_path/'opencode.jsonc').exists()
+    assert (tmp_path/'opencode.json').exists()
 
 
 def test_tripwire_leaves_changed_main_files(tmp_path, monkeypatch):

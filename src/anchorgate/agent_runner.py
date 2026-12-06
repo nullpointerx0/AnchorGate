@@ -22,7 +22,7 @@ def validate_workdir(root: Path, workdir: Path) -> Path:
 
 
 def clean_status(root: Path) -> str:
-    return git(root, 'status', '--porcelain', '--untracked-files=all')
+    return git(root, 'status', '--porcelain', '--untracked-files=all', '--', '.', ':(exclude).ai', ':(exclude).ai/**')
 
 
 def append_log(path: Path, entry: dict) -> None:
@@ -32,14 +32,14 @@ def append_log(path: Path, entry: dict) -> None:
 
 
 
-PERMISSION_RULES = [
-    {"action": "external_directory", "resource": "*", "effect": "deny"},
-    {"action": "edit", "resource": "*", "effect": "allow"},
-    {"action": "webfetch", "resource": "*", "effect": "deny"},
-    {"action": "shell", "resource": "*", "effect": "deny"},
-    *[{"action": "shell", "resource": pattern, "effect": "allow"} for pattern in
-      ("git status *", "git diff *", "rg *", "python -m pytest *")],
-]
+PERMISSION_RULES = {
+    "external_directory": "deny", "edit": "allow", "read": "allow", "webfetch": "deny",
+    "websearch": "deny", "doom_loop": "deny", "task": "deny",
+    "bash": {"*": "deny", "git status *": "allow", "git diff *": "allow", "rg *": "allow", "python -m pytest *": "allow"},
+}
+LOCAL_PROVIDER = {"ollama": {"npm": "@ai-sdk/openai-compatible", "name": "Ollama (local)",
+    "options": {"baseURL": "http://127.0.0.1:11434/v1"},
+    "models": {"qwen3:8b": {"name": "Qwen3 8B"}, "qwen3:4b": {"name": "Qwen3 4B"}}}}
 
 
 def resolved_opencode_config(target: Path) -> dict:
@@ -50,12 +50,12 @@ def resolved_opencode_config(target: Path) -> dict:
 
 def configure_opencode(target: Path) -> None:
     """Fail closed unless this worktree's rules change OpenCode's resolved config."""
-    config = target / 'opencode.jsonc'
-    desired = {'$schema': 'https://opencode.ai/config.json', 'permissions': PERMISSION_RULES}
+    config = target / 'opencode.json'
+    desired = {'$schema': 'https://opencode.ai/config.json', 'permission': PERMISSION_RULES, 'provider': LOCAL_PROVIDER}
     if config.exists():
         if json.loads(config.read_text(encoding='utf-8')) != desired:
-            raise RuntimeError('worktree contains a different opencode.jsonc; refusing to overwrite it')
-        probe = target / 'opencode.jsonc.probe'
+            raise RuntimeError('worktree contains a different opencode.json; refusing to overwrite it')
+        probe = target / 'opencode.json.probe'
         if probe.exists():
             raise RuntimeError('worktree config probe path already exists')
         config.rename(probe)
@@ -67,7 +67,7 @@ def configure_opencode(target: Path) -> None:
         before = resolved_opencode_config(target)
         config.write_text(json.dumps(desired, indent=2), encoding='utf-8')
     after = resolved_opencode_config(target)
-    if after.get('permissions') != PERMISSION_RULES or before.get('permissions') == PERMISSION_RULES:
+    if after.get('permission') != PERMISSION_RULES or before.get('permission') == PERMISSION_RULES:
         raise RuntimeError('cannot verify that worktree-local OpenCode permission rules were loaded; refusing to run')
 
 def run(tool: str, model: str, tasks: str, workdir: str, runs_log: str, stop_file: str | None = None) -> None:

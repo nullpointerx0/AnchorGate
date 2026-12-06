@@ -4,7 +4,7 @@ if ($Minutes -le 0) { throw 'Minutes must be positive.' }
 $root = (Resolve-Path (Join-Path $PSScriptRoot '../..')).Path
 Set-Location $root
 if (-not $NoAgent) {
-    $status = & git -C $root status --porcelain --untracked-files=all
+    $status = & git -C $root status --porcelain --untracked-files=all -- . ':(exclude).ai' ':(exclude).ai/**'
     if ($status) { throw "Agent runner requires a clean main repository. Changes:`n$($status -join "`n")" }
 }
 New-Item -ItemType Directory -Force data/collection | Out-Null
