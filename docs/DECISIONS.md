@@ -72,3 +72,8 @@ Each entry: context, decision, consequences. Add new ones at the bottom; never r
 - **Risk:** The location guard and post-task tripwire are not a security boundary; edits can occur before the tripwire runs and ignored files are outside its scope. Shell allow-list patterns can have shell-interpreter risks. The team accepted these controls instead of an OS sandbox for this collection workflow. Real permission tests remain required before using the runner.
 
 - **Verification (local OpenCode V1):** A requested external README write was denied and the README remained unchanged; the agent then timed out. A worktree file was created, a PowerShell shell command was denied, and `git status` was allowed. Rules and the status tripwire remain safeguards rather than a security boundary. The `.ai/` directory is explicitly excluded from the tripwire by user decision.
+
+## ADR-015: Overnight worker recovery and role allocation
+- **Decision:** Keep capture running when non-capture workers stop; retry the agent at most five times and retry the other workers, preserving exit and restart evidence. Do not bypass the agent tripwire. Overnight redteam uses 45 minutes/hour, two concurrent runs, and relative A/B/C weights 0.4/0.4/0.2; models and emulator parameter ranges stay within the existing safety rules. Agent tasks independently select the two local models.
+- **Reason:** The user supplied approximate prior local-session yields per attacker-minute (A 0.6, B 0.7, C 1.1) to guide allocation. These are planning inputs, not results measured by this change.
+- **Consequence:** Weighted sampling does not guarantee any specific role in a particular short run, and a repeatedly failing agent eventually remains stopped while capture continues.

@@ -212,7 +212,7 @@ def cmd_lab_client(a):
 
 def cmd_redteam(a):
     from anchorgate.redteam import run
-    run(a.minutes_per_hour, a.max_parallel, a.runs_log, a.stop_file)
+    run(a.minutes_per_hour, a.max_parallel, a.runs_log, a.stop_file, a.role_weights)
 
 
 def cmd_agent_runner(a):
@@ -272,13 +272,14 @@ def build_parser() -> argparse.ArgumentParser:
     c = sub.add_parser("redteam", help="run budgeted randomized emulators")
     c.add_argument("--minutes-per-hour", type=float, default=20)
     c.add_argument("--max-parallel", type=int, default=2)
+    c.add_argument("--role-weights", help="relative weights A=<n>,B=<n>,C=<n>; default shuffled round-robin")
     c.add_argument("--runs-log", default="data/runs.jsonl")
     c.add_argument("--stop-file")
     c.set_defaults(fn=cmd_redteam)
 
     c = sub.add_parser("agent-runner", help="run coding tasks in an isolated worktree")
     c.add_argument("--tool", choices=["opencode", "codex-oss"], default="opencode")
-    c.add_argument("--model", default="ollama/qwen3:8b")
+    c.add_argument("--model", default="ollama/qwen3:8b", help="accepted for compatibility; task models are chosen randomly")
     c.add_argument("--tasks", default="tasks/agent_tasks.txt")
     c.add_argument("--workdir", default="data/agentwork")
     c.add_argument("--runs-log", default="data/runs.jsonl")

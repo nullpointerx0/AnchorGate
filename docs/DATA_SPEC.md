@@ -158,3 +158,7 @@ Gate 1 scope includes all local and mixed sessions plus hosted sessions with a k
 
 ### Attribution gap
 Anchors never change session construction or features. During labeling, match an anchor to the same PID and overlapping session window, checking ports against session flows when available. Anchored flows without the same PID in the process log are reported by role. On the existing Gate 1 data, proclog missed 12 B flows and one A flow; scoped unlabeled was 7/427 (1.64%).
+
+## Collection run records
+
+`data/runs.jsonl` records each agent task with its chosen `model`, `tool`, `task_id`, `start`, `end`, and `exit_code`. Red-team records include role, PID, run ID, timing, model, parameters and optional relative `role_weights`. `data/collection/<timestamp>/supervisor.jsonl` contains component restart and failure reasons; `summary.json` includes per-component launch counts, exit codes, restart counts/events and launch errors. These files are private ignored collection data.

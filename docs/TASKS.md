@@ -11,6 +11,8 @@ How to use (people and AI agents):
 
 Status legend: `done`, `doing`, `todo`, `blocked`. Owner = role from ROADMAP.md.
 
+Sprint P3 prompt 04: **doing** — collection robustness and overnight settings implemented; the 30-minute collection and 10-minute live exit checks still require human verification. Prompt 05 remains draft.
+
 ---
 
 ## Setup

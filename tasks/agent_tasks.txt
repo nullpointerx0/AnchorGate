@@ -1,40 +1,40 @@
-Explain how flow keys are constructed and where they are used.
-Add a focused test for an empty process log.
-Review timestamp boundary handling in process attribution and document any issue.
-Add docstrings to public labeling helpers.
-Refactor duplicated CLI output formatting without changing behavior.
-Find and fix a safe edge case in anchor loading, with a test.
-Explain how session burst features are calculated.
-Add a test for SNI matching of mixed-case domains.
-Review error messages for malformed process logs and improve one.
-Document the process session ID format with examples.
-Add a test covering an empty flow table.
-Inspect the scheduler budget calculations for edge cases and add a test.
-Describe which features could be sensitive to the capture window size.
-Improve type hints in the process attribution module.
-Add a regression test for overlapping session windows.
-Refactor one small repeated expression in session feature calculation.
-Review the API response schemas for sensible defaults.
-Add a test for empty anchor files.
-Explain how unknown destinations are grouped in host mode.
-Add a test for an invalid session-key setting.
-Improve CLI help for one existing command.
-Inspect chronological splitting for small classes and document a failure mode.
-Add a docstring to the configuration endpoint matcher.
-Add a focused test for IPv6 local endpoint matching.
-Review handling of process names with mixed case.
-Add a test for missing SNI in host sessions.
-Explain the consequences of packet truncation for the capture pipeline.
-Improve naming of one local variable in feature extraction without behavior changes.
-Add a test for deterministic session sorting.
-Review JSONL input errors and propose a contained improvement.
-Add a test for label output when no anchors are available.
-Document the meaning of ai_bytes_frac in a code docstring.
-Inspect handling of zero packets in burst feature calculations.
-Add a regression test for a one-packet session.
-Explain how model session-window configuration reaches detection.
-Refactor a small pure helper and preserve its behavior with a test.
-Add a test that unknown traffic is excluded from training labels.
-Review the local endpoint recognition code for an edge case.
-Add a test for a benign process name with an exe suffix.
-Summarize the project tests that exercise flow-to-process attribution.
+This is a Python project. Explain how src/anchorgate/host.py matches flows to process records.
+This is a Python project. Add a focused test for empty process logs in tests/test_host_labels.py.
+This is a Python project. Review timestamp boundaries in src/anchorgate/host.py and explain any edge cases.
+This is a Python project. Improve one public helper docstring in src/anchorgate/labeling.py.
+This is a Python project. Explain the meaning of ai_bytes_frac in src/anchorgate/features/sessions.py.
+This is a Python project. Add a domain matching test to tests/test_features.py.
+This is a Python project. Inspect error handling in src/anchorgate/proclog.py and suggest one improvement.
+This is a Python project. Add a concise example of a process session ID to docs/DATA_SPEC.md.
+This is a Python project. Add a test for an empty packet table in tests/test_features.py.
+This is a Python project. Review the duration budget in src/anchorgate/redteam.py and add an edge-case test to tests/test_collection.py.
+This is a Python project. Explain how src/anchorgate/features/flows.py handles missing SNI.
+This is a Python project. Improve one type annotation in src/anchorgate/host.py.
+This is a Python project. Add a test of overlapping anchors in tests/test_models_and_labels.py.
+This is a Python project. Simplify one small expression in src/anchorgate/features/sessions.py while keeping behavior unchanged.
+This is a Python project. Review defaults in src/anchorgate/schemas.py and explain their purpose.
+This is a Python project. Add a test for an empty anchor directory in tests/test_models_and_labels.py.
+This is a Python project. Explain unknown flow grouping using src/anchorgate/features/sessions.py.
+This is a Python project. Add a test for an invalid session key in tests/test_host_labels.py.
+This is a Python project. Improve help text for one argument in src/anchorgate/cli.py.
+This is a Python project. Examine small-class chronological splitting in src/anchorgate/models/baseline.py and describe a limitation.
+This is a Python project. Add a docstring to endpoint_is_ai in src/anchorgate/config.py.
+This is a Python project. Add an IPv6 endpoint matching test to tests/test_features.py.
+This is a Python project. Explain how src/anchorgate/proclog.py filters process names.
+This is a Python project. Add a missing-SNI test to tests/test_host_labels.py.
+This is a Python project. Explain packet truncation based on src/anchorgate/winpcap.py and docs/DATA_SPEC.md.
+This is a Python project. Improve one local variable name in src/anchorgate/features/flows.py without changing behavior.
+This is a Python project. Add a test for session IDs to tests/test_host_labels.py.
+This is a Python project. Review JSONL error handling in src/anchorgate/host.py and describe a safe improvement.
+This is a Python project. Add an unlabeled-session test to tests/test_models_and_labels.py.
+This is a Python project. Improve the docstring for _ai_mask in src/anchorgate/features/sessions.py.
+This is a Python project. Explain how one-packet bursts are handled in src/anchorgate/features/sessions.py.
+This is a Python project. Add a regression test for a short flow in tests/test_features.py.
+This is a Python project. Explain how the model window setting reaches src/anchorgate/detect.py.
+This is a Python project. Refactor a small pure helper in src/anchorgate/config.py and add a test in tests/test_features.py.
+This is a Python project. Inspect filtering of empty labels in src/anchorgate/models/baseline.py and summarize its behavior.
+This is a Python project. Review endpoint matching in src/anchorgate/config.py for a boundary case.
+This is a Python project. Add a benign process normalization test to tests/test_host_labels.py.
+This is a Python project. Summarize process attribution coverage in tests/test_host_labels.py.
+This is a Python project. Explain the metrics response in src/anchorgate/api.py and docs/API.md.
+This is a Python project. Add a test for scheduler model parameter ranges in tests/test_collection.py.

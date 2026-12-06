@@ -38,6 +38,7 @@ PERMISSION_RULES = {
     "websearch": "deny", "doom_loop": "deny", "task": "deny",
     "bash": {"*": "deny", "git status *": "allow", "git diff *": "allow", "rg *": "allow", "python -m pytest *": "allow"},
 }
+AGENT_MODELS = ("ollama/qwen3:4b", "ollama/qwen3:8b")
 LOCAL_PROVIDER = {"ollama": {"npm": "@ai-sdk/openai-compatible", "name": "Ollama (local)",
     "options": {"baseURL": "http://127.0.0.1:11434/v1"},
     "models": {"qwen3:8b": {"name": "Qwen3 8B"}, "qwen3:4b": {"name": "Qwen3 4B"}}}}
@@ -104,7 +105,8 @@ def run(tool: str, model: str, tasks: str, workdir: str, runs_log: str, stop_fil
             append_log(runs_path, dict(type='tripwire', when=time.time(), files=before.splitlines()))
             raise RuntimeError('main repository changed; runner stopped:\n' + before)
         if tool == 'opencode': configure_opencode(target)
-        cmd = [shutil.which('opencode') or 'opencode', 'run', '--model', model, task] if tool == 'opencode' else [shutil.which('codex') or 'codex', 'exec', '--oss', '--local-provider', 'ollama', '--model', model.removeprefix('ollama/'), task]
+        task_model = random.choice(AGENT_MODELS)
+        cmd = [shutil.which('opencode') or 'opencode', 'run', '--model', task_model, task] if tool == 'opencode' else [shutil.which('codex') or 'codex', 'exec', '--oss', '--local-provider', 'ollama', '--model', task_model.removeprefix('ollama/'), task]
         start = time.time()
         proc = subprocess.Popen(cmd, cwd=target)
         try:
@@ -122,7 +124,7 @@ def run(tool: str, model: str, tasks: str, workdir: str, runs_log: str, stop_fil
         except (KeyboardInterrupt, subprocess.TimeoutExpired):
             proc.kill(); proc.wait()
         end = time.time()
-        append_log(runs_path, dict(type='agent_task', tool=tool, model=model, task_id=task_id, start=start, end=end, exit_code=proc.returncode))
+        append_log(runs_path, dict(type='agent_task', tool=tool, model=task_model, task_id=task_id, start=start, end=end, exit_code=proc.returncode))
         after = clean_status(root)
         if after:
             append_log(runs_path, dict(type='tripwire', when=time.time(), files=after.splitlines()))

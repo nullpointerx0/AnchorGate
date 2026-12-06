@@ -33,9 +33,37 @@ def plan_durations(minutes: float, rng=random) -> list[int]:
     return result
 
 
-def run(minutes: float, max_parallel: int, runs_log: str, stop_file: str | None = None) -> None:
+
+def parse_role_weights(value: str) -> dict[str, float]:
+    """Parse explicit nonnegative A/B/C relative weights."""
+    weights = {}
+    try:
+        for part in value.split(','):
+            name, number = part.split('=', 1)
+            name = name.strip().upper()
+            if name not in ('A', 'B', 'C') or name in weights:
+                raise ValueError('invalid or duplicate role')
+            weights[name] = float(number)
+    except (ValueError, TypeError) as exc:
+        raise ValueError('role weights must be A=<n>,B=<n>,C=<n>') from exc
+    if set(weights) != {'A', 'B', 'C'} or any(not math.isfinite(v) or v < 0 for v in weights.values()) or not math.isfinite(sum(weights.values())) or sum(weights.values()) <= 0:
+        raise ValueError('role weights must contain nonnegative A, B, C with a positive sum')
+    return weights
+
+
+def select_role(weights: dict[str, float] | None, role_cycle: list[str], rng=random) -> str:
+    """Use weighted sampling, or a shuffled round-robin when no weights are supplied."""
+    if weights is not None:
+        return rng.choices(['A', 'B', 'C'], weights=[weights[x] for x in ('A', 'B', 'C')], k=1)[0]
+    if not role_cycle:
+        role_cycle.extend(['A', 'B', 'C'])
+        rng.shuffle(role_cycle)
+    return role_cycle.pop()
+
+def run(minutes: float, max_parallel: int, runs_log: str, stop_file: str | None = None, role_weights: str | None = None) -> None:
     if max_parallel < 1:
         raise ValueError('max-parallel must be positive')
+    weights = parse_role_weights(role_weights) if role_weights else None
     path = Path(runs_log); path.parent.mkdir(parents=True, exist_ok=True)
     active = []; roles = []
     def stopped(): return bool(stop_file and Path(stop_file).exists())
@@ -52,16 +80,15 @@ def run(minutes: float, max_parallel: int, runs_log: str, stop_file: str | None 
                         if pair[1].poll() is not None: finish(*pair); active.remove(pair)
                     if len(active) >= max_parallel: time.sleep(1)
                 if stopped(): break
-                if not roles:
-                    roles = ['A', 'B', 'C']; random.shuffle(roles)
-                role = roles.pop(); params = draw_parameters(role); model = random.choice(['qwen2.5:3b', 'qwen3:4b']); run_id = uuid.uuid4().hex
+                role = select_role(weights, roles)
+                params = draw_parameters(role); model = random.choice(['qwen2.5:3b', 'qwen3:4b']); run_id = uuid.uuid4().hex
                 cmd = [sys.executable, '-m', 'anchorgate.cli', 'lab-client', '--role', role, '--run-seconds', str(duration), '--run-id', run_id, '--model', model]
                 for key, value in params.items():
                     flag = '--' + key.replace('_', '-')
                     cmd.extend([flag if value else '--no-streaming'] if isinstance(value, bool) else [flag, str(value)])
                 env = os.environ.copy(); env.setdefault('ANCHORGATE_ANCHOR_DIR', 'data/anchors')
                 proc = subprocess.Popen(cmd, env=env)
-                entry = dict(type='redteam', run_id=run_id, role=role, pid=proc.pid, start=time.time(), planned_seconds=duration, model=model, params=params)
+                entry = dict(type='redteam', run_id=run_id, role=role, pid=proc.pid, start=time.time(), planned_seconds=duration, model=model, params=params, role_weights=weights)
                 with path.open('a', encoding='utf-8') as fh: fh.write(json.dumps(entry) + '\n')
                 active.append((entry, proc))
                 time.sleep(random.uniform(1, 5))

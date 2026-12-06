@@ -200,3 +200,5 @@ The unattended agent runner uses the isolated, git-ignored worktree `data/agentw
 The main repository must be clean before starting the agent runner. The worktree location guard, OpenCode permission rules, and before/after Git status tripwire are not a security boundary; detected changes are left in place.
 
 The runner excludes `.ai/` from its clean-state and tripwire checks. It uses worktree-local OpenCode V1 rules: deny external directories, web access, task/doom-loop tools and shell commands except `git status`, `git diff`, `rg` and `python -m pytest` patterns. The allowed shell patterns and tripwire are not a security boundary.
+
+For overnight collection use `.\scripts\win\collect.ps1 -Minutes 480 -Overnight` (adjust the duration as needed). The supervisor retries failed workers, caps agent restarts at five, and keeps capture active unless capture itself fails. Per-attempt logs and a component summary are under `data/collection/<timestamp>/`. Overnight redteam uses 45 minutes per hour, maximum parallelism 2, and weights A 0.4, B 0.4, C 0.2; parameter ranges remain unchanged.

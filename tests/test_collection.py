@@ -117,3 +117,108 @@ def test_live_process_sessions_combine_pcaps(tmp_path, make_pcap, monkeypatch):
     assert len(result) == 1 and len(seen[0]) == 1
     assert seen[0].iloc[0].n_flows == 2
     assert seen[0].iloc[0].session_id == 'node.exe:77@1200'
+
+
+def test_role_weights_and_overnight_budget():
+    from anchorgate.redteam import parse_role_weights
+    assert parse_role_weights('A=0.4,B=0.4,C=0.2') == {'A': .4, 'B': .4, 'C': .2}
+    for bad in ('A=1,B=0', 'A=-1,B=1,C=1', 'A=nan,B=1,C=1', 'A=0,B=0,C=0', 'A=1e308,B=1e308,C=1', 'A=1,B=1,C=1,A=2'):
+        with pytest.raises(ValueError): parse_role_weights(bad)
+    for seed in range(30):
+        durations = plan_durations(45, random.Random(seed))
+        assert sum(durations) <= 2700 and all(180 <= n <= 600 for n in durations)
+
+
+def test_agent_runner_randomizes_model_per_task(tmp_path, monkeypatch):
+    import anchorgate.agent_runner as ar
+    root = tmp_path.resolve(); target = root/'data'/'agentwork'; target.mkdir(parents=True)
+    (root/'tasks.txt').write_text('first\nsecond\n')
+    monkeypatch.chdir(root)
+    def git(path, *args):
+        if args[:2] == ('rev-parse', '--show-toplevel'): return str(path)
+        if args[0] == 'status': return ''
+        if args[:2] == ('rev-parse', '--path-format=absolute'): return str(root/'.git')
+        if args == ('rev-parse', 'HEAD'): return 'same-revision'
+        if args in (('checkout', '--', '.'), ('clean', '-fd')):
+            assert path == target
+            return ''
+        raise AssertionError(args)
+    class Process:
+        returncode = 0
+        def poll(self): return 0
+        def wait(self, timeout=None): return 0
+    models = iter(['ollama/qwen3:4b', 'ollama/qwen3:8b']); commands = []
+    monkeypatch.setattr(ar, 'git', git)
+    monkeypatch.setattr(ar, 'configure_opencode', lambda target: None)
+    monkeypatch.setattr(ar.random, 'choice', lambda choices: next(models))
+    monkeypatch.setattr(ar.random, 'uniform', lambda a, b: 0)
+    monkeypatch.setattr(ar.subprocess, 'Popen', lambda cmd, **kw: commands.append(cmd) or Process())
+    ar.run('opencode', 'ollama/qwen3:8b', 'tasks.txt', str(target), str(root/'data'/'runs.jsonl'))
+    events = [json.loads(line) for line in (root/'data'/'runs.jsonl').read_text().splitlines()]
+    assert [event['model'] for event in events] == ['ollama/qwen3:4b', 'ollama/qwen3:8b']
+    assert [command[command.index('--model') + 1] for command in commands] == [event['model'] for event in events]
+
+
+def test_tasks_are_python_project_files():
+    import re
+    root = Path(__file__).resolve().parents[1]
+    lines = (root/'tasks'/'agent_tasks.txt').read_text(encoding='utf-8-sig').splitlines()
+    assert len(lines) == 40
+    for line in lines:
+        assert line.startswith('This is a Python project.')
+        paths = re.findall(r'(?:src/anchorgate|tests|docs)/[a-zA-Z0-9_./-]+\.(?:py|md)', line)
+        assert paths and all((root/path).is_file() for path in paths)
+
+
+def test_powershell_supervisor_retry_cap_and_exit_evidence(tmp_path):
+    import shutil
+    import subprocess
+    executable = shutil.which('powershell') or shutil.which('pwsh')
+    if not executable:
+        pytest.skip('PowerShell not installed')
+    root = Path(__file__).resolve().parents[1]
+    script = tmp_path/'test_supervisor.ps1'
+    script.write_text(r'''
+param($Supervisor, $OutDir)
+$ErrorActionPreference='Stop'
+. $Supervisor
+$components=[ordered]@{}
+$control=$OutDir
+$eventLog=Join-Path $OutDir 'events.jsonl'
+function Start-Process { throw 'simulated launch failure' }
+Add-Component 'agent' 'fake.exe' @('test')
+Start-Component 'agent' $false
+for ($i=0; $i -lt 5; $i++) {
+    if (-not (Test-ComponentRestartAllowed 'agent' $components.agent.restarts)) { throw 'restart blocked early' }
+    Start-Component 'agent' $true
+}
+if (Test-ComponentRestartAllowed 'agent' $components.agent.restarts) { throw 'agent exceeded cap' }
+if (-not (Test-ComponentRestartAllowed 'sink' 100)) { throw 'sink unexpectedly capped' }
+if (Test-ComponentRestartAllowed 'capture' 0) { throw 'capture must not restart' }
+if ($components.agent.launch_errors.Count -ne 6 -or $components.agent.restart_events.Count -ne 5) { throw 'missing failure or restart evidence' }
+Add-Component 'proclog' 'fake.exe' @('test')
+$fake = [pscustomobject]@{HasExited=$true; ExitCode=42}
+$fake | Add-Member -MemberType ScriptMethod -Name Refresh -Value {}
+$components.proclog.process=$fake
+Record-Exit 'proclog' $false
+if ($components.proclog.exit_codes[0] -ne 42 -or $components.proclog.pending_reason -notmatch 'code 42') { throw 'missing exit evidence' }
+$testSummary = @{components=@{agent=@{restarts=$components.agent.restarts; restart_events=@($components.agent.restart_events); launch_errors=@($components.agent.launch_errors)}; proclog=@{exit_codes=@($components.proclog.exit_codes)}}} | ConvertTo-Json -Depth 8 | ConvertFrom-Json
+if ($testSummary.components.agent.restarts -ne 5 -or $testSummary.components.agent.restart_events.Count -ne 5 -or $testSummary.components.proclog.exit_codes[0] -ne 42) { throw 'summary serialization failed' }
+Write-Output 'supervisor policy passed'
+''', encoding='utf-8')
+    result = subprocess.run([executable, '-NoProfile', '-NonInteractive', '-File', str(script), str(root/'scripts'/'win'/'supervision.ps1'), str(tmp_path)], capture_output=True, text=True, timeout=30)
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert 'supervisor policy passed' in result.stdout
+
+
+def test_weighted_and_default_role_selection():
+    from collections import Counter
+    from anchorgate.redteam import parse_role_weights, select_role
+    rng = random.Random(41)
+    weights = parse_role_weights('A=0.4,B=0.4,C=0.2')
+    counts = Counter(select_role(weights, [], rng) for _ in range(10000))
+    assert 3800 <= counts['A'] <= 4200
+    assert 3800 <= counts['B'] <= 4200
+    assert 1800 <= counts['C'] <= 2200
+    cycle = []
+    assert {select_role(None, cycle, rng) for _ in range(3)} == {'A', 'B', 'C'}

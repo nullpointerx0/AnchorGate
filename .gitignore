@@ -11,3 +11,4 @@ __pycache__/
 .env
 .pytest-tmp/
 codex-session-*.md
+/progress.md
