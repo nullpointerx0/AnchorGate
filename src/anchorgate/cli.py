@@ -38,11 +38,11 @@ def cmd_extract(a):
     packets = load_pcaps(_pcaps(a), s.tls_ports)
     flows = build_flows(packets)
     if s.session_key == "process":
-        if not a.anchors or not a.proclog:
-            sys.exit("process extraction requires --anchors and --proclog")
+        if not a.proclog:
+            sys.exit("process extraction requires --proclog")
         from anchorgate.host import attribute_flows, load_proclog
-        from anchorgate.labeling import load_anchors
-        flows = attribute_flows(flows, load_anchors(a.anchors), load_proclog(a.proclog))
+        import pandas as pd
+        flows = attribute_flows(flows, pd.DataFrame(), load_proclog(a.proclog))
         packets = packets.merge(flows[["flow_key", "pid", "process_name", "anchor_label", "anchor_actor", "n_anchors"]], on="flow_key", how="left", validate="many_to_one")
         dropped = packets[(packets["process_name"] == "unknown") & ~_ai_mask(packets, s)]["flow_key"].nunique()
         print(f"dropped unknown non-AI flows={dropped}")
@@ -68,16 +68,28 @@ def cmd_label(a):
     settings = Settings()
     if settings.session_key == "process":
         if not a.proclog:
-            sys.exit("process labeling requires --proclog (also use --anchors and --proclog during extract)")
-        required = {"process_name", "pid", "anchor_label", "anchor_actor", "n_anchors", "endpoint_kind"}
+            sys.exit("process labeling requires --proclog")
+        required = {"process_name", "pid", "endpoint_kind"}
         if not required.issubset(df.columns):
             sys.exit("sessions lack attribution; extract again with ANCHORGATE_SESSION_KEY=process")
         allowed = {x.casefold() for x in settings.benign_processes}
         out = df.copy()
-        normalized = out["process_name"].str.casefold().str.removesuffix(".exe")
-        benign = out["process_name"].str.casefold().isin(allowed)
-        out["label"] = out["anchor_label"].where(out["anchor_label"] != "", benign.map({True: "benign", False: ""}))
-        out["tool"] = out["anchor_actor"].where(out["anchor_label"] != "", normalized.where(benign, ""))
+        flow_data = pd.read_csv(a.flows, keep_default_na=False) if a.flows else None
+        labels, tools, counts = [], [], []
+        for row in out.itertuples(index=False):
+            matches = anchors[(anchors.pid == row.pid) & (anchors.pid != 0) & (anchors.ts_start <= row.window_end) & (anchors.ts_end >= row.window_start)]
+            if flow_data is not None and not matches.empty:
+                sf = flow_data[(flow_data.pid == row.pid) & (flow_data.start_ts < row.window_end) & (flow_data.end_ts >= row.window_start)]
+                matches = matches[matches.apply(lambda a: not a.lport or ((sf.client_port == a.lport) & (sf.server_port == a.rport) & (sf.start_ts <= a.ts_end + 1) & (sf.end_ts >= a.ts_start - 1)).any(), axis=1)]
+            if not matches.empty:
+                counts_by_label = matches.groupby(["label", "actor"]).size().sort_values(ascending=False)
+                label, tool = counts_by_label.index[0]
+                labels.append(label); tools.append(tool); counts.append(len(matches))
+            elif row.process_name.casefold() in allowed:
+                labels.append("benign"); tools.append(row.process_name.casefold().removesuffix(".exe")); counts.append(0)
+            else:
+                labels.append(""); tools.append(""); counts.append(0)
+        out["label"] = labels; out["tool"] = tools; out["n_anchors"] = counts
         out["label_purity"] = (out["label"] != "").astype(float)
     else:
         out = label_sessions(df, anchors)
@@ -100,12 +112,23 @@ def cmd_label(a):
     if a.flows:
         f = pd.read_csv(a.flows, keep_default_na=False)
         if settings.session_key == "process":
-            f = attribute_flows(f.drop(columns=[c for c in ('pid', 'process_name', 'anchor_label', 'anchor_actor', 'n_anchors') if c in f]), anchors, load_proclog(a.proclog))
-            allowed = {x.casefold() for x in settings.benign_processes}
-            benign = f["process_name"].str.casefold().isin(allowed)
-            f["label"] = f["anchor_label"].where(f["anchor_label"] != "", benign.map({True: "benign", False: ""}))
-            f["tool"] = f["anchor_actor"].where(f["anchor_label"] != "", f["process_name"].str.casefold().str.removesuffix(".exe").where(benign, ""))
-            f["source"] = a.source or ""
+            labels, tools = [], []
+            gap = {}
+            for flow in f.to_dict("records"):
+                matching = anchors[(anchors.lport == flow["client_port"]) & (anchors.lport > 0) & (anchors.rport == flow["server_port"]) & (anchors.ts_start <= flow["end_ts"] + 1) & (anchors.ts_end >= flow["start_ts"] - 1)]
+                if not matching.empty:
+                    for role in matching["label"].unique():
+                        if not any(int(x) == int(flow["pid"]) for x in matching.loc[matching.label == role, "pid"]):
+                            gap[role] = gap.get(role, 0) + 1
+                exact = matching[matching.pid == flow["pid"]] if flow["pid"] else matching.iloc[0:0]
+                if not exact.empty:
+                    labels.append(exact.iloc[0]["label"]); tools.append(exact.iloc[0]["actor"])
+                elif flow["process_name"].casefold() in allowed:
+                    labels.append("benign"); tools.append(flow["process_name"].casefold().removesuffix(".exe"))
+                else:
+                    labels.append(""); tools.append("")
+            f["label"] = labels; f["tool"] = tools; f["source"] = a.source or ""
+            print(f"anchored flows missed by proclog attribution per role: {gap}")
         else:
             f = label_flows(f, anchors)
         f.to_csv(a.flows_out or a.flows, index=False)
@@ -131,7 +154,10 @@ def cmd_detect(a):
     from anchorgate.detect import Detector
     from anchorgate.store import Store
 
-    det = Detector(a.model, Store(a.db))
+    from anchorgate.config import Settings
+    settings = Settings()
+    if a.session_key: settings.session_key = a.session_key
+    det = Detector(a.model, Store(a.db), settings, a.proclog)
     total = {"sessions": 0, "alerts": 0, "decisions": {}}
     for p in _pcaps(a):
         r = det.process_file(p)
@@ -147,7 +173,7 @@ def cmd_serve(a):
 
     from anchorgate.api import create_app
 
-    uvicorn.run(create_app(a.db, a.model, a.pcap_dir, watch=not a.no_watch), host=a.host, port=a.port, log_level="info")
+    uvicorn.run(create_app(a.db, a.model, a.pcap_dir, watch=not a.no_watch, proclog=a.proclog, session_key=a.session_key, runs_log=a.runs_log), host=a.host, port=a.port, log_level="info")
 
 
 def cmd_mock_llm(a):
@@ -174,7 +200,24 @@ def cmd_lab_client(a):
     if a.run_seconds is not None:
         import os
         os.environ["ANCHORGATE_RUN_SECONDS"] = str(a.run_seconds)
-    main(a.role, a.profile)
+    import os
+    if a.model:
+        os.environ["LLM_MODEL"] = a.model
+    if a.run_id:
+        os.environ["ANCHORGATE_RUN_ID"] = a.run_id
+    names = {"A": ("poll_s", "jitter", "result_probability", "result_size"), "B": ("cycle_s", "prompt_size", "upload_size", "streaming"), "C": ("gap", "jitter", "calls", "chunk_size")}
+    params = {k: getattr(a, k) for k in names.get(a.role, ()) if getattr(a, k) is not None}
+    main(a.role, a.profile, params)
+
+
+def cmd_redteam(a):
+    from anchorgate.redteam import run
+    run(a.minutes_per_hour, a.max_parallel, a.runs_log, a.stop_file)
+
+
+def cmd_agent_runner(a):
+    from anchorgate.agent_runner import run
+    run(a.tool, a.model, a.tasks, a.workdir, a.runs_log, a.stop_file)
 
 
 def cmd_certs(a):
@@ -226,6 +269,22 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--version", action="version", version=__version__)
     sub = p.add_subparsers(dest="cmd", required=True)
 
+    c = sub.add_parser("redteam", help="run budgeted randomized emulators")
+    c.add_argument("--minutes-per-hour", type=float, default=20)
+    c.add_argument("--max-parallel", type=int, default=2)
+    c.add_argument("--runs-log", default="data/runs.jsonl")
+    c.add_argument("--stop-file")
+    c.set_defaults(fn=cmd_redteam)
+
+    c = sub.add_parser("agent-runner", help="run coding tasks in an isolated worktree")
+    c.add_argument("--tool", choices=["opencode", "codex-oss"], default="opencode")
+    c.add_argument("--model", default="ollama/qwen3:8b")
+    c.add_argument("--tasks", default="tasks/agent_tasks.txt")
+    c.add_argument("--workdir", default="data/agentwork")
+    c.add_argument("--runs-log", default="data/runs.jsonl")
+    c.add_argument("--stop-file")
+    c.set_defaults(fn=cmd_agent_runner)
+
     c = sub.add_parser("sink", help="run a loopback-only inert upload sink")
     c.add_argument("--port", type=int, default=18080)
     c.set_defaults(fn=cmd_sink)
@@ -265,12 +324,13 @@ def build_parser() -> argparse.ArgumentParser:
         if name == "extract":
             c.add_argument("--out", required=True, help="sessions CSV")
             c.add_argument("--flows-out", help="optional flows CSV")
-            c.add_argument("--anchors", help="anchor directory for process attribution")
             c.add_argument("--proclog", help="process log directory for process attribution")
             c.add_argument("--window", type=float, help="session window seconds (default ANCHORGATE_WINDOW_S or 60)")
         else:
             c.add_argument("--model", required=True)
             c.add_argument("--db", required=True)
+            c.add_argument("--proclog")
+            c.add_argument("--session-key", choices=["ip", "process"])
         c.set_defaults(fn=fn)
 
     c = sub.add_parser("label", help="join anchor logs to sessions (lab only)")
@@ -298,6 +358,9 @@ def build_parser() -> argparse.ArgumentParser:
     c.add_argument("--host", default="0.0.0.0")
     c.add_argument("--port", type=int, default=8080)
     c.add_argument("--no-watch", action="store_true")
+    c.add_argument("--proclog")
+    c.add_argument("--session-key", choices=["ip", "process"], default="ip")
+    c.add_argument("--runs-log", default="data/runs.jsonl")
     c.set_defaults(fn=cmd_serve)
 
     c = sub.add_parser("mock-llm", help="run mock LLM/MCP/upload services over TLS (lab only)")
@@ -320,6 +383,13 @@ def build_parser() -> argparse.ArgumentParser:
     c.add_argument("--profile", default="research", choices=["research", "coding"])
     c.add_argument("--gateway", help="set default route via this IP first (Docker lab)")
     c.add_argument("--run-seconds", type=float, help="stop after this many seconds")
+    c.add_argument("--run-id")
+    c.add_argument("--model")
+    for flag in ("poll-s", "jitter", "result-probability", "cycle-s", "gap"):
+        c.add_argument("--" + flag, type=float)
+    for flag in ("result-size", "prompt-size", "upload-size", "calls", "chunk-size"):
+        c.add_argument("--" + flag, type=int)
+    c.add_argument("--streaming", action=argparse.BooleanOptionalAction, default=None)
     c.set_defaults(fn=cmd_lab_client)
 
     c = sub.add_parser("certs", help="generate lab CA + server cert")

@@ -1,7 +1,8 @@
 param(
     [string]$NetworkInterface = 'auto',
     [string]$LoopbackInterface,
-    [string]$Dumpcap = 'C:\Program Files\Wireshark\dumpcap.exe'
+    [string]$Dumpcap = 'C:\Program Files\Wireshark\dumpcap.exe',
+    [string]$StopFile
 )
 $ErrorActionPreference = 'Stop'
 if (-not $LoopbackInterface) {
@@ -47,6 +48,7 @@ try {
     $jobs += Start-Process $cli -PassThru -ArgumentList @('sanitize', '--in', 'data/pcap/raw', '--out', 'data/pcap', '--watch')
     Write-Host 'Capture running. Press Ctrl+C to stop.'
     while ($true) {
+        if ($StopFile -and (Test-Path -LiteralPath $StopFile)) { break }
         Start-Sleep -Seconds 1
         foreach ($job in $jobs) { if ($job.HasExited) { throw "Capture process exited: $($job.Id)" } }
     }

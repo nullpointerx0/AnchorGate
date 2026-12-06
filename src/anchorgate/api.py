@@ -12,22 +12,24 @@ import time
 from pathlib import Path
 
 from fastapi import FastAPI, HTTPException, Query
-from fastapi.responses import PlainTextResponse
+from fastapi.responses import PlainTextResponse, HTMLResponse
 
 from anchorgate import __version__
 from anchorgate.detect import Detector
-from anchorgate.schemas import Alert, DetectRequest, DetectResponse, Health, SessionPrediction, Status
+from anchorgate.schemas import Alert, DetectRequest, DetectResponse, Health, SessionPrediction, Status, Metrics
 from anchorgate.store import Store
 
 
-def create_app(db_path: str, model_path: str | None, pcap_dir: str, watch: bool = True, poll_s: float = 5.0) -> FastAPI:
+def create_app(db_path: str, model_path: str | None, pcap_dir: str, watch: bool = True, poll_s: float = 5.0, proclog: str | None = None, session_key: str = "ip", runs_log: str = "data/runs.jsonl") -> FastAPI:
     app = FastAPI(title="AnchorGate API", version=__version__)
     store = Store(db_path)
     state: dict = {"detector": None}
 
     def _load_model() -> None:
         if state["detector"] is None and model_path and Path(model_path).exists():
-            state["detector"] = Detector(model_path, store)
+            from anchorgate.config import Settings
+            settings = Settings(); settings.session_key = session_key
+            state["detector"] = Detector(model_path, store, settings, proclog)
 
     _load_model()
 
@@ -44,6 +46,44 @@ def create_app(db_path: str, model_path: str | None, pcap_dir: str, watch: bool 
     if watch:
         threading.Thread(target=_watch, daemon=True).start()
 
+    def _runs():
+        runs = {}
+        path = Path(runs_log)
+        if path.exists():
+            with path.open(encoding="utf-8") as fh:
+                for line in fh:
+                    try:
+                        row = json.loads(line)
+                        if row.get("type") == "redteam" and row.get("run_id"):
+                            runs[row["run_id"]] = row
+                    except (ValueError, KeyError):
+                        continue
+        return list(runs.values())
+
+    def _expected(alert, runs):
+        return any(alert["window_start"] <= r.get("end", r["start"] + r.get("planned_seconds", 0)) and alert["window_end"] >= r["start"] for r in runs)
+
+    @app.get("/api/v1/metrics", response_model=Metrics)
+    def metrics():
+        runs = _runs()
+        alerts = [dict(r) for r in store.conn.execute("SELECT alerts.*, sessions.pid AS process_pid FROM alerts LEFT JOIN sessions ON alerts.session_id = sessions.session_id").fetchall()]
+        expected = sum(_expected(a, runs) for a in alerts)
+        detected = sum(any(_expected(a, [run]) and a.get("process_pid") == run.get("pid") and a.get("decision") in ("A", "B", "C") for a in alerts) for run in runs)
+        counts = {r[0]: r[1] for r in store.conn.execute("SELECT decision, COUNT(*) FROM sessions GROUP BY decision")}
+        total = sum(counts.values())
+        elapsed = store.conn.execute("SELECT AVG(duration_s) FROM processed_files").fetchone()[0]
+        return dict(decisions=counts, alerts_expected=expected, alerts_unexpected=len(alerts)-expected,
+                    redteam_detected=detected, redteam_total=len(runs), abstain_rate=counts.get("undecided", 0)/total if total else 0,
+                    mean_processing_s=elapsed or 0)
+
+    @app.get("/", response_class=HTMLResponse)
+    def dashboard():
+        return """<!doctype html><html><head><meta charset="utf-8"><title>AnchorGate</title></head><body>
+<h1>AnchorGate</h1><h2>Status</h2><pre id="status"></pre><h2>Last hour decisions</h2><pre id="decisions"></pre>
+<h2>Latest per process</h2><pre id="processes"></pre><h2>Alerts (expected marked)</h2><pre id="alerts"></pre>
+<h2>Metrics and mean processing time</h2><pre id="metrics"></pre><script>
+async function refresh(){let [st,ss,aa,mm]=await Promise.all(['/api/v1/status','/api/v1/sessions?limit=1000','/api/v1/alerts?limit=1000','/api/v1/metrics'].map(x=>fetch(x).then(r=>r.json())));let d={},p={};ss.filter(x=>x.window_start>Date.now()/1000-3600).forEach(x=>{d[x.decision]=(d[x.decision]||0)+1;if(!p[x.process_name])p[x.process_name]=x});for(let [id,v] of Object.entries({status:st,decisions:d,processes:p,alerts:aa,metrics:mm}))document.getElementById(id).textContent=JSON.stringify(v,null,2)}refresh();setInterval(refresh,5000)</script></body></html>"""
+
     @app.get("/api/v1/health", response_model=Health)
     def health():
         return {"status": "ok", "version": __version__}
@@ -59,7 +99,7 @@ def create_app(db_path: str, model_path: str | None, pcap_dir: str, watch: bool 
         decision: str | None = Query(None, description="A, B, C or unknown"),
         limit: int = Query(100, ge=1, le=1000),
     ):
-        return store.alerts(since, decision, limit)
+        return [dict(a, expected=_expected(a, _runs())) for a in store.alerts(since, decision, limit)]
 
     @app.get("/api/v1/alerts/export.jsonl", response_class=PlainTextResponse)
     def export(since: float | None = None, limit: int = Query(1000, ge=1, le=10000)):

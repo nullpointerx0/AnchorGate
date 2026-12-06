@@ -1,0 +1,40 @@
+Explain how flow keys are constructed and where they are used.
+Add a focused test for an empty process log.
+Review timestamp boundary handling in process attribution and document any issue.
+Add docstrings to public labeling helpers.
+Refactor duplicated CLI output formatting without changing behavior.
+Find and fix a safe edge case in anchor loading, with a test.
+Explain how session burst features are calculated.
+Add a test for SNI matching of mixed-case domains.
+Review error messages for malformed process logs and improve one.
+Document the process session ID format with examples.
+Add a test covering an empty flow table.
+Inspect the scheduler budget calculations for edge cases and add a test.
+Describe which features could be sensitive to the capture window size.
+Improve type hints in the process attribution module.
+Add a regression test for overlapping session windows.
+Refactor one small repeated expression in session feature calculation.
+Review the API response schemas for sensible defaults.
+Add a test for empty anchor files.
+Explain how unknown destinations are grouped in host mode.
+Add a test for an invalid session-key setting.
+Improve CLI help for one existing command.
+Inspect chronological splitting for small classes and document a failure mode.
+Add a docstring to the configuration endpoint matcher.
+Add a focused test for IPv6 local endpoint matching.
+Review handling of process names with mixed case.
+Add a test for missing SNI in host sessions.
+Explain the consequences of packet truncation for the capture pipeline.
+Improve naming of one local variable in feature extraction without behavior changes.
+Add a test for deterministic session sorting.
+Review JSONL input errors and propose a contained improvement.
+Add a test for label output when no anchors are available.
+Document the meaning of ai_bytes_frac in a code docstring.
+Inspect handling of zero packets in burst feature calculations.
+Add a regression test for a one-packet session.
+Explain how model session-window configuration reaches detection.
+Refactor a small pure helper and preserve its behavior with a test.
+Add a test that unknown traffic is excluded from training labels.
+Review the local endpoint recognition code for an edge case.
+Add a test for a benign process name with an exe suffix.
+Summarize the project tests that exercise flow-to-process attribution.

@@ -3,21 +3,23 @@
 from __future__ import annotations
 
 from collections import Counter
+import time
 from pathlib import Path
 
 from anchorgate.config import DECISION_UNKNOWN, MALICIOUS, Settings
-from anchorgate.features.flows import attach_sni, read_packets
+from anchorgate.features.flows import attach_sni, read_packets, build_flows, load_pcaps
 from anchorgate.features.sessions import build_sessions
 from anchorgate.models import baseline
 from anchorgate.store import Store
 
 
 class Detector:
-    def __init__(self, model_path: str | Path, store: Store, settings: Settings | None = None):
+    def __init__(self, model_path: str | Path, store: Store, settings: Settings | None = None, proclog: str | None = None):
         self.settings = settings or Settings()
         self.bundle = baseline.load(str(model_path))
         self.settings.window_s = float(self.bundle.get("window_s", self.settings.window_s))
         self.store = store
+        self.proclog = proclog
         # SNI cache across files: a keep-alive connection's ClientHello may be in an earlier pcap.
         self._sni: dict[str, str] = {}
 
@@ -26,9 +28,19 @@ class Detector:
         return self.bundle["version"]
 
     def process_file(self, path: str | Path) -> dict:
-        packets, sni = read_packets(path, self.settings.tls_ports)
-        self._sni.update(sni)
-        packets = attach_sni(packets, self._sni)
+        return self._process_files([Path(path)], [Path(path)])
+
+    def _process_files(self, paths: list[Path], new_paths: list[Path]) -> dict:
+        started = time.perf_counter()
+        packets = load_pcaps(paths, self.settings.tls_ports)
+        path = str(new_paths[-1])
+        if self.settings.session_key == "process" and not packets.empty:
+            import pandas as pd
+            from anchorgate.host import attribute_flows, load_proclog
+            if not self.proclog:
+                raise ValueError("process detection requires proclog")
+            flows = attribute_flows(build_flows(packets), pd.DataFrame(), load_proclog(self.proclog))
+            packets = packets.merge(flows[["flow_key", "pid", "process_name"]], on="flow_key", validate="many_to_one")
         sessions = build_sessions(packets, self.settings)
         preds = baseline.predict(self.bundle, sessions)
         decisions: Counter = Counter()
@@ -38,6 +50,8 @@ class Detector:
             rec = {
                 "session_id": row["session_id"],
                 "client_ip": row["client_ip"],
+                "process_name": row.get("process_name", ""),
+                "pid": row.get("pid", 0),
                 "window_start": row["window_start"],
                 "window_end": row["window_end"],
                 "decision": row["decision"],
@@ -57,12 +71,16 @@ class Detector:
             elif row["decision"] == DECISION_UNKNOWN:
                 self.store.add_alert(rec, "low", f"traffic unlike anything in training (outlier score {row['outlier_score']:.3f})")
                 n_alerts += 1
-        self.store.mark_processed(str(path), len(merged))
+        elapsed = time.perf_counter() - started
+        for new_path in new_paths:
+            self.store.mark_processed(str(new_path), len(merged), elapsed / len(new_paths))
         return {"pcap_path": str(path), "sessions": int(len(merged)), "alerts": n_alerts, "decisions": dict(decisions)}
 
     def process_new(self, pcap_dir: str | Path) -> list[dict]:
-        results = []
-        for p in sorted(Path(pcap_dir).glob("*.pcap")):
-            if not self.store.is_processed(str(p)):
-                results.append(self.process_file(p))
-        return results
+        paths = sorted(Path(pcap_dir).glob("*.pcap"))
+        new_paths = [p for p in paths if not self.store.is_processed(str(p))]
+        if not new_paths:
+            return []
+        if self.settings.session_key == "process":
+            return [self._process_files(paths, new_paths)]
+        return [self.process_file(path) for path in new_paths]

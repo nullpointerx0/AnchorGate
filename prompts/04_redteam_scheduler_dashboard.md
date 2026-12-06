@@ -16,7 +16,7 @@ Status: **FINAL** | Phase: P3 Data and live system
    children cleanly. Tests for the budget logic and parameter ranges.
 2. Real-agent runner. First run `opencode --help` / `opencode run --help` and confirm a non-interactive mode
    exists (if not, STOP and ask). Then `anchorgate agent-runner --tool opencode --model ollama/qwen3:8b
-   --tasks tasks/agent_tasks.txt --workdir ..\AIML_Proj_agentwork`:
+   --tasks tasks/agent_tasks.txt --workdir data/agentwork`:
    - creates/uses a git worktree at --workdir (never runs the agent in the main repo);
    - runs tasks one by one (non-interactive), random idle 10-120 s between tasks;
    - after each task resets the worktree only (git -C <workdir> checkout -- . and clean -fd);
@@ -27,7 +27,7 @@ Status: **FINAL** | Phase: P3 Data and live system
 3. One-command collection: scripts/win/collect.ps1 -Minutes N [-NoAgent] [-NoRedteam] starts capture (auto adapter),
    proclog (0.25 s), sink, redteam and agent-runner; after N minutes (or Ctrl+C) stops them in the right order
    (emulators/agent first, then proclog/sink, capture last with final sanitize). Writes a run summary.
-4. Live detection: `anchorgate serve` gains --proclog, --anchors and --session-key process so live sessions are
+4. Live detection: `anchorgate serve` gains --proclog and --session-key process so live sessions are
    built exactly as in training. Dashboard at GET / (static HTML, no CDN), polling every 5 s: sessions per
    decision (last hour), alert list, latest decision per process, model version, processing time per pcap.
    Alerts inside a red-team run window (data/runs.jsonl) are marked "expected".

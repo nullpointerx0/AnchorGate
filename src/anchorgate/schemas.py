@@ -34,6 +34,8 @@ class Anchor(BaseModel):
 
 
 class SessionPrediction(BaseModel):
+    process_name: str = ""
+    pid: int = 0
     session_id: str
     client_ip: str
     window_start: float
@@ -48,6 +50,7 @@ class SessionPrediction(BaseModel):
 
 
 class Alert(BaseModel):
+    expected: bool = False
     id: int
     created_at: float
     session_id: str
@@ -84,3 +87,13 @@ class DetectResponse(BaseModel):
     sessions: int
     alerts: int
     decisions: dict[str, int]
+
+
+class Metrics(BaseModel):
+    decisions: dict[str, int]
+    alerts_expected: int
+    alerts_unexpected: int
+    redteam_detected: int
+    redteam_total: int
+    abstain_rate: float
+    mean_processing_s: float

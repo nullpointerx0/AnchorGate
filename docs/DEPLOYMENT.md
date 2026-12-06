@@ -194,3 +194,7 @@ Use Python 3.11-3.13 (we use 3.13), Npcap loopback support, Wireshark dumpcap, a
 .\.venv\Scripts\anchorgate.exe verify-no-payload --pcap-dir data/pcap
 .\.venv\Scripts\anchorgate.exe extract --pcap-dir data/pcap --out data/sessions.csv
 ```
+
+The unattended agent runner uses the isolated, git-ignored worktree `data/agentwork`; it must never run against the main repository root.
+
+The main repository must be clean before starting the agent runner. The worktree location guard, OpenCode permission rules, and before/after Git status tripwire are not a security boundary; detected changes are left in place.

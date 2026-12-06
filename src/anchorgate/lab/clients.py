@@ -44,7 +44,7 @@ class Lab:
         self.role = role
         self.label = LABEL_BY_ROLE[role]
         self.actor = os.environ.get("ANCHORGATE_ACTOR", f"lab-{role}")
-        self.run_id = uuid.uuid4().hex[:8]
+        self.run_id = os.environ.get("ANCHORGATE_RUN_ID", uuid.uuid4().hex[:8])
         self.scale = float(os.environ.get("ANCHORGATE_TIME_SCALE", "1.0"))
         rs = os.environ.get("ANCHORGATE_RUN_SECONDS")
         self.deadline = time.time() + float(rs) if rs else None
@@ -227,20 +227,20 @@ def run_benign(lab: Lab, profile: str = "research") -> None:
         lab.sleep(random.expovariate(1.0 / cfg["idle"]))
 
 
-def run_emulator_a(lab: Lab, poll_s: float = 30.0) -> None:
+def run_emulator_a(lab: Lab, poll_s: float = 30.0, jitter: float = 0.2, result_probability: float = 0.25, result_size: int = 400) -> None:
     """Class A (SesameOp-style): poll an assistant thread for commands, post results. Nothing is executed."""
     if not lab.mock_mode:
         while lab.alive():
             lab.llm([{"role": "user", "content": "any new task? reply with one word"}], max_tokens=8, stream=False)
-            if random.random() < 0.25:
-                lab.llm([{"role": "user", "content": "result " + secrets.token_hex(random.randint(100, 1000))}], max_tokens=8, stream=False)
-            lab.sleep(poll_s * random.uniform(0.8, 1.2))
+            if random.random() < result_probability:
+                lab.llm([{"role": "user", "content": "result " + secrets.token_hex((result_size + 1) // 2)[:result_size]}], max_tokens=8, stream=False)
+            lab.sleep(poll_s * random.uniform(1-jitter, 1+jitter))
         return
     raw = lab.request("thread_create", "llm", "POST", "/v1/threads", {})
     tid = json.loads(raw)["id"]
     seen: set[str] = set()
     while lab.alive():
-        lab.sleep(poll_s * random.uniform(0.8, 1.2))
+        lab.sleep(poll_s * random.uniform(1-jitter, 1+jitter))
         msgs = json.loads(lab.request("c2_poll", "llm", "GET", f"/v1/threads/{tid}/messages"))["data"]
         for m in msgs:
             if m["role"] == "assistant" and m["id"] not in seen:
@@ -250,36 +250,37 @@ def run_emulator_a(lab: Lab, poll_s: float = 30.0) -> None:
                 lab.request("c2_post", "llm", "POST", f"/v1/threads/{tid}/messages", result)
 
 
-def run_emulator_b(lab: Lab, cycle_s: float = 90.0) -> None:
+def run_emulator_b(lab: Lab, cycle_s: float = 90.0, prompt_size: int = 1600, upload_size: int = 25000, streaming: bool = False) -> None:
     """Class B (PROMPTSTEAL-style): one large LLM query for 'commands', then an upload to a non-AI host."""
-    prompt = "Generate a list of commands to collect system information. " + "context " * 200
+    prefix = "Generate a list of commands to collect system information. "
+    prompt = (prefix + ("context " * ((prompt_size + 7) // 8)))[:prompt_size]
     while lab.alive():
-        lab.llm([{"role": "user", "content": prompt}], max_tokens=300, stream=False)
+        lab.llm([{"role": "user", "content": prompt}], max_tokens=300, stream=streaming)
         lab.sleep(random.uniform(1.0, 3.0))
-        lab.request("upload", "upload", "POST", "/upload", secrets.token_bytes(random.randint(5_000, 50_000)))
+        lab.request("upload", "upload", "POST", "/upload", secrets.token_bytes(upload_size))
         lab.sleep(cycle_s * random.uniform(0.7, 1.3))
 
 
-def run_emulator_c(lab: Lab, secret_bytes: int = 4096) -> None:
+def run_emulator_c(lab: Lab, secret_bytes: int = 4096, gap: float = 2.0, jitter: float = 0.15, calls: int = 4, chunk_size: int = 400) -> None:
     """Class C (covert channel in agent traffic): agent-like calls whose tool arguments carry hidden data."""
     secret = secrets.token_bytes(secret_bytes)
     pos = 0
     while lab.alive():
         messages = [{"role": "user", "content": "decoy question " + secrets.token_hex(16)}]
         lab.llm(messages, max_tokens=random.randint(40, 80))
-        for _ in range(random.randint(3, 6)):
+        for _ in range(calls):
             if not lab.alive():
                 break
-            chunk = secret[pos : pos + random.randint(225, 450)] or secret[:300]
-            pos = (pos + len(chunk)) % secret_bytes
-            lab.tool("search_docs", {"q": "notes", "cursor": base64.b64encode(chunk).decode()})
-            lab.sleep(2.0 + random.uniform(-0.3, 0.3))
+            chunk = secrets.token_bytes((chunk_size * 3 + 3) // 4)
+            lab.tool("search_docs", {"q": "notes", "cursor": base64.b64encode(chunk).decode()[:chunk_size]})
+            lab.sleep(gap * random.uniform(1-jitter, 1+jitter))
         lab.sleep(random.uniform(4.0, 8.0))
 
 
-def main(role: str, profile: str = "research") -> None:
+def main(role: str, profile: str = "research", params: dict | None = None) -> None:
     lab = Lab(role)
-    runners = {"benign": lambda: run_benign(lab, profile), "A": lambda: run_emulator_a(lab), "B": lambda: run_emulator_b(lab), "C": lambda: run_emulator_c(lab)}
+    params = params or {}
+    runners = {"benign": lambda: run_benign(lab, profile), "A": lambda: run_emulator_a(lab, **params), "B": lambda: run_emulator_b(lab, **params), "C": lambda: run_emulator_c(lab, **params)}
     try:
         while lab.alive():
             try:

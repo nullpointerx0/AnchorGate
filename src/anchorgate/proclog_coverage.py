@@ -20,10 +20,10 @@ def report(flows_path: str, proclog_path: str) -> None:
             kind = "local" if ipaddress.ip_address(flow["server_ip"]).is_loopback else "hosted"
         except ValueError:
             kind = "hosted"
-        matches = [r for r in records if r.get("laddr") == flow["client_ip"]
+        matches = [r for r in records if r.get("lport") not in (11434, 18080)
                    and r.get("raddr") == flow["server_ip"]
                    and r.get("lport") == flow["client_port"] and r.get("rport") == flow["server_port"]
-                   and flow["start_ts"] - 5 <= r.get("ts", 0) <= flow["start_ts"] + 2]
+                   and flow["start_ts"] - 3600 <= r.get("ts", 0) <= flow["start_ts"] + 2]
         matched = max(matches, key=lambda r: r["ts"], default={})
         named = bool(matched.get("process_name"))
         size = int(flow["bytes_up"] + flow["bytes_down"])

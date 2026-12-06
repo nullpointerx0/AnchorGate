@@ -135,7 +135,7 @@ def build_sessions(packets: pd.DataFrame, settings: Settings | None = None, requ
     rows = []
     if settings.session_key not in ("ip", "process"):
         raise ValueError("ANCHORGATE_SESSION_KEY must be ip or process")
-    if settings.session_key == "process" and not {"process_name", "pid", "anchor_label", "anchor_actor", "n_anchors"}.issubset(p.columns):
+    if settings.session_key == "process" and not {"process_name", "pid"}.issubset(p.columns):
         raise ValueError("process sessions require attributed packets")
     if settings.session_key == "process":
         is_unknown = p["process_name"] == "unknown"
@@ -161,12 +161,9 @@ def build_sessions(packets: pd.DataFrame, settings: Settings | None = None, requ
                 "window_end": float((win + 1) * w),
                 "pcap_files": ";".join(sorted(g["pcap_file"].unique())),
                 **({"process_name": group_key[0], "pid": int(group_key[1]),
-                    "anchor_label": next((v for v in g["anchor_label"] if v), ""),
-                    "anchor_actor": next((v for v in g["anchor_actor"] if v), ""),
-                    "n_anchors": int(g.drop_duplicates("flow_key")["n_anchors"].sum()),
                     "endpoint_kind": _endpoint_kind(g, settings)} if settings.session_key == "process" else {}),
                 **feats,
             }
         )
-    extra = ["process_name", "pid", "anchor_label", "anchor_actor", "n_anchors", "endpoint_kind"] if settings.session_key == "process" else []
+    extra = ["process_name", "pid", "endpoint_kind"] if settings.session_key == "process" else []
     return pd.DataFrame(rows, columns=META_COLUMNS + extra + FEATURE_COLUMNS)

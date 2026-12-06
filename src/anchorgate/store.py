@@ -35,18 +35,22 @@ class Store:
         self.conn = sqlite3.connect(str(path), check_same_thread=False)
         self.conn.row_factory = sqlite3.Row
         self.conn.executescript(SCHEMA)
+        for table, column, kind in [('sessions', 'process_name', 'TEXT'), ('sessions', 'pid', 'INTEGER'), ('processed_files', 'duration_s', 'REAL')]:
+            existing = {r[1] for r in self.conn.execute(f'PRAGMA table_info({table})')}
+            if column not in existing:
+                self.conn.execute(f'ALTER TABLE {table} ADD COLUMN {column} {kind}')
         self.conn.commit()
 
     # --- writes -------------------------------------------------------------
     def upsert_session(self, rec: dict) -> None:
         with self._lock:
             self.conn.execute(
-                "INSERT OR REPLACE INTO sessions VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",
+                "INSERT OR REPLACE INTO sessions (session_id,client_ip,window_start,window_end,decision,top_label,probabilities,prediction_set,outlier_score,model_version,pcap_file,created_at,process_name,pid) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
                 (
                     rec["session_id"], rec["client_ip"], rec["window_start"], rec["window_end"],
                     rec["decision"], rec["top_label"], json.dumps(rec["probabilities"]),
                     json.dumps(rec["prediction_set"]), rec["outlier_score"], rec["model_version"],
-                    rec.get("pcap_file", ""), time.time(),
+                    rec.get("pcap_file", ""), time.time(), rec.get("process_name", ""), rec.get("pid", 0),
                 ),
             )
             self.conn.commit()
@@ -61,9 +65,9 @@ class Store:
             )
             self.conn.commit()
 
-    def mark_processed(self, path: str, sessions: int) -> None:
+    def mark_processed(self, path: str, sessions: int, duration_s: float = 0) -> None:
         with self._lock:
-            self.conn.execute("INSERT OR REPLACE INTO processed_files VALUES (?,?,?)", (path, time.time(), sessions))
+            self.conn.execute("INSERT OR REPLACE INTO processed_files (path,processed_at,sessions,duration_s) VALUES (?,?,?,?)", (path, time.time(), sessions, duration_s))
             self.conn.commit()
 
     # --- reads --------------------------------------------------------------
@@ -98,6 +102,8 @@ class Store:
             d = dict(r)
             d["probabilities"] = json.loads(d["probabilities"])
             d["prediction_set"] = json.loads(d["prediction_set"])
+            d["process_name"] = d.get("process_name") or ""
+            d["pid"] = d.get("pid") or 0
             d.pop("created_at", None)
             rows.append(d)
         return rows

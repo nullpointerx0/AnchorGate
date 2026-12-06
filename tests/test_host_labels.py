@@ -17,10 +17,10 @@ def test_direct_anchor_first_and_keepalive_and_unobserved_upload():
     flows = pd.DataFrame([flow(12, start=100, end=230), flow(13, 18080)])
     anchors = pd.DataFrame([dict(pid=11, actor='lab-C', label='C', lport=12, rport=11434, ts_start=220, ts_end=221),
                             dict(pid=22, actor='lab-B', label='B', lport=13, rport=18080, ts_start=100, ts_end=100.02)])
-    records = [dict(pid=99, process_name='node.exe', lport=12, rport=11434, ts=100)]
+    records = [dict(pid=99, process_name='node.exe', lport=12, rport=11434, raddr='127.0.0.1', ts=100)]
     out = attribute_flows(flows, anchors, records)
-    assert out.pid.tolist() == [11, 22]
-    assert out.anchor_label.tolist() == ['C', 'B']
+    assert out.pid.tolist() == [99, 0]
+    assert out.anchor_label.tolist() == ['', '']
 
 
 def test_process_join_time_ports_and_server_side():
@@ -61,6 +61,8 @@ def test_cli_process_labels_and_source(tmp_path, monkeypatch, capsys):
         dict(process_name='lab-B', pid=1, anchor_label='B', anchor_actor='lab-B', n_anchors=1, endpoint_kind='local'),
         dict(process_name='node.exe', pid=2, anchor_label='', anchor_actor='', n_anchors=0, endpoint_kind='local'),
         dict(process_name='mystery', pid=3, anchor_label='', anchor_actor='', n_anchors=0, endpoint_kind='hosted')])
+    sessions['window_start'] = 100; sessions['window_end'] = 160
+    (tmp_path/'anchors'/'a.jsonl').write_text(json.dumps(dict(ts_start=110, ts_end=111, src_ip='127.0.0.1', actor='lab-B', label='B', event='upload', dst_host='127.0.0.1', pid=1, lport=123, rport=18080))+'\n')
     sessions.to_csv(tmp_path/'sessions.csv', index=False)
     main(['label', '--sessions', str(tmp_path/'sessions.csv'), '--anchors', str(tmp_path/'anchors'), '--proclog', str(tmp_path/'proclog'), '--source', 'laptop-pv', '--out', str(tmp_path/'out.csv')])
     result = pd.read_csv(tmp_path/'out.csv', keep_default_na=False)
@@ -78,11 +80,12 @@ def test_extract_then_label_attributed_pcap(tmp_path, make_pcap, monkeypatch):
     anchors = tmp_path/'anchors'; anchors.mkdir()
     logs = tmp_path/'logs'; logs.mkdir()
     (anchors/'a.jsonl').write_text(json.dumps(dict(ts_start=1200.05, ts_end=1200.2, src_ip='172.28.0.11', actor='lab-A', label='A', event='llm_call', dst_host='api.mockllm.test', pid=123, lport=40000, rport=443))+'\n')
-    main(['extract', '--pcap', str(capture), '--anchors', str(anchors), '--proclog', str(logs), '--out', str(tmp_path/'sessions.csv'), '--flows-out', str(tmp_path/'flows.csv')])
+    (logs/'p.jsonl').write_text(json.dumps(dict(ts=1200, pid=123, process_name='python.exe', lport=40000, rport=443, raddr='10.0.0.10'))+'\n')
+    main(['extract', '--pcap', str(capture), '--proclog', str(logs), '--out', str(tmp_path/'sessions.csv'), '--flows-out', str(tmp_path/'flows.csv')])
     main(['label', '--sessions', str(tmp_path/'sessions.csv'), '--anchors', str(anchors), '--proclog', str(logs), '--flows', str(tmp_path/'flows.csv'), '--source', 'laptop-pv', '--out', str(tmp_path/'labeled.csv')])
     sessions = pd.read_csv(tmp_path/'labeled.csv')
     flows = pd.read_csv(tmp_path/'flows.csv')
-    assert sessions.iloc[0]['session_id'] == 'lab-A:123@1200'
+    assert sessions.iloc[0]['session_id'] == 'python.exe:123@1200'
     assert sessions.iloc[0]['label'] == flows.iloc[0]['label'] == 'A'
     assert sessions.iloc[0]['source'] == 'laptop-pv'
 
@@ -121,7 +124,7 @@ def test_gate_scope_separates_unattributable_hosted(tmp_path, monkeypatch, capsy
         dict(process_name='unknown', pid=0, anchor_label='', anchor_actor='', n_anchors=0, endpoint_kind='hosted'),
         dict(process_name='unknown', pid=0, anchor_label='', anchor_actor='', n_anchors=0, endpoint_kind='local'),
         dict(process_name='node.exe', pid=7, anchor_label='', anchor_actor='', n_anchors=0, endpoint_kind='mixed'),
-    ]).to_csv(tmp_path / 'sessions.csv', index=False)
+    ]).assign(window_start=100, window_end=160).to_csv(tmp_path / 'sessions.csv', index=False)
     main(['label', '--sessions', str(tmp_path/'sessions.csv'), '--anchors', str(tmp_path/'anchors'), '--proclog', str(tmp_path/'proclog'), '--out', str(tmp_path/'out.csv')])
     output = capsys.readouterr().out
     assert 'Gate 1 scope: unlabeled=1/2 share=50.00%' in output

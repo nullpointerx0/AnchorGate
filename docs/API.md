@@ -123,7 +123,7 @@ Every request writes exactly one anchor line (`schemas.Anchor`). New lab program
 | `proclog` | Log newly observed TCP connections | `--out data/proclog`, `--interval 0.25` |
 | `sanitize` | Sanitize closed raw Wi-Fi pcaps | `--in`, `--out`, `--watch`, `--closed` (only after capture stops) |
 | `verify-no-payload` | Verify loopback frame lengths | `--pcap-dir` |
-| `extract` | pcaps -> session CSV (and optional flow CSV) | `--pcap` (repeatable) or `--pcap-dir`, `--out`, `--flows-out`, `--window`, `--anchors`, `--proclog` |
+| `extract` | pcaps -> session CSV (and optional flow CSV) | `--pcap` (repeatable) or `--pcap-dir`, `--out`, `--flows-out`, `--window`, `--proclog` |
 | `label` | Join anchors to sessions (lab only) | `--sessions`, `--anchors`, `--out`, `--flows`, `--flows-out`, `--proclog`, `--source` |
 | `train` | Train a baseline bundle | `--labeled`, `--model-out`, `--metrics-out`, `--alpha 0.1`, `--seed 0` |
 | `detect` | pcaps -> predictions + alerts in SQLite | `--pcap`/`--pcap-dir`, `--model`, `--db` |
@@ -253,8 +253,12 @@ FastAPI default: `{"detail": "<message>"}` with the HTTP status code.
 
 The path carries the major version (`/api/v1`). Adding fields is allowed; removing or renaming fields needs `/api/v2`.
 
-`anchorgate proclog --out data/proclog --interval 0.25` polls at the given positive interval in seconds (default 0.25). `anchorgate proclog-coverage --flows data/flows.csv --proclog data/proclog` reports process-name coverage by flow count and bytes, split by loopback (local) and non-loopback (hosted) destinations. It matches client/server addresses and ports to the latest process record in [flow start - 5 s, flow start + 2 s].
+`anchorgate proclog --out data/proclog --interval 0.25` polls at the given positive interval in seconds (default 0.25). `anchorgate proclog-coverage --flows data/flows.csv --proclog data/proclog` reports process-name coverage by flow count and bytes, split by loopback (local) and non-loopback (hosted) destinations. It matches the client port, remote address and remote port to the latest process record in [flow start - 3600 s, flow start + 2 s].
 
-Host mode: set `ANCHORGATE_SESSION_KEY=process`; extract requires `--anchors` and `--proclog` to attribute flows before grouping packets, then label with the same directories and `--source`. Label prints label/tool/endpoint-kind counts and unlabeled session share. Gateway mode defaults to `ip` and retains IP-based labeling.
+Host mode: set `ANCHORGATE_SESSION_KEY=process`; extract requires `--proclog` to attribute flows before grouping packets, then label with `--anchors`, `--proclog`, `--flows`, and `--source`. Label prints label/tool/endpoint-kind counts and unlabeled session share. Gateway mode defaults to `ip` and retains IP-based labeling.
 
-In process mode extract reports the count of unknown non-AI flows dropped. Label reports Gate 1 unlabeled count/share among local or mixed sessions and hosted sessions with known process, plus hosted unknown count/share among all sessions. `proclog-coverage` remains a separate diagnostic using its documented five-second flow-start window; its counts do not measure the one-hour attribution rule.
+In process mode extract reports the count of unknown non-AI flows dropped. Label reports Gate 1 unlabeled count/share among local or mixed sessions and hosted sessions with known process, plus hosted unknown count/share among all sessions. `proclog-coverage` uses the same one-hour attribution window as extraction.
+
+## Prompt 04 collection and dashboard
+
+`anchorgate redteam --minutes-per-hour 20 --max-parallel 2 --runs-log data/runs.jsonl` runs randomized lab clients. `anchorgate agent-runner --tool opencode --model ollama/qwen3:8b --tasks tasks/agent_tasks.txt --workdir data/agentwork` requires a clean main repository, verifies worktree permissions, and stops on main-repository changes. These controls are not a security boundary. `lab-client` accepts `--model`, `--run-id`, `--poll-s`, `--jitter`, `--result-probability`, `--result-size`, `--cycle-s`, `--prompt-size`, `--upload-size`, `--streaming`/`--no-streaming`, `--gap`, `--calls`, and `--chunk-size`. `detect` and `serve` accept `--session-key process --proclog data/proclog`; anchors are never used in detection. The `GET /` dashboard uses local HTML and polls every five seconds. `GET /api/v1/metrics` returns decision counts, expected/unexpected alerts, red-team runs detected/total, abstain rate and mean pcap processing time.

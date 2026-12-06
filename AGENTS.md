@@ -12,7 +12,7 @@ The most important points:
 
 ## Session protocol
 
-- Environment: Windows PowerShell; repository `C:\My_projects_1\AIML_Proj`; virtual environment `.venv`. Run without a sandbox and with approval disabled. Write only inside the repository; never touch files outside it (including `C:\Users\PV\.codex`). Never push. Before network actions (including pip installs and downloads) or admin actions, stop and give the user the exact command.
+- Environment: Windows PowerShell; repository `C:\My_projects_1\AIML_Proj`; virtual environment `.venv`. Run without a sandbox and with approval disabled. Write only inside the repository; never touch files outside it (including `C:\Users\PV\.codex`). Never push. Traffic to 127.0.0.1 or localhost (including Ollama, the sink and the local API) is not a network action and requires no approval. Before internet access, downloads, pip installs or admin actions, stop and give the user the exact command.
 - `dumpcap` is `C:\Program Files\Wireshark\dumpcap.exe`. Select capture interfaces by name: `Wi-Fi` or `Adapter for loopback traffic capture` (`\Device\NPF_Loopback`). Ignore VPN interfaces (`wt0` / NetBird, Tailscale, Twingate).
 - Ollama is at `http://127.0.0.1:11434`; use `qwen2.5:3b` for emulators and quick tests, `qwen3:8b` for benign agents, or `qwen3:4b` if too slow.
 - Work one phase at a time, only when authorized by a GO command. P1 maps to prompt 01; P2 to 02 and 03; P3 to 04 and 05; P4 to 06 and 07.

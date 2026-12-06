@@ -1,0 +1,77 @@
+"""Budgeted randomized harmless lab runs."""
+from __future__ import annotations
+import json
+import math
+import os
+import random
+import subprocess
+import sys
+import time
+import uuid
+from pathlib import Path
+
+
+def draw_parameters(role: str, rng=random) -> dict:
+    if role == 'A':
+        return dict(poll_s=math.exp(rng.uniform(math.log(10), math.log(300))), jitter=rng.uniform(0, .7), result_probability=rng.uniform(.1, .5), result_size=rng.randint(100, 3000))
+    if role == 'B':
+        return dict(cycle_s=rng.uniform(30, 300), prompt_size=rng.randint(500, 3000), upload_size=rng.randint(5000, 200000), streaming=rng.choice([True, False]))
+    return dict(gap=rng.uniform(.5, 5), jitter=rng.uniform(0, .5), calls=rng.randint(2, 8), chunk_size=rng.randint(100, 1000))
+
+
+def plan_durations(minutes: float, rng=random) -> list[int]:
+    if not 3 <= minutes <= 60:
+        raise ValueError('minutes per hour must be between 3 and 60')
+    remaining = int(minutes * 60)
+    result = []
+    while remaining >= 180:
+        duration = rng.randint(180, min(600, remaining))
+        result.append(duration)
+        remaining -= duration
+    return result
+
+
+def run(minutes: float, max_parallel: int, runs_log: str, stop_file: str | None = None) -> None:
+    if max_parallel < 1:
+        raise ValueError('max-parallel must be positive')
+    path = Path(runs_log); path.parent.mkdir(parents=True, exist_ok=True)
+    active = []; roles = []
+    def stopped(): return bool(stop_file and Path(stop_file).exists())
+    def finish(entry, proc):
+        entry['end'] = time.time(); entry['exit_code'] = proc.returncode
+        with path.open('a', encoding='utf-8') as fh: fh.write(json.dumps(entry) + '\n')
+    try:
+        while not stopped():
+            start = time.monotonic(); durations = plan_durations(minutes)
+            for duration in durations:
+                if stopped(): break
+                while len(active) >= max_parallel and not stopped():
+                    for pair in active[:]:
+                        if pair[1].poll() is not None: finish(*pair); active.remove(pair)
+                    if len(active) >= max_parallel: time.sleep(1)
+                if stopped(): break
+                if not roles:
+                    roles = ['A', 'B', 'C']; random.shuffle(roles)
+                role = roles.pop(); params = draw_parameters(role); model = random.choice(['qwen2.5:3b', 'qwen3:4b']); run_id = uuid.uuid4().hex
+                cmd = [sys.executable, '-m', 'anchorgate.cli', 'lab-client', '--role', role, '--run-seconds', str(duration), '--run-id', run_id, '--model', model]
+                for key, value in params.items():
+                    flag = '--' + key.replace('_', '-')
+                    cmd.extend([flag if value else '--no-streaming'] if isinstance(value, bool) else [flag, str(value)])
+                env = os.environ.copy(); env.setdefault('ANCHORGATE_ANCHOR_DIR', 'data/anchors')
+                proc = subprocess.Popen(cmd, env=env)
+                entry = dict(type='redteam', run_id=run_id, role=role, pid=proc.pid, start=time.time(), planned_seconds=duration, model=model, params=params)
+                with path.open('a', encoding='utf-8') as fh: fh.write(json.dumps(entry) + '\n')
+                active.append((entry, proc))
+                time.sleep(random.uniform(1, 5))
+            while time.monotonic() - start < 3600 and not stopped():
+                for pair in active[:]:
+                    if pair[1].poll() is not None: finish(*pair); active.remove(pair)
+                time.sleep(min(1, max(0, 3600 - (time.monotonic()-start))))
+    except KeyboardInterrupt:
+        pass
+    finally:
+        for entry, proc in active:
+            if proc.poll() is None: proc.terminate()
+            try: proc.wait(timeout=10)
+            except subprocess.TimeoutExpired: proc.kill(); proc.wait()
+            finish(entry, proc)
