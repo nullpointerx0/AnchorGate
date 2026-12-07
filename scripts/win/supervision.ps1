@@ -5,6 +5,29 @@ function Test-ComponentRestartAllowed([string]$Name, [int]$Restarts) {
     return $true
 }
 
+function Resolve-CollectionRedteam([bool]$Overnight, $MinutesOverride, [string]$WeightsOverride) {
+    $minutes = if ($Overnight) { 45 } else { 20 }
+    $weights = if ($Overnight) { 'A=0.4,B=0.4,C=0.2' } else { '' }
+    if ($null -ne $MinutesOverride) { $minutes = [int]$MinutesOverride }
+    if ($null -ne $WeightsOverride -and $WeightsOverride -ne '') { $weights = $WeightsOverride }
+    if ($minutes -lt 3 -or $minutes -gt 60) { throw 'RedteamMinutesPerHour must be between 3 and 60.' }
+    if ($weights) {
+        $found = @{}
+        foreach ($part in $weights.Split(',')) {
+            $parts = $part.Split('=')
+            if ($parts.Count -ne 2) { throw 'RoleWeights must have A, B and C weights.' }
+            $name = $parts[0].Trim().ToUpperInvariant()
+            $number = 0.0
+            if ($name -notin @('A','B','C') -or $found.ContainsKey($name) -or
+                -not [double]::TryParse($parts[1].Trim(), [System.Globalization.NumberStyles]::Float, [cultureinfo]::InvariantCulture, [ref]$number) -or
+                [double]::IsNaN($number) -or [double]::IsInfinity($number) -or $number -lt 0) { throw 'RoleWeights must have nonnegative A, B and C weights.' }
+            $found[$name] = $number
+        }
+        if ($found.Count -ne 3 -or ($found['A'] + $found['B'] + $found['C']) -le 0 -or [double]::IsInfinity($found['A'] + $found['B'] + $found['C'])) { throw 'RoleWeights must have a positive finite total.' }
+    }
+    return @{ minutes=$minutes; weights=$weights }
+}
+
 function Write-SupervisorEvent([string]$Name, [string]$Event, [string]$Reason, [int]$Attempt) {
     $row = @{time=(Get-Date).ToUniversalTime().ToString('o'); component=$Name; event=$Event; reason=$Reason; attempt=$Attempt}
     $row | ConvertTo-Json -Compress | Add-Content -Encoding utf8 $eventLog

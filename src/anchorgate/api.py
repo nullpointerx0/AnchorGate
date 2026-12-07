@@ -20,8 +20,9 @@ from anchorgate.schemas import Alert, DetectRequest, DetectResponse, Health, Ses
 from anchorgate.store import Store
 
 
-def create_app(db_path: str, model_path: str | None, pcap_dir: str, watch: bool = True, poll_s: float = 5.0, proclog: str | None = None, session_key: str = "ip", runs_log: str = "data/runs.jsonl") -> FastAPI:
+def create_app(db_path: str, model_path: str | None, pcap_dir: str, watch: bool = True, poll_s: float = 5.0, proclog: str | None = None, session_key: str = "ip", runs_log: str = "data/runs.jsonl", only_new: bool = False) -> FastAPI:
     app = FastAPI(title="AnchorGate API", version=__version__)
+    excluded_pcaps = {p.resolve() for p in Path(pcap_dir).glob("*.pcap")} if only_new else set()
     store = Store(db_path)
     state: dict = {"detector": None}
 
@@ -38,7 +39,7 @@ def create_app(db_path: str, model_path: str | None, pcap_dir: str, watch: bool 
             try:
                 _load_model()
                 if state["detector"] is not None:
-                    state["detector"].process_new(pcap_dir)
+                    state["detector"].process_new(pcap_dir, excluded_pcaps)
             except Exception as e:  # noqa: BLE001 - keep the watcher alive, log and continue
                 print(f"[api] watcher error: {e}", flush=True)
             time.sleep(poll_s)
@@ -127,6 +128,8 @@ async function refresh(){let [st,ss,aa,mm]=await Promise.all(['/api/v1/status','
         p = Path(req.pcap_path).resolve()
         if Path(pcap_dir).resolve() not in p.parents:
             raise HTTPException(400, "pcap_path must be inside the configured pcap directory")
+        if p in excluded_pcaps:
+            raise HTTPException(400, "pcap existed when --only-new started")
         if not p.exists():
             raise HTTPException(404, "pcap not found")
         return d.process_file(p)

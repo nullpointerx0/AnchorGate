@@ -182,6 +182,16 @@ def test_powershell_supervisor_retry_cap_and_exit_evidence(tmp_path):
 param($Supervisor, $OutDir)
 $ErrorActionPreference='Stop'
 . $Supervisor
+$normal = Resolve-CollectionRedteam $false $null ''
+$overnight = Resolve-CollectionRedteam $true $null ''
+$custom = Resolve-CollectionRedteam $true 50 'A=0.6,B=0.3,C=0.1'
+$oneOverride = Resolve-CollectionRedteam $true 50 ''
+if ($normal.minutes -ne 20 -or $normal.weights -ne '') { throw 'normal defaults changed' }
+if ($overnight.minutes -ne 45 -or $overnight.weights -ne 'A=0.4,B=0.4,C=0.2') { throw 'overnight defaults changed' }
+if ($custom.minutes -ne 50 -or $custom.weights -ne 'A=0.6,B=0.3,C=0.1') { throw 'custom settings failed' }
+if ($oneOverride.minutes -ne 50 -or $oneOverride.weights -ne 'A=0.4,B=0.4,C=0.2') { throw 'individual override failed' }
+try { $null = Resolve-CollectionRedteam $false 0 ''; throw 'invalid budget accepted' } catch { if ($_.Exception.Message -eq 'invalid budget accepted') { throw } }
+try { $null = Resolve-CollectionRedteam $false 20 'A=0,B=0,C=0'; throw 'invalid weights accepted' } catch { if ($_.Exception.Message -eq 'invalid weights accepted') { throw } }
 $components=[ordered]@{}
 $control=$OutDir
 $eventLog=Join-Path $OutDir 'events.jsonl'
@@ -222,3 +232,39 @@ def test_weighted_and_default_role_selection():
     assert 1800 <= counts['C'] <= 2200
     cycle = []
     assert {select_role(None, cycle, rng) for _ in range(3)} == {'A', 'B', 'C'}
+
+
+def test_only_new_excludes_startup_pcaps_from_combined_sessions(tmp_path):
+    from anchorgate.config import Settings
+    from anchorgate.detect import Detector
+    old = tmp_path/'old.pcap'; old.touch()
+    excluded = {old.resolve()}
+    new = tmp_path/'new.pcap'; new.touch()
+    det = Detector.__new__(Detector)
+    det.settings = Settings(); det.settings.session_key = 'process'
+    det.store = Store(tmp_path/'state.db')
+    calls = []
+    det._process_files = lambda paths, fresh: calls.append((paths, fresh)) or {'ok': True}
+    assert det.process_new(tmp_path, excluded) == [{'ok': True}]
+    assert calls == [([new], [new])]
+
+
+def test_only_new_snapshot_blocks_existing_manual_detection(tmp_path, monkeypatch):
+    import anchorgate.api as api
+    old = tmp_path/'old.pcap'; old.touch()
+    model = tmp_path/'model.joblib'; model.touch()
+    class FakeDetector:
+        version = 'v'
+        def __init__(self, *args): pass
+        def process_file(self, path): return {'pcap_path': str(path), 'sessions': 0, 'alerts': 0, 'decisions': {}}
+    monkeypatch.setattr(api, 'Detector', FakeDetector)
+    client = TestClient(api.create_app(str(tmp_path/'db.sqlite'), str(model), str(tmp_path), watch=False, only_new=True))
+    new = tmp_path/'new.pcap'; new.touch()
+    assert client.post('/api/v1/detect', json={'pcap_path': str(old)}).status_code == 400
+    assert client.post('/api/v1/detect', json={'pcap_path': str(new)}).status_code == 200
+
+
+def test_serve_cli_only_new_option():
+    from anchorgate.cli import build_parser
+    args = build_parser().parse_args(['serve', '--db', 'x', '--pcap-dir', 'data/pcap', '--only-new'])
+    assert args.only_new is True

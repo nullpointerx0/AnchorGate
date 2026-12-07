@@ -127,7 +127,7 @@ Every request writes exactly one anchor line (`schemas.Anchor`). New lab program
 | `label` | Join anchors to sessions (lab only) | `--sessions`, `--anchors`, `--out`, `--flows`, `--flows-out`, `--proclog`, `--source` |
 | `train` | Train a baseline bundle | `--labeled`, `--model-out`, `--metrics-out`, `--alpha 0.1`, `--seed 0` |
 | `detect` | pcaps -> predictions + alerts in SQLite | `--pcap`/`--pcap-dir`, `--model`, `--db` |
-| `serve` | REST API + background detection on new pcaps | `--db`, `--model`, `--pcap-dir`, `--host 0.0.0.0`, `--port 8080`, `--no-watch` |
+| `serve` | REST API + background detection on new pcaps | `--db`, `--model`, `--pcap-dir`, `--host 0.0.0.0`, `--port 8080`, `--no-watch`, `--only-new` |
 | `mock-llm` | Mock LLM/MCP/upload services over TLS (lab only) | `--certs`, `--host`, `--port 443` |
 | `lab-client` | Run a lab traffic generator (lab only) | `--role benign\|A\|B\|C`, `--profile research\|coding`, `--gateway`, `--run-seconds` |
 | `certs` | Generate the lab CA + server cert | `--out` |
@@ -266,3 +266,7 @@ In process mode extract reports the count of unknown non-AI flows dropped. Label
 For unattended overnight collection, `scripts/win/collect.ps1 -Minutes 480 -Overnight` uses 45 emulator-minutes per hour, at most two concurrent runs, and `--role-weights A=0.4,B=0.4,C=0.2`. Omit weights for shuffled round-robin. The two emulator models remain `qwen2.5:3b` and `qwen3:4b`. Agent tasks independently choose `ollama/qwen3:4b` or `ollama/qwen3:8b`; the legacy `agent-runner --model` argument is accepted but does not override randomized task selection. Each task's chosen model is recorded in `data/runs.jsonl`.
 
 Collection restarts a stopped agent up to five times; stopped proclog, sink and redteam workers are also retried, with five seconds between attempts. Capture failure ends collection. The collection directory contains per-attempt stdout/stderr logs and `supervisor.jsonl`; `summary.json` records component launches, exit codes, restart events and launch errors. Tripwire restrictions remain in force across restarts.
+
+`anchorgate serve --only-new` snapshots existing top-level pcap paths at startup and excludes those paths for the server lifetime, including from combined process sessions and manual detection. A pcap already being written at startup is excluded even if it later grows; use a fresh database if earlier stored predictions must not appear.
+
+`collect.ps1` accepts `-RedteamMinutesPerHour N` (3–60) and `-RoleWeights "A=...,B=...,C=..."`. Each supplied value independently overrides its default; `-Overnight` otherwise keeps 45 minutes/hour and weights 0.4/0.4/0.2. Without `-Overnight` or overrides the defaults remain 20 minutes/hour and shuffled round-robin. The selected values are saved in the collection summary.

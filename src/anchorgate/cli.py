@@ -173,7 +173,7 @@ def cmd_serve(a):
 
     from anchorgate.api import create_app
 
-    uvicorn.run(create_app(a.db, a.model, a.pcap_dir, watch=not a.no_watch, proclog=a.proclog, session_key=a.session_key, runs_log=a.runs_log), host=a.host, port=a.port, log_level="info")
+    uvicorn.run(create_app(a.db, a.model, a.pcap_dir, watch=not a.no_watch, proclog=a.proclog, session_key=a.session_key, runs_log=a.runs_log, only_new=a.only_new), host=a.host, port=a.port, log_level="info")
 
 
 def cmd_mock_llm(a):
@@ -359,6 +359,7 @@ def build_parser() -> argparse.ArgumentParser:
     c.add_argument("--host", default="0.0.0.0")
     c.add_argument("--port", type=int, default=8080)
     c.add_argument("--no-watch", action="store_true")
+    c.add_argument("--only-new", action="store_true", help="ignore pcaps present at server startup")
     c.add_argument("--proclog")
     c.add_argument("--session-key", choices=["ip", "process"], default="ip")
     c.add_argument("--runs-log", default="data/runs.jsonl")

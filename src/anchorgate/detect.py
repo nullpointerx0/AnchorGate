@@ -76,8 +76,9 @@ class Detector:
             self.store.mark_processed(str(new_path), len(merged), elapsed / len(new_paths))
         return {"pcap_path": str(path), "sessions": int(len(merged)), "alerts": n_alerts, "decisions": dict(decisions)}
 
-    def process_new(self, pcap_dir: str | Path) -> list[dict]:
-        paths = sorted(Path(pcap_dir).glob("*.pcap"))
+    def process_new(self, pcap_dir: str | Path, excluded_paths: set[Path] | None = None) -> list[dict]:
+        excluded = excluded_paths or set()
+        paths = [p for p in sorted(Path(pcap_dir).glob("*.pcap")) if p.resolve() not in excluded]
         new_paths = [p for p in paths if not self.store.is_processed(str(p))]
         if not new_paths:
             return []

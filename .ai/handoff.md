@@ -1,7 +1,7 @@
 Agent: Codex
-Date: 2026-12-06
-Goal: Make P3 collection resilient and prepare weighted overnight settings.
-What changed and why: Ignore root progress.md without touching it. Collection retries agent up to five times and other stopped workers while capture continues, with per-attempt logs and exit/restart summaries. Overnight uses 45 minutes/hour, max parallel 2, weighted A/B/C 0.4/0.4/0.2 and unchanged emulator parameter ranges/models. Agent task model is randomized between local qwen3:4b and qwen3:8b; rewrote 40 tasks against real Python files. Pytest 44 passed.
-Files touched: .gitignore, scripts/win/collect.ps1 and supervision.ps1, src/anchorgate/agent_runner.py, cli.py, redteam.py, tasks/agent_tasks.txt, tests/test_collection.py, docs/API.md, DATA_SPEC.md, DECISIONS.md, DEPLOYMENT.md, TASKS.md and this handoff.
-Open issues: Real 30-minute collection and 10-minute live P3 exit checks have not passed; supervisor failure recovery was verified by offline PowerShell simulation. Prompt 05 remains DRAFT. data/agentwork/opencode.json already includes qwen3:4b.
-Next step: User may run .\scripts\win\collect.ps1 -Minutes 480 -Overnight with Wi-Fi connected and review its summary and per-attempt logs; perform prompt 04 human exit checks before proceeding to prompt 05.
+Date: 2026-12-07
+Goal: Add daytime collection controls and serve-only-new before the next run.
+What changed and why: collect.ps1 accepts independent redteam budget and role-weight overrides while preserving normal and overnight defaults; serve --only-new excludes startup pcaps from detection for its lifetime. Added PowerShell and Python tests and updated API/deployment docs. Pytest 47 passed.
+Files touched: scripts/win/collect.ps1, supervision.ps1, src/anchorgate/api.py, cli.py, detect.py, tests/test_collection.py, docs/API.md, docs/DEPLOYMENT.md, .ai/handoff.md.
+Open issues: User reports 258 overnight unlabeled local sessions and null supervisor exit codes. Do not investigate the existing data or alter the running collection until the user confirms the daytime run has started. Prompt 05 remains DRAFT.
+Next step: Wait for user to start .\scripts\win\collect.ps1 -Minutes 480 -RoleWeights "A=0.6,B=0.3,C=0.1" -RedteamMinutesPerHour 50; then diagnose the overnight sessions and agent errors read-only, and fix summary exit codes without touching the running collection or changing labeling rules.
