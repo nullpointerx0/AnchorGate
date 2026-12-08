@@ -298,3 +298,33 @@ if ($NetworkInterface -ne 'Wi-Fi') { throw "unexpected adapter $NetworkInterface
 ''',encoding='utf8')
     result=subprocess.run([executable,'-NoProfile','-NonInteractive','-File',str(script),str(root/'scripts'/'win'/'capture.ps1')],capture_output=True,text=True,timeout=30)
     assert result.returncode == 0, result.stdout+result.stderr
+
+
+def test_emulator_timeout_log_has_identity(monkeypatch, capsys):
+    import os
+    import httpx
+    from datetime import datetime
+    from anchorgate.lab import clients
+
+    class FakeLab:
+        actor = 'lab-A'
+        role = 'A'
+        run_id = 'run-test-123'
+        clients = {}
+        def __init__(self, *args, **kwargs): self.calls = 0
+        def alive(self):
+            self.calls += 1
+            return self.calls == 1
+
+    def timeout(*args, **kwargs):
+        raise httpx.ReadTimeout('timed out')
+
+    monkeypatch.setattr(clients, 'Lab', FakeLab)
+    monkeypatch.setattr(clients, 'run_emulator_a', timeout)
+    monkeypatch.setattr(clients.time, 'sleep', lambda _: None)
+    clients.main('A')
+    line = capsys.readouterr().out.splitlines()[0]
+    fields = dict(part.split('=', 1) for part in line.split() if '=' in part)
+    assert datetime.fromisoformat(fields['timestamp']).utcoffset().total_seconds() == 0
+    assert fields['role'] == 'A' and fields['run_id'] == 'run-test-123'
+    assert fields['pid'] == str(os.getpid()) and 'ReadTimeout' in line

@@ -30,6 +30,7 @@ import sys
 import time
 import uuid
 from pathlib import Path
+from datetime import datetime, timezone
 from urllib.parse import urlsplit
 
 import httpx
@@ -329,7 +330,7 @@ def main(role: str, profile: str = "research", params: dict | None = None) -> No
             try:
                 runners[role]()
             except httpx.HTTPError as e:  # server not up yet or restarted: back off and retry
-                print(f"[{lab.actor}] http error {e!r}, retrying", flush=True)
+                print(f"[{lab.actor}] timestamp={datetime.now(timezone.utc).isoformat()} role={lab.role} run_id={lab.run_id} pid={os.getpid()} http error {e!r}, retrying", flush=True)
                 lab.clients.clear()
                 time.sleep(2)
     except KeyboardInterrupt:

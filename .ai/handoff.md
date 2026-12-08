@@ -1,7 +1,7 @@
 Agent: Codex
 Date: 2026-12-08
-Goal: Enforce ClientHello-only network sanitization and inspect timeout attribution.
-What changed and why: Sanitizer and verifier preserve only the first client-to-server ClientHello record, including IPv4 offload frames; other frames are header-only. Original pcaps unchanged; ignored resanitized copies pass: overnight 599 files/455847 frames, daytime 479/443540. Equivalence passed on 380 and 242 sessions, including features and flow SNI. Full pytest: 68 passed. Code commit a31f319.
-Files touched: src/anchorgate/winpcap.py, src/anchorgate/cli.py, tests/test_win_sensor.py, docs/API.md, docs/DATA_SPEC.md, .ai/handoff.md.
-Open issues: Original captures remain unchanged. One overnight and two daytime ClientHello records have record lengths exceeding the first segment. Today's 103 ReadTimeout lines: A 72, B 6, C 7, L 18. They contain no timestamps or PIDs, so affected runs and labeled sessions cannot be reliably assigned.
-Next step: Await user direction; never delete originals or switch pipeline input without approval.
+Goal: Install resanitized network captures and make timeout logs attributable.
+What changed and why: Moved all 1,210 original network pcaps (including four archived) into data/pcap-original-TO-DELETE with relative paths intact; installed verified sanitized replacements. Inspection CSVs remain under data/pcap-resanitized. Added UTC ISO timestamp, role, run_id and PID to emulator HTTP error and scheduler shutdown timeout lines, with test and deployment documentation. Full pytest: 69 passed.
+Files touched: src/anchorgate/lab/clients.py, src/anchorgate/redteam.py, tests/test_collection.py, docs/DEPLOYMENT.md, .ai/handoff.md; ignored data backup, replacements and review outputs.
+Open issues: Combined extraction across both collection periods changes attribution when connection tuples are reused; the established baseline extracted earlier and daytime pools separately. Separate rebuilt pools match all 8,271 session IDs and all 2,216 local labels/tool/source/subtype values. Original captures await user deletion; never delete them automatically.
+Next step: Await user direction. Do not remove the backup or start collection without authorization.

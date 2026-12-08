@@ -9,6 +9,7 @@ import sys
 import time
 import uuid
 from pathlib import Path
+from datetime import datetime, timezone
 
 
 def draw_parameters(role: str, rng=random) -> dict:
@@ -121,5 +122,7 @@ def run(minutes: float, max_parallel: int, runs_log: str, stop_file: str | None 
         for entry, proc in active:
             if proc.poll() is None: proc.terminate()
             try: proc.wait(timeout=10)
-            except subprocess.TimeoutExpired: proc.kill(); proc.wait()
+            except subprocess.TimeoutExpired:
+                print(f"[redteam] timestamp={datetime.now(timezone.utc).isoformat()} role={entry['role']} run_id={entry['run_id']} pid={proc.pid} shutdown timeout; killing child", flush=True)
+                proc.kill(); proc.wait()
             finish(entry, proc)
