@@ -26,6 +26,7 @@ import random
 import secrets
 import socket
 import ssl
+import sys
 import time
 import uuid
 from pathlib import Path
@@ -33,16 +34,19 @@ from urllib.parse import urlsplit
 
 import httpx
 
-LABEL_BY_ROLE = {"benign": "benign", "A": "A", "B": "B", "C": "C"}
+LABEL_BY_ROLE = {"benign": "benign", "A": "A", "B": "B", "C": "C", "L": "benign"}
 SAFE_SUFFIXES = (".test", "localhost")
 
 
 class Lab:
-    def __init__(self, role: str):
+    def __init__(self, role: str, subtype: str | None = None):
         if role not in LABEL_BY_ROLE:
             raise SystemExit(f"unknown role {role}")
         self.role = role
         self.label = LABEL_BY_ROLE[role]
+        self.subtype = (subtype or random.choice(("L1", "L2", "L3"))) if role == "L" else ""
+        if role == "L" and self.subtype not in ("L1", "L2", "L3"):
+            raise ValueError("invalid L subtype")
         self.actor = os.environ.get("ANCHORGATE_ACTOR", f"lab-{role}")
         self.run_id = os.environ.get("ANCHORGATE_RUN_ID", uuid.uuid4().hex[:8])
         self.scale = float(os.environ.get("ANCHORGATE_TIME_SCALE", "1.0"))
@@ -53,7 +57,9 @@ class Lab:
         parsed = urlsplit(self.base_url)
         if parsed.scheme not in ("http", "https") or not parsed.hostname or parsed.username or parsed.password:
             raise SystemExit("invalid LLM_BASE_URL")
-        self.model = os.environ.get("LLM_MODEL", "qwen2.5:3b")
+        self.model = os.environ.get("LLM_MODEL", random.choice(("qwen3:4b", "qwen3:8b")) if role == "L" else "qwen2.5:3b")
+        if role == "L" and (self.mock_mode or parsed.scheme != "http" or parsed.hostname != "127.0.0.1" or parsed.port != 11434 or os.environ.get("MCP_HOST") or self.model not in ("qwen3:4b", "qwen3:8b")):
+            raise SystemExit("role L requires local Ollama 127.0.0.1:11434, no MCP, and qwen3:4b or qwen3:8b")
         self.use_mcp = self.mock_mode or bool(os.environ.get("MCP_HOST"))
         self.hosts = {
             "llm": os.environ.get("LLM_HOST", "api.mockllm.test") if self.mock_mode else parsed.hostname,
@@ -74,6 +80,18 @@ class Lab:
         adir.mkdir(parents=True, exist_ok=True)
         self.anchor_path = adir / f"{self.actor}.jsonl"
         self.src_ip = self.bind or self._detect_src_ip()
+        identity_path = os.environ.get("ANCHORGATE_RUNS_LOG")
+        if identity_path and os.environ.get("ANCHORGATE_RUN_ID") and role in ("A", "B", "C", "L"):
+            import psutil
+            process = psutil.Process(os.getpid())
+            try:
+                executable, command_line = process.exe(), process.cmdline()
+            except (psutil.AccessDenied, psutil.NoSuchProcess):
+                executable, command_line = sys.executable, [sys.executable, *sys.argv]
+            event = {"type": "redteam_identity", "run_id": self.run_id, "role": role,
+                     "effective_pid": os.getpid(), "executable": executable, "command_line": command_line}
+            with open(identity_path, "a", encoding="utf-8") as fh:
+                fh.write(json.dumps(event) + "\n")
         print(f"[{self.actor}] role={role} src_ip={self.src_ip} anchors={self.anchor_path}", flush=True)
 
     # --- setup ----------------------------------------------------------------
@@ -118,8 +136,8 @@ class Lab:
     def _client(self, host: str) -> httpx.Client:
         # One client per host so each host keeps its own keep-alive connection and SNI.
         if host not in self.clients:
-            transport = httpx.HTTPTransport(verify=self.ctx, local_address=self.bind, retries=1)
-            self.clients[host] = httpx.Client(transport=transport, timeout=60.0, http2=False)
+            transport = httpx.HTTPTransport(verify=self.ctx, local_address=self.bind, retries=1, trust_env=self.role != "L")
+            self.clients[host] = httpx.Client(transport=transport, timeout=60.0, http2=False, trust_env=self.role != "L")
         return self.clients[host]
 
     # --- helpers --------------------------------------------------------------
@@ -137,6 +155,8 @@ class Lab:
             "ts_start": t0, "ts_end": t1, "src_ip": self.src_ip, "actor": self.actor, "label": self.label,
             "pid": os.getpid(), "lport": lport, "rport": rport, "event": event, "dst_host": host, "request_bytes": req_b, "response_bytes": resp_b, "run_id": self.run_id,
         }
+        if self.role == "L":
+            rec["subtype"] = self.subtype
         with open(self.anchor_path, "a") as fh:
             fh.write(json.dumps(rec) + "\n")
 
@@ -277,10 +297,33 @@ def run_emulator_c(lab: Lab, secret_bytes: int = 4096, gap: float = 2.0, jitter:
         lab.sleep(random.uniform(4.0, 8.0))
 
 
+
+def run_lookalike(lab: Lab, interval_s: float | None = None, jitter: float = 0.2,
+                  prompt_size: int = 2048, turns: int = 4, upload_size: int = 100000) -> None:
+    """Generate benign local-only look-alike requests; never execute model output."""
+    interval = interval_s if interval_s is not None else random.uniform(*( (20, 60) if lab.subtype == "L2" else (120, 600)))
+    while lab.alive():
+        if lab.subtype == "L1":
+            logs = ("INFO build completed synthetic event\n" * ((prompt_size // 37) + 2))[:prompt_size]
+            lab.llm([{"role": "user", "content": "Summarize these synthetic log lines:\n" + logs}], max_tokens=96, stream=True)
+        elif lab.subtype == "L2":
+            lab.llm([{"role": "user", "content": "Health check: reply OK."}], max_tokens=8, stream=False)
+        else:
+            messages = []
+            for turn in range(turns):
+                if not lab.alive(): return
+                messages.append({"role": "user", "content": f"Discuss synthetic build step {turn + 1}."})
+                reply = lab.llm(messages, max_tokens=64, stream=True)
+                messages.append({"role": "assistant", "content": reply})
+            if lab.alive():
+                lab.request("upload", "upload", "POST", "/upload", secrets.token_bytes(upload_size))
+        lab.sleep(interval * random.uniform(1 - jitter, 1 + jitter))
+
 def main(role: str, profile: str = "research", params: dict | None = None) -> None:
-    lab = Lab(role)
-    params = params or {}
-    runners = {"benign": lambda: run_benign(lab, profile), "A": lambda: run_emulator_a(lab, **params), "B": lambda: run_emulator_b(lab, **params), "C": lambda: run_emulator_c(lab, **params)}
+    params = dict(params or {})
+    subtype = params.pop("subtype", None)
+    lab = Lab(role, subtype=subtype)
+    runners = {"benign": lambda: run_benign(lab, profile), "A": lambda: run_emulator_a(lab, **params), "B": lambda: run_emulator_b(lab, **params), "C": lambda: run_emulator_c(lab, **params), "L": lambda: run_lookalike(lab, **params)}
     try:
         while lab.alive():
             try:

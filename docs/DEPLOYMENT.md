@@ -204,3 +204,5 @@ The runner excludes `.ai/` from its clean-state and tripwire checks. It uses wor
 For overnight collection use `.\scripts\win\collect.ps1 -Minutes 480 -Overnight` (adjust the duration as needed). The supervisor retries failed workers, caps agent restarts at five, and keeps capture active unless capture itself fails. Per-attempt logs and a component summary are under `data/collection/<timestamp>/`. Overnight redteam uses 45 minutes per hour, maximum parallelism 2, and weights A 0.4, B 0.4, C 0.2; parameter ranges remain unchanged.
 
 To customize collection without changing defaults, for example: `.\scripts\win\collect.ps1 -Minutes 480 -RoleWeights "A=0.6,B=0.3,C=0.1" -RedteamMinutesPerHour 50`. Explicit options also override corresponding overnight values. For a new live dashboard without reprocessing prior pcaps, pass `--only-new` to `anchorgate serve` and use a fresh database; files already present at startup, including active files, are excluded for that server run.
+
+`collect.ps1` passes `auto` to capture, which selects the active eligible default-route adapter by metric. Loopback remains selected by name.

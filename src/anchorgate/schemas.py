@@ -31,6 +31,7 @@ class Anchor(BaseModel):
     pid: int = 0
     lport: int = 0
     rport: int = 0
+    subtype: Literal["", "L1", "L2", "L3"] = ""
 
 
 class SessionPrediction(BaseModel):

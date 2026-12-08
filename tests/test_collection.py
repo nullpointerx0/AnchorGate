@@ -186,6 +186,9 @@ $normal = Resolve-CollectionRedteam $false $null ''
 $overnight = Resolve-CollectionRedteam $true $null ''
 $custom = Resolve-CollectionRedteam $true 50 'A=0.6,B=0.3,C=0.1'
 $oneOverride = Resolve-CollectionRedteam $true 50 ''
+$lookalike = Resolve-CollectionRedteam $false 50 'A=0.55,B=0.3,C=0.05,L=0.1'
+$onlyL = Resolve-CollectionRedteam $false 20 'L=1'
+if ($lookalike.weights -ne 'A=0.55,B=0.3,C=0.05,L=0.1' -or $onlyL.weights -ne 'L=1') { throw 'L weights failed' }
 if ($normal.minutes -ne 20 -or $normal.weights -ne '') { throw 'normal defaults changed' }
 if ($overnight.minutes -ne 45 -or $overnight.weights -ne 'A=0.4,B=0.4,C=0.2') { throw 'overnight defaults changed' }
 if ($custom.minutes -ne 50 -or $custom.weights -ne 'A=0.6,B=0.3,C=0.1') { throw 'custom settings failed' }
@@ -268,3 +271,30 @@ def test_serve_cli_only_new_option():
     from anchorgate.cli import build_parser
     args = build_parser().parse_args(['serve', '--db', 'x', '--pcap-dir', 'data/pcap', '--only-new'])
     assert args.only_new is True
+
+
+def test_capture_auto_selects_wifi_when_it_has_best_eligible_route(tmp_path):
+    import shutil, subprocess
+    executable=shutil.which('powershell') or shutil.which('pwsh')
+    if not executable: pytest.skip('PowerShell unavailable')
+    root=Path(__file__).resolve().parents[1]
+    collect=(root/'scripts'/'win'/'collect.ps1').read_text(encoding='utf8')
+    assert "'-NetworkInterface', 'auto'" in collect
+    script=tmp_path/'adapter_test.ps1'
+    script.write_text(r'''
+param($Capture)
+$ErrorActionPreference='Stop'
+function Get-NetRoute { [CmdletBinding()]param($AddressFamily,$DestinationPrefix) @([pscustomobject]@{InterfaceIndex=1;RouteMetric=1},[pscustomobject]@{InterfaceIndex=2;RouteMetric=2}) }
+function Get-NetAdapter { [CmdletBinding()]param($InterfaceIndex) if ($InterfaceIndex -eq 1) { [pscustomobject]@{Name='Wi-Fi';Status='Up';InterfaceDescription='Intel Wi-Fi'} } else { [pscustomobject]@{Name='Ethernet';Status='Up';InterfaceDescription='Realtek'} } }
+function Get-NetIPInterface { [CmdletBinding()]param($InterfaceIndex,$AddressFamily) if ($InterfaceIndex -eq 1) { [pscustomobject]@{InterfaceMetric=5} } else { [pscustomobject]@{InterfaceMetric=10} } }
+function Get-NetIPAddress { [CmdletBinding()]param($InterfaceIndex,$AddressFamily) [pscustomobject]@{IPAddress='192.0.2.1'} }
+$NetworkInterface='auto'
+$text=Get-Content -LiteralPath $Capture -Raw
+$start=$text.IndexOf('$routes =')
+$end=$text.IndexOf('# Never capture unless', $start)
+if ($start -lt 0 -or $end -lt 0) { throw 'selection block missing' }
+Invoke-Expression $text.Substring($start,$end-$start)
+if ($NetworkInterface -ne 'Wi-Fi') { throw "unexpected adapter $NetworkInterface" }
+''',encoding='utf8')
+    result=subprocess.run([executable,'-NoProfile','-NonInteractive','-File',str(script),str(root/'scripts'/'win'/'capture.ps1')],capture_output=True,text=True,timeout=30)
+    assert result.returncode == 0, result.stdout+result.stderr

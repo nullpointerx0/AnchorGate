@@ -63,7 +63,16 @@ def label_sessions(sessions: pd.DataFrame, anchors: pd.DataFrame, slack_s: float
     out["label"] = labels
     out["n_anchors"] = counts
     out["label_purity"] = purity
+    out["subtype"] = [_subtype(by_ip.get(row.client_ip), row.window_start, row.window_end, label, slack_s) for row, label in zip(out.itertuples(index=False), labels)]
     return out
+
+
+def _subtype(anchors: pd.DataFrame | None, start: float, end: float, label: str, slack: float) -> str:
+    if anchors is None or anchors.empty or "subtype" not in anchors or not label:
+        return ""
+    matched = anchors[(anchors["label"] == label) & (anchors["ts_end"] >= start - slack) & (anchors["ts_start"] <= end + slack)]
+    values = matched.loc[matched["subtype"] != "", "subtype"]
+    return Counter(values).most_common(1)[0][0] if not values.empty else ""
 
 
 def label_flows(flows: pd.DataFrame, anchors: pd.DataFrame, slack_s: float = 1.0) -> pd.DataFrame:
@@ -79,4 +88,5 @@ def label_flows(flows: pd.DataFrame, anchors: pd.DataFrame, slack_s: float = 1.0
         m = a[(a["ts_end"] >= row.start_ts - slack_s) & (a["ts_start"] <= row.end_ts + slack_s)]
         labels.append(Counter(m["label"]).most_common(1)[0][0] if not m.empty else "")
     out["label"] = labels
+    out["subtype"] = [_subtype(by_ip.get(row.client_ip), row.start_ts, row.end_ts, label, slack_s) for row, label in zip(out.itertuples(index=False), labels)]
     return out

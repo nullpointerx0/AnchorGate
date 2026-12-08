@@ -270,3 +270,9 @@ Collection restarts a stopped agent up to five times; stopped proclog, sink and 
 `anchorgate serve --only-new` snapshots existing top-level pcap paths at startup and excludes those paths for the server lifetime, including from combined process sessions and manual detection. A pcap already being written at startup is excluded even if it later grows; use a fresh database if earlier stored predictions must not appear.
 
 `collect.ps1` accepts `-RedteamMinutesPerHour N` (3–60) and `-RoleWeights "A=...,B=...,C=..."`. Each supplied value independently overrides its default; `-Overnight` otherwise keeps 45 minutes/hour and weights 0.4/0.4/0.2. Without `-Overnight` or overrides the defaults remain 20 minutes/hour and shuffled round-robin. The selected values are saved in the collection summary.
+
+### Benign look-alikes (role L)
+
+`anchorgate lab-client --role L --subtype L1|L2|L3 --model qwen3:4b` runs a local-only benign look-alike; omit subtype and model for a random choice. Scheduler `--role-weights` and collect.ps1 `-RoleWeights` accept optional `L`, or `L=1` for L-only collection; old A/B/C strings remain valid. L refuses every Ollama endpoint except HTTP `127.0.0.1:11434` and uses only the local sink on port 18080; it ignores proxies and never executes model output. L anchors carry subtype L1/L2/L3; labeled sessions and flows retain it.
+
+`anchorgate label --runs-log data/runs.jsonl` uses completed emulator run windows as a label-only fallback after anchor overlap and before the benign process-name allow-list. Historic runs require a shared anchor run ID with a single consistent PID and role plus a `python.exe` process observation during the run. Entire session windows must fit from run start to run end plus at most five seconds. Output `label_source` is `anchor`, `run_window`, `process_name`, or empty for unlabeled. Labeling reports reconciliation counts and run-window labels by class.

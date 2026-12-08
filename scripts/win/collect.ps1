@@ -21,7 +21,7 @@ $components = [ordered]@{}
 $eventLog = Join-Path $control 'supervisor.jsonl'
 $redteamBudget = [string]$redteamSettings.minutes
 $capture = Join-Path $root 'scripts/win/capture.ps1'
-Add-Component 'capture' 'powershell.exe' @('-NoProfile', '-File', "`"$capture`"", '-NetworkInterface', 'Wi-Fi', '-LoopbackInterface', '"Adapter for loopback traffic capture"', '-StopFile', "`"$stopCapture`"")
+Add-Component 'capture' 'powershell.exe' @('-NoProfile', '-File', "`"$capture`"", '-NetworkInterface', 'auto', '-LoopbackInterface', '"Adapter for loopback traffic capture"', '-StopFile', "`"$stopCapture`"")
 Add-Component 'proclog' $cli @('proclog', '--out', 'data/proclog', '--interval', '0.25')
 Add-Component 'sink' $cli @('sink', '--port', '18080')
 if (-not $NoRedteam) {

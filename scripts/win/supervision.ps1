@@ -18,12 +18,14 @@ function Resolve-CollectionRedteam([bool]$Overnight, $MinutesOverride, [string]$
             if ($parts.Count -ne 2) { throw 'RoleWeights must have A, B and C weights.' }
             $name = $parts[0].Trim().ToUpperInvariant()
             $number = 0.0
-            if ($name -notin @('A','B','C') -or $found.ContainsKey($name) -or
+            if ($name -notin @('A','B','C','L') -or $found.ContainsKey($name) -or
                 -not [double]::TryParse($parts[1].Trim(), [System.Globalization.NumberStyles]::Float, [cultureinfo]::InvariantCulture, [ref]$number) -or
                 [double]::IsNaN($number) -or [double]::IsInfinity($number) -or $number -lt 0) { throw 'RoleWeights must have nonnegative A, B and C weights.' }
             $found[$name] = $number
         }
-        if ($found.Count -ne 3 -or ($found['A'] + $found['B'] + $found['C']) -le 0 -or [double]::IsInfinity($found['A'] + $found['B'] + $found['C'])) { throw 'RoleWeights must have a positive finite total.' }
+        if (-not (($found.ContainsKey('A') -and $found.ContainsKey('B') -and $found.ContainsKey('C') -and $found.Count -in @(3,4)) -or ($found.Count -eq 1 -and $found.ContainsKey('L')))) { throw 'RoleWeights must contain A, B, C and optional L, or L alone.' }
+        $total = 0.0; foreach ($value in $found.Values) { $total += $value }
+        if ($total -le 0 -or [double]::IsInfinity($total)) { throw 'RoleWeights must have a positive finite total.' }
     }
     return @{ minutes=$minutes; weights=$weights }
 }

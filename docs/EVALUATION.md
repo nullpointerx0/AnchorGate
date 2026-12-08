@@ -90,3 +90,7 @@ Report per step: detection rate (recall on A/B/C), false-alarm rate on benign, a
 - Single-feature control: if one feature alone (e.g. `n_sni`) gives F1 ≈ 1, the emulators are too easy; fix the emulators, not the model.
 - Check the confusion matrix, not just F1.
 - Mock-traffic smoke results are never reported as results.
+
+Benign role L traffic is a hard-negative evaluation subset; report false-alarm rates separately for subtypes L1, L2 and L3 where enough data exists. Subtype is label metadata and must not be used as an inference feature.
+
+Report and ablate labels by `label_source` (`anchor`, `run_window`, `process_name`) where practical. Run-window labels are lab metadata and never inference inputs.

@@ -162,3 +162,11 @@ Anchors never change session construction or features. During labeling, match an
 ## Collection run records
 
 `data/runs.jsonl` records each agent task with its chosen `model`, `tool`, `task_id`, `start`, `end`, and `exit_code`. Red-team records include role, PID, run ID, timing, model, parameters and optional relative `role_weights`. `data/collection/<timestamp>/supervisor.jsonl` contains component restart and failure reasons; `summary.json` includes per-component launch counts, exit codes, restart counts/events and launch errors. These files are private ignored collection data.
+
+### Benign look-alike subtype
+
+Anchors and labeled sessions/flows have optional `subtype`: `L1`, `L2`, or `L3` for role L and an empty string for legacy or normal anchors. Role L retains label `benign`; subtype is lab labeling metadata and is not a model feature or a detection input. PID/time/flow attribution requirements still apply.
+
+### Run-window label provenance
+
+After anchor overlap, a completed A/B/C/L emulator run may label a session whose process-log PID matches the unique PID agreed by all anchors for that run, whose role agrees with those anchors, and whose PID is observed as `python.exe` within the run. The entire session window must lie between the logged start and end plus five seconds; missing, conflicting, or unverifiable runs are not used. `label_source` is `anchor`, `run_window`, `process_name` for benign allow-listed real processes, or empty for unlabeled. `subtype` identifies L1/L2/L3; both fields are label metadata, not features. Future scheduler records include child effective PID, executable and command-line identity.

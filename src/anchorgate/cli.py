@@ -62,6 +62,7 @@ def cmd_label(a):
 
     from anchorgate.config import Settings
     from anchorgate.host import attribute_flows, load_proclog
+    from anchorgate.run_windows import load_run_windows, match_run_window
 
     anchors = load_anchors(a.anchors)
     df = pd.read_csv(a.sessions, keep_default_na=False)
@@ -75,7 +76,9 @@ def cmd_label(a):
         allowed = {x.casefold() for x in settings.benign_processes}
         out = df.copy()
         flow_data = pd.read_csv(a.flows, keep_default_na=False) if a.flows else None
-        labels, tools, counts = [], [], []
+        runs, reconciliation = load_run_windows(a.runs_log, anchors, load_proclog(a.proclog))
+        print(f"run reconciliation: {dict(reconciliation)}")
+        labels, tools, counts, subtypes, sources = [], [], [], [], []
         for row in out.itertuples(index=False):
             matches = anchors[(anchors.pid == row.pid) & (anchors.pid != 0) & (anchors.ts_start <= row.window_end) & (anchors.ts_end >= row.window_start)]
             if flow_data is not None and not matches.empty:
@@ -85,18 +88,28 @@ def cmd_label(a):
                 counts_by_label = matches.groupby(["label", "actor"]).size().sort_values(ascending=False)
                 label, tool = counts_by_label.index[0]
                 labels.append(label); tools.append(tool); counts.append(len(matches))
+                chosen = matches[(matches.label == label) & (matches.actor == tool)]
+                values = chosen.loc[chosen.subtype != "", "subtype"]
+                subtypes.append(values.value_counts().index[0] if not values.empty else "")
+                sources.append("anchor")
+            elif (run := match_run_window(row, runs)) is not None:
+                labels.append("benign" if run["role"] == "L" else run["role"])
+                tools.append(run["actor"]); counts.append(0); subtypes.append(run["subtype"]); sources.append("run_window")
             elif row.process_name.casefold() in allowed:
-                labels.append("benign"); tools.append(row.process_name.casefold().removesuffix(".exe")); counts.append(0)
+                labels.append("benign"); tools.append(row.process_name.casefold().removesuffix(".exe")); counts.append(0); subtypes.append(""); sources.append("process_name")
             else:
-                labels.append(""); tools.append(""); counts.append(0)
-        out["label"] = labels; out["tool"] = tools; out["n_anchors"] = counts
+                labels.append(""); tools.append(""); counts.append(0); subtypes.append(""); sources.append("")
+        out["label"] = labels; out["tool"] = tools; out["n_anchors"] = counts; out["subtype"] = subtypes; out["label_source"] = sources
         out["label_purity"] = (out["label"] != "").astype(float)
     else:
         out = label_sessions(df, anchors)
         out["tool"] = ""
+        out["label_source"] = out["label"].map(lambda label: "anchor" if label else "")
         out["endpoint_kind"] = "unknown"
     out["source"] = a.source or ""
     out.to_csv(a.out, index=False)
+    if settings.session_key == "process":
+        print(f"run_window labels: {out.loc[out.label_source == 'run_window', 'label'].value_counts().to_dict()}")
     for column in ("label", "tool", "endpoint_kind"):
         print(f"{column} counts: {out[column].replace('', '(unlabeled)' if column == 'label' else '(none)').value_counts().to_dict()}")
     share = (out["label"] == "").mean() if len(out) else 0.0
@@ -112,7 +125,7 @@ def cmd_label(a):
     if a.flows:
         f = pd.read_csv(a.flows, keep_default_na=False)
         if settings.session_key == "process":
-            labels, tools = [], []
+            labels, tools, subtypes = [], [], []
             gap = {}
             for flow in f.to_dict("records"):
                 matching = anchors[(anchors.lport == flow["client_port"]) & (anchors.lport > 0) & (anchors.rport == flow["server_port"]) & (anchors.ts_start <= flow["end_ts"] + 1) & (anchors.ts_end >= flow["start_ts"] - 1)]
@@ -122,12 +135,12 @@ def cmd_label(a):
                             gap[role] = gap.get(role, 0) + 1
                 exact = matching[matching.pid == flow["pid"]] if flow["pid"] else matching.iloc[0:0]
                 if not exact.empty:
-                    labels.append(exact.iloc[0]["label"]); tools.append(exact.iloc[0]["actor"])
+                    labels.append(exact.iloc[0]["label"]); tools.append(exact.iloc[0]["actor"]); subtypes.append(exact.iloc[0]["subtype"])
                 elif flow["process_name"].casefold() in allowed:
-                    labels.append("benign"); tools.append(flow["process_name"].casefold().removesuffix(".exe"))
+                    labels.append("benign"); tools.append(flow["process_name"].casefold().removesuffix(".exe")); subtypes.append("")
                 else:
-                    labels.append(""); tools.append("")
-            f["label"] = labels; f["tool"] = tools; f["source"] = a.source or ""
+                    labels.append(""); tools.append(""); subtypes.append("")
+            f["label"] = labels; f["tool"] = tools; f["subtype"] = subtypes; f["source"] = a.source or ""
             print(f"anchored flows missed by proclog attribution per role: {gap}")
         else:
             f = label_flows(f, anchors)
@@ -193,6 +206,8 @@ def cmd_gateway(a):
 def cmd_lab_client(a):
     from anchorgate.lab.clients import main
 
+    if a.role == "L" and a.gateway:
+        sys.exit("role L cannot use a gateway")
     if a.gateway:
         from anchorgate.netsetup import setup_client
 
@@ -205,7 +220,7 @@ def cmd_lab_client(a):
         os.environ["LLM_MODEL"] = a.model
     if a.run_id:
         os.environ["ANCHORGATE_RUN_ID"] = a.run_id
-    names = {"A": ("poll_s", "jitter", "result_probability", "result_size"), "B": ("cycle_s", "prompt_size", "upload_size", "streaming"), "C": ("gap", "jitter", "calls", "chunk_size")}
+    names = {"A": ("poll_s", "jitter", "result_probability", "result_size"), "B": ("cycle_s", "prompt_size", "upload_size", "streaming"), "C": ("gap", "jitter", "calls", "chunk_size"), "L": ("subtype", "interval_s", "jitter", "prompt_size", "turns", "upload_size")}
     params = {k: getattr(a, k) for k in names.get(a.role, ()) if getattr(a, k) is not None}
     main(a.role, a.profile, params)
 
@@ -272,7 +287,7 @@ def build_parser() -> argparse.ArgumentParser:
     c = sub.add_parser("redteam", help="run budgeted randomized emulators")
     c.add_argument("--minutes-per-hour", type=float, default=20)
     c.add_argument("--max-parallel", type=int, default=2)
-    c.add_argument("--role-weights", help="relative weights A=<n>,B=<n>,C=<n>; default shuffled round-robin")
+    c.add_argument("--role-weights", help="relative weights A=<n>,B=<n>,C=<n>, optional L=<n>; default shuffled round-robin")
     c.add_argument("--runs-log", default="data/runs.jsonl")
     c.add_argument("--stop-file")
     c.set_defaults(fn=cmd_redteam)
@@ -342,6 +357,7 @@ def build_parser() -> argparse.ArgumentParser:
     c.add_argument("--flows-out")
     c.add_argument("--proclog", help="process log directory")
     c.add_argument("--source", default="", help="data collection source")
+    c.add_argument("--runs-log", default="data/runs.jsonl", help="scheduler run log for label-only fallback")
     c.set_defaults(fn=cmd_label)
 
     c = sub.add_parser("train", help="train baseline + conformal + open-set bundle")
@@ -381,10 +397,13 @@ def build_parser() -> argparse.ArgumentParser:
     c.set_defaults(fn=cmd_gateway)
 
     c = sub.add_parser("lab-client", help="run a lab traffic generator (lab only)")
-    c.add_argument("--role", required=True, choices=["benign", "A", "B", "C"])
+    c.add_argument("--role", required=True, choices=["benign", "A", "B", "C", "L"])
     c.add_argument("--profile", default="research", choices=["research", "coding"])
     c.add_argument("--gateway", help="set default route via this IP first (Docker lab)")
     c.add_argument("--run-seconds", type=float, help="stop after this many seconds")
+    c.add_argument("--subtype", choices=["L1", "L2", "L3"])
+    c.add_argument("--interval-s", type=float)
+    c.add_argument("--turns", type=int)
     c.add_argument("--run-id")
     c.add_argument("--model")
     for flag in ("poll-s", "jitter", "result-probability", "cycle-s", "gap"):

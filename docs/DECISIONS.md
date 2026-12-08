@@ -77,3 +77,11 @@ Each entry: context, decision, consequences. Add new ones at the bottom; never r
 - **Decision:** Keep capture running when non-capture workers stop; retry the agent at most five times and retry the other workers, preserving exit and restart evidence. Do not bypass the agent tripwire. Overnight redteam uses 45 minutes/hour, two concurrent runs, and relative A/B/C weights 0.4/0.4/0.2; models and emulator parameter ranges stay within the existing safety rules. Agent tasks independently select the two local models.
 - **Reason:** The user supplied approximate prior local-session yields per attacker-minute (A 0.6, B 0.7, C 1.1) to guide allocation. These are planning inputs, not results measured by this change.
 - **Consequence:** Weighted sampling does not guarantee any specific role in a particular short run, and a repeatedly failing agent eventually remains stopped while capture continues.
+
+## ADR-016: Benign look-alike subtype
+- **Decision:** Add local-only role L with periodic synthetic log summaries (L1), health checks (L2), or multi-turn synthetic build discussions and inert uploads (L3). Keep label benign and retain subtype only for training/evaluation metadata; never execute returned text.
+- **Consequences:** Look-alikes can test false alarms close to A/B without targeting a real service. Process-log attribution can still miss short sink flows. Existing A/B/C/benign behavior and default scheduler selection remain unchanged.
+
+## ADR-017: Emulator run-window labels with provenance
+- **Decision:** Preserve process-log-only session construction. During labeling, use anchor overlap first, then verified completed A/B/C/L run windows, then the existing real-agent process-name allow-list. Reconcile historical child PIDs using unanimous run-ID anchors, matching role and an in-window python.exe process observation. Require full session-window containment with at most five seconds after run end. Record provenance and skip conflicting, anchorless or unverifiable runs.
+- **Consequence:** This rule applies to all emulator classes to avoid a benign-only trailing-window shortcut. Some boundary windows remain unlabeled; PID reuse and incomplete process observation remain limitations.

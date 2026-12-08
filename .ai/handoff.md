@@ -1,7 +1,7 @@
 Agent: Codex
-Date: 2026-12-07
-Goal: Add daytime collection controls and serve-only-new before the next run.
-What changed and why: collect.ps1 accepts independent redteam budget and role-weight overrides while preserving normal and overnight defaults; serve --only-new excludes startup pcaps from detection for its lifetime. Added PowerShell and Python tests and updated API/deployment docs. Pytest 47 passed.
-Files touched: scripts/win/collect.ps1, supervision.ps1, src/anchorgate/api.py, cli.py, detect.py, tests/test_collection.py, docs/API.md, docs/DEPLOYMENT.md, .ai/handoff.md.
-Open issues: User reports 258 overnight unlabeled local sessions and null supervisor exit codes. Do not investigate the existing data or alter the running collection until the user confirms the daytime run has started. Prompt 05 remains DRAFT.
-Next step: Wait for user to start .\scripts\win\collect.ps1 -Minutes 480 -RoleWeights "A=0.6,B=0.3,C=0.1" -RedteamMinutesPerHour 50; then diagnose the overnight sessions and agent errors read-only, and fix summary exit codes without touching the running collection or changing labeling rules.
+Date: 2026-12-08
+Goal: Finish benign look-alike Part A and symmetric emulator run-window labeling.
+What changed and why: Added local-only L1/L2/L3 and subtype metadata, optional L scheduler weights, verified run-window fallback for A/B/C/L with provenance, future child identity records, and auto adapter selection. Pytest 65 passed. Three-minute L capture verified 850 frames with no payload; all 12 L sessions were benign and subtype-correct (4 each). Existing labels unchanged; full local pool unlabeled 270 to 107, in-scope 7.20% to 2.85%.
+Files touched: See Part A commit; ignored smoke and new relabel files under data are not committed.
+Open issues: Historical logs reconciled 70 completed runs, 0 conflicting, 5 no anchors. One L upload flow missed process attribution. Smoke used three forced-subtype lab clients and scheduler-format run records, with run padding around the three-minute capture. Prompt 05 remains DRAFT.
+Next step: Wait for explicit "Part B: go" before preflight or starting collection.
