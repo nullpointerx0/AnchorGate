@@ -154,7 +154,7 @@ Train 1246, calibration 279, Test 1 450 local ordinary sessions. HistGradientBoo
 | 5.0 | -0.5387 | 0.0562 | 0.042 |
 | 10.0 | -0.5145 | 0.1188 | 0.0756 |
 
-Serve computes tree probabilities eagerly, but its decision precedence is the same: isolation unknown overrides conformal singleton; all other sets are undecided. No serve code was changed. LightGBM was unavailable in the existing environment and was not installed.
+Serve computes tree probabilities eagerly, but its decision precedence is the same: isolation unknown overrides conformal singleton; all other sets are undecided. No serve code was changed. LightGBM was unavailable during the original Stage 2 run; the later installed-version comparison is reported in the follow-up below.
 
 ### Standard conformal, alpha 0.1
 
@@ -346,7 +346,7 @@ Train 1246, calibration 279, Test 1 450 local ordinary sessions. HistGradientBoo
 | 5.0 | -0.5387 | 0.0562 | 0.042 |
 | 10.0 | -0.5145 | 0.1188 | 0.0756 |
 
-Serve computes tree probabilities eagerly, but its decision precedence is the same: isolation unknown overrides conformal singleton; all other sets are undecided. No serve code was changed. LightGBM was unavailable in the existing environment and was not installed.
+Serve computes tree probabilities eagerly, but its decision precedence is the same: isolation unknown overrides conformal singleton; all other sets are undecided. No serve code was changed. LightGBM was unavailable during the original Stage 2 run; the later installed-version comparison is reported in the follow-up below.
 
 ### Standard conformal, alpha 0.1
 
@@ -538,7 +538,7 @@ Train 1246, calibration 279, Test 1 450 local ordinary sessions. HistGradientBoo
 | 5.0 | -0.5387 | 0.0562 | 0.042 |
 | 10.0 | -0.5145 | 0.1188 | 0.0756 |
 
-Serve computes tree probabilities eagerly, but its decision precedence is the same: isolation unknown overrides conformal singleton; all other sets are undecided. No serve code was changed. LightGBM was unavailable in the existing environment and was not installed.
+Serve computes tree probabilities eagerly, but its decision precedence is the same: isolation unknown overrides conformal singleton; all other sets are undecided. No serve code was changed. LightGBM was unavailable during the original Stage 2 run; the later installed-version comparison is reported in the follow-up below.
 
 ### Standard conformal, alpha 0.1
 
@@ -730,7 +730,7 @@ Train 1246, calibration 279, Test 1 450 local ordinary sessions. HistGradientBoo
 | 5.0 | -0.5387 | 0.0562 | 0.042 |
 | 10.0 | -0.5145 | 0.1188 | 0.0756 |
 
-Serve computes tree probabilities eagerly, but its decision precedence is the same: isolation unknown overrides conformal singleton; all other sets are undecided. No serve code was changed. LightGBM was unavailable in the existing environment and was not installed.
+Serve computes tree probabilities eagerly, but its decision precedence is the same: isolation unknown overrides conformal singleton; all other sets are undecided. No serve code was changed. LightGBM was unavailable during the original Stage 2 run; the later installed-version comparison is reported in the follow-up below.
 
 ### Standard conformal, alpha 0.1
 
@@ -860,3 +860,60 @@ Extreme-settings evaluation uses A poll interval, B upload size and C call gap, 
 Serve-compatible standard and Mondrian bundles, with the chosen isolation threshold, are saved under ignored `data/models/p4-standard.joblib` and `data/models/p4-mondrian.joblib`; point `anchorgate serve --model` to the desired file. Model artifacts are not committed.
 
 Reproduction: `.venv\Scripts\python.exe scripts/p4_extract.py`, then `scripts/p4_evaluate.py`, `scripts/p4_ablations.py` and `scripts/p4_report.py` with the same interpreter. Inputs, trained models and per-session assignments stay under ignored `data/`.
+## P4 follow-up: look-alike training
+
+Three random splits, seeds 42–44, divide runs within each subtype. Odd run counts use floor(n/2) for training; L1 has three runs, L2 two, and L3 five. The original non-look-alike train, calibration and test sets stay fixed. For each draw, the model and isolation forest are refitted on ordinary train plus the selected L runs labeled benign; the original calibration set selects isolation and conformal thresholds. The L test runs are disjoint from L training runs. Baseline L decisions are evaluated on the same held-out runs for each draw. Test windows may overlap training times, as approved for the earlier all-L test design.
+
+Test 1:
+
+| class | baseline F1 | new mean F1 | new range |
+| --- | --- | --- | --- |
+| benign | 0.968 | 0.966 | 0.962-0.968 |
+| A | 0.87 | 0.869 | 0.864-0.878 |
+| B | 0.711 | 0.713 | 0.701-0.727 |
+| C | 0.972 | 0.962 | 0.943-0.972 |
+| macro | 0.88 | 0.877 | 0.872-0.883 |
+
+A recall baseline 0.769; three-draw mean 0.777, range 0.769-0.791. No draw lost A recall.
+
+Look-alike per-decision fractions, averaged across draws:
+
+| subtype | decision | baseline mean | new mean | new range |
+| --- | --- | --- | --- | --- |
+| L1 | benign | 0.064 | 0.064 | 0.000-0.100 |
+| L1 | A | 0.0 | 0.0 | 0.000-0.000 |
+| L1 | B | 0.097 | 0.197 | 0.091-0.400 |
+| L1 | C | 0.0 | 0.0 | 0.000-0.000 |
+| L1 | unknown | 0.0 | 0.0 | 0.000-0.000 |
+| L1 | undecided | 0.839 | 0.739 | 0.600-0.818 |
+| L2 | benign | 0.0 | 0.477 | 0.222-0.875 |
+| L2 | A | 1.0 | 0.042 | 0.000-0.125 |
+| L2 | B | 0.0 | 0.0 | 0.000-0.000 |
+| L2 | C | 0.0 | 0.0 | 0.000-0.000 |
+| L2 | unknown | 0.0 | 0.0 | 0.000-0.000 |
+| L2 | undecided | 0.0 | 0.481 | 0.000-0.778 |
+| L3 | benign | 0.0 | 0.505 | 0.429-0.615 |
+| L3 | A | 0.335 | 0.0 | 0.000-0.000 |
+| L3 | B | 0.0 | 0.0 | 0.000-0.000 |
+| L3 | C | 0.38 | 0.187 | 0.077-0.294 |
+| L3 | unknown | 0.0 | 0.0 | 0.000-0.000 |
+| L3 | undecided | 0.285 | 0.308 | 0.235-0.381 |
+
+L2 has only two runs; draws are not independent and these ranges are not confidence intervals. Counts and individual draw results are in [lookalike-training-outcomes.csv](lookalike-training-outcomes.csv) and [lookalike-training-test1.csv](lookalike-training-test1.csv).
+
+## Standard conformal Test 1 confusion matrix
+
+| truth | benign | A | B | C | unknown | undecided |
+| --- | --- | --- | --- | --- | --- | --- |
+| benign | 258 | 0 | 1 | 0 | 10 | 6 |
+| A | 0 | 70 | 0 | 0 | 0 | 21 |
+| B | 0 | 0 | 27 | 0 | 0 | 20 |
+| C | 0 | 0 | 1 | 35 | 0 | 1 |
+
+Rows are true classes; columns are final decisions after isolation and conformal abstention. Twenty of 47 B sessions were undecided and none were marked unknown.
+
+## LightGBM comparison
+
+LightGBM 4.7.0 standard-conformal macro-F1 **0.869**, compared with HistGradientBoosting **0.880**. `pred_contrib` was checked on 450 sessions; max raw-score reconstruction error was 2.75e-14.
+
+Reproduce with `.venv\Scripts\python.exe scripts/p4_followups.py`, then `scripts/p4_lightgbm.py` after installing LightGBM, and `scripts/p4_followups_report.py`.
