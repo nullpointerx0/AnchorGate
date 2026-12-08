@@ -127,7 +127,7 @@ Every request writes exactly one anchor line (`schemas.Anchor`). New lab program
 | `label` | Join anchors to sessions (lab only) | `--sessions`, `--anchors`, `--out`, `--flows`, `--flows-out`, `--proclog`, `--source` |
 | `train` | Train a baseline bundle | `--labeled`, `--model-out`, `--metrics-out`, `--alpha 0.1`, `--seed 0` |
 | `detect` | pcaps -> predictions + alerts in SQLite | `--pcap`/`--pcap-dir`, `--model`, `--db` |
-| `serve` | REST API + background detection on new pcaps | `--db`, `--model`, `--pcap-dir`, `--host 0.0.0.0`, `--port 8080`, `--no-watch`, `--only-new` |
+| `serve` | REST API + background detection on new pcaps | `--db`, `--model data/models/p4-demo.joblib`, `--pcap-dir`, `--host 0.0.0.0`, `--port 8080`, `--no-watch`, `--only-new` |
 | `mock-llm` | Mock LLM/MCP/upload services over TLS (lab only) | `--certs`, `--host`, `--port 443` |
 | `lab-client` | Run a lab traffic generator (lab only) | `--role benign\|A\|B\|C`, `--profile research\|coding`, `--gateway`, `--run-seconds` |
 | `certs` | Generate the lab CA + server cert | `--out` |
@@ -263,13 +263,13 @@ In process mode extract reports the count of unknown non-AI flows dropped. Label
 
 `anchorgate redteam --minutes-per-hour 20 --max-parallel 2 --runs-log data/runs.jsonl` runs randomized lab clients. `anchorgate agent-runner --tool opencode --model ollama/qwen3:8b --tasks tasks/agent_tasks.txt --workdir data/agentwork` requires a clean main repository, verifies worktree permissions, and stops on main-repository changes. These controls are not a security boundary. `lab-client` accepts `--model`, `--run-id`, `--poll-s`, `--jitter`, `--result-probability`, `--result-size`, `--cycle-s`, `--prompt-size`, `--upload-size`, `--streaming`/`--no-streaming`, `--gap`, `--calls`, and `--chunk-size`. `detect` and `serve` accept `--session-key process --proclog data/proclog`; anchors are never used in detection. The `GET /` dashboard uses local HTML and polls every five seconds. `GET /api/v1/metrics` returns decision counts, expected/unexpected alerts, red-team runs detected/total, abstain rate, mean pcap processing time, and per-pcap timings.
 
-For unattended overnight collection, `scripts/win/collect.ps1 -Minutes 480 -Overnight` uses 45 emulator-minutes per hour, at most two concurrent runs, and `--role-weights A=0.4,B=0.4,C=0.2`. Omit weights for shuffled round-robin. The two emulator models remain `qwen2.5:3b` and `qwen3:4b`. Agent tasks independently choose `ollama/qwen3:4b` or `ollama/qwen3:8b`; the legacy `agent-runner --model` argument is accepted but does not override randomized task selection. Each task's chosen model is recorded in `data/runs.jsonl`.
+For unattended overnight collection, `scripts/win/collect.ps1 -Minutes 480 -Overnight` uses 45 emulator-minutes per hour, at most two concurrent runs, and `--role-weights A=0.4,B=0.4,C=0.2`. Omit weights for shuffled round-robin. The scheduler chooses `qwen3:4b` or `qwen3:8b` for each emulator run. Agent tasks independently choose `ollama/qwen3:4b` or `ollama/qwen3:8b`; the legacy `agent-runner --model` argument is accepted but does not override randomized task selection. Each task's chosen model is recorded in `data/runs.jsonl`.
 
 Collection restarts a stopped agent up to five times; stopped proclog, sink and redteam workers are also retried, with five seconds between attempts. Capture failure ends collection. The collection directory contains per-attempt stdout/stderr logs and `supervisor.jsonl`; `summary.json` records component launches, exit codes, restart events and launch errors. Tripwire restrictions remain in force across restarts.
 
 `anchorgate serve --only-new` snapshots existing top-level pcap paths at startup and excludes those paths for the server lifetime, including from combined process sessions and manual detection. A pcap already being written at startup is excluded even if it later grows; use a fresh database if earlier stored predictions must not appear.
 
-`collect.ps1` accepts `-RedteamMinutesPerHour N` (3–60) and `-RoleWeights "A=...,B=...,C=..."`. Each supplied value independently overrides its default; `-Overnight` otherwise keeps 45 minutes/hour and weights 0.4/0.4/0.2. Without `-Overnight` or overrides the defaults remain 20 minutes/hour and shuffled round-robin. The selected values are saved in the collection summary.
+`collect.ps1` accepts `-RedteamMinutesPerHour N` (3â€“60) and `-RoleWeights "A=...,B=...,C=..."`. Each supplied value independently overrides its default; `-Overnight` otherwise keeps 45 minutes/hour and weights 0.4/0.4/0.2. Without `-Overnight` or overrides the defaults remain 20 minutes/hour and shuffled round-robin. The selected values are saved in the collection summary.
 
 ### Benign look-alikes (role L)
 

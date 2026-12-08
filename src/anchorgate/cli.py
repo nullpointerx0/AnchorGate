@@ -375,7 +375,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     c = sub.add_parser("serve", help="REST API + background detection on new pcaps")
     c.add_argument("--db", required=True)
-    c.add_argument("--model")
+    c.add_argument("--model", default="data/models/p4-demo.joblib", help="model bundle (default: data/models/p4-demo.joblib)")
     c.add_argument("--pcap-dir", required=True)
     c.add_argument("--host", default="0.0.0.0")
     c.add_argument("--port", type=int, default=8080)

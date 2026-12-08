@@ -916,4 +916,8 @@ Rows are true classes; columns are final decisions after isolation and conformal
 
 LightGBM 4.7.0 standard-conformal macro-F1 **0.869**, compared with HistGradientBoosting **0.880**. `pred_contrib` was checked on 450 sessions; max raw-score reconstruction error was 2.75e-14.
 
+## Demo model including all look-alikes
+
+The standard-conformal serve default is `data/models/p4-demo.joblib`. It is trained on 1246 ordinary training sessions plus all 60 L1–L3 sessions labeled benign (1306 total), using the unchanged 279 ordinary calibration sessions. It uses alpha 0.1 and a calibration-selected 0.5th-percentile isolation threshold. The previous `p4-standard.joblib` and `p4-mondrian.joblib` evaluation bundles remain unchanged. The demo bundle includes the look-alike evaluation holdouts, so reported holdout metrics do not evaluate it; the three-draw run-split experiment remains the relevant evaluation. Metadata is in [demo-model.json](demo-model.json).
+
 Reproduce with `.venv\Scripts\python.exe scripts/p4_followups.py`, then `scripts/p4_lightgbm.py` after installing LightGBM, and `scripts/p4_followups_report.py`.

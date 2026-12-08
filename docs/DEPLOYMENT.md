@@ -206,3 +206,5 @@ For overnight collection use `.\scripts\win\collect.ps1 -Minutes 480 -Overnight`
 To customize collection without changing defaults, for example: `.\scripts\win\collect.ps1 -Minutes 480 -RoleWeights "A=0.6,B=0.3,C=0.1" -RedteamMinutesPerHour 50`. Explicit options also override corresponding overnight values. For a new live dashboard without reprocessing prior pcaps, pass `--only-new` to `anchorgate serve` and use a fresh database; files already present at startup, including active files, are excluded for that server run.
 
 `collect.ps1` passes `auto` to capture, which selects the active eligible default-route adapter by metric. Loopback remains selected by name.
+
+The default `anchorgate serve` model is `data/models/p4-demo.joblib`, a standard-conformal demo bundle trained with all look-alike runs. This bundle includes the look-alike evaluation holdouts, so the earlier held-out evaluation results do not measure it. The previous evaluation bundles remain at `data/models/p4-standard.joblib` and `data/models/p4-mondrian.joblib`; select either explicitly with `--model`. Rebuild the demo bundle with `.\.venv\Scripts\python.exe scripts/p4_demo_model.py`.

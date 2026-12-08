@@ -19,5 +19,9 @@ light=out/'lightgbm-comparison.json'
 if light.exists():
  r=json.loads(light.read_text()); lines += [f"LightGBM {r['version']} standard-conformal macro-F1 **{r['metrics']['macro_f1']:.3f}**, compared with HistGradientBoosting **{baseline['macro_f1']:.3f}**. `pred_contrib` was checked on {r['pred_contrib']['sessions_checked']} sessions; max raw-score reconstruction error was {r['pred_contrib']['max_raw_score_reconstruction_error']:.3g}."]
 else: lines += ['Pending installation of LightGBM under the repository session protocol. The comparison and per-session contribution verification are prepared in `scripts/p4_lightgbm.py`.']
+demo=out/'demo-model.json'
+if demo.exists():
+ r=json.loads(demo.read_text(encoding='utf-8'))
+ lines += ['', '## Demo model including all look-alikes', '', f"The standard-conformal serve default is `data/models/p4-demo.joblib`. It is trained on {r['training_sessions']-r['lookalike_sessions']} ordinary training sessions plus all {r['lookalike_sessions']} L1–L3 sessions labeled benign ({r['training_sessions']} total), using the unchanged {r['calibration_sessions']} ordinary calibration sessions. It uses alpha {r['alpha']} and a calibration-selected {r['calibration_selection']['percentile']}th-percentile isolation threshold. The previous `p4-standard.joblib` and `p4-mondrian.joblib` evaluation bundles remain unchanged. The demo bundle includes the look-alike evaluation holdouts, so reported holdout metrics do not evaluate it; the three-draw run-split experiment remains the relevant evaluation. Metadata is in [demo-model.json](demo-model.json)."]
 lines += ['', 'Reproduce with `.venv\\Scripts\\python.exe scripts/p4_followups.py`, then `scripts/p4_lightgbm.py` after installing LightGBM, and `scripts/p4_followups_report.py`.', '']
 report.write_text(text+'\n'.join(lines),encoding='utf-8')

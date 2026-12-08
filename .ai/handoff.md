@@ -1,7 +1,7 @@
 Agent: Codex
 Date: 2026-12-08
-Goal: Complete P4 look-alike evaluation and LightGBM comparison, then train the demo model.
-What changed and why: Added three-draw run-disjoint look-alike retraining, Test 1 confusion matrix, LightGBM 4.7.0 comparison and multiclass pred_contrib reconstruction check. LightGBM F1 .869 vs HGB .880; contributions checked for 450 sessions. Pinned lightgbm==4.7.0 in requirements/train.txt. Full pytest 82 passed.
-Files touched: scripts/p4_followups.py, scripts/p4_followups_report.py, scripts/p4_lightgbm.py, scripts/p4_report.py, tests/test_p4_followups.py, requirements/train.txt, results/p4/*, .ai/handoff.md.
-Open issues: Demo model with all look-alikes not yet trained. Evaluation numbers are fixed and must not be recomputed on the demo training data. Existing bundles must remain intact.
-Next step: Train new standard-conformal demo bundle using current train plus all L sessions, current calibration only; set serve default as requested, validate and test, update docs and commit locally. Never push.
+Goal: Complete LightGBM follow-up and set the all-lookalike demo serve model.
+What changed and why: LightGBM 4.7.0 comparison and pred_contrib verification committed in fd0d82a. Trained standard-conformal data/models/p4-demo.joblib on the 1,246 ordinary training sessions plus all 60 L1/L2/L3 sessions, with unchanged 279-session calibration. Serve CLI defaults to this model; explicit --model can select the earlier standard or Mondrian evaluation bundles, which remain intact. API status loaded the new model and synthetic predict passed. Full pytest: 84 passed.
+Files touched: scripts/p4_demo_model.py, scripts/p4_followups_report.py, tests/test_p4_demo_model.py, src/anchorgate/cli.py, docs/API.md, docs/DEPLOYMENT.md, results/p4/RESULTS.md, results/p4/demo-model.json, .ai/handoff.md; model artifacts remain ignored.
+Open issues: LightGBM standard-conformal macro-F1 .869 vs HGB .880; all 450 multiclass contribution outputs reconstructed raw scores (maximum error 2.76e-14). Demo model includes all look-alike evaluation holdouts, so earlier held-out metrics do not measure this deployed bundle. Calibration isolation selection fallback is .5th percentile with 1.25% benign unknown.
+Next step: Await user direction; no push or new collection.

@@ -1,0 +1,35 @@
+{
+  "model_path": "data\\models\\p4-demo.joblib",
+  "version": "p4-demo-all-lookalikes-1796742346",
+  "training_sessions": 1306,
+  "training_class_counts": {
+    "benign": 727,
+    "A": 243,
+    "B": 213,
+    "C": 123
+  },
+  "lookalike_sessions": 60,
+  "lookalike_counts": {
+    "L3": 30,
+    "L2": 17,
+    "L1": 13
+  },
+  "calibration_sessions": 279,
+  "calibration_class_counts": {
+    "benign": 160,
+    "A": 61,
+    "C": 39,
+    "B": 19
+  },
+  "conformal": "standard",
+  "alpha": 0.1,
+  "qhat": 0.0014391706690333184,
+  "isolation_threshold": -0.5864847068470356,
+  "calibration_selection": {
+    "percentile": 0.5,
+    "threshold": -0.5864847068470356,
+    "benign_unknown": 0.0125,
+    "attack_unknown": 0.0
+  },
+  "evaluation_note": "All look-alikes are included in training; prior holdout metrics do not measure this bundle."
+}
