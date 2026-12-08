@@ -154,7 +154,7 @@ class Lab:
     def anchor(self, event: str, host: str, t0: float, t1: float, req_b: int, resp_b: int, lport: int, rport: int) -> None:
         rec = {
             "ts_start": t0, "ts_end": t1, "src_ip": self.src_ip, "actor": self.actor, "label": self.label,
-            "pid": os.getpid(), "lport": lport, "rport": rport, "event": event, "dst_host": host, "request_bytes": req_b, "response_bytes": resp_b, "run_id": self.run_id,
+            "pid": os.getpid(), "model": self.model, "lport": lport, "rport": rport, "event": event, "dst_host": host, "request_bytes": req_b, "response_bytes": resp_b, "run_id": self.run_id,
         }
         if self.role == "L":
             rec["subtype"] = self.subtype

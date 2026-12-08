@@ -84,6 +84,7 @@ def test_tripwire_leaves_changed_main_files(tmp_path, monkeypatch):
         raise AssertionError('must not reset after tripwire: ' + str(args))
     class Process:
         returncode = 0
+        pid = 1234
         def poll(self): return 0
         def wait(self, timeout=None): return 0
     monkeypatch.setattr(ar, 'git', git)
@@ -93,6 +94,7 @@ def test_tripwire_leaves_changed_main_files(tmp_path, monkeypatch):
         ar.run('opencode', 'ollama/qwen3:8b', 'tasks.txt', str(target), str(root/'data'/'runs.jsonl'))
     events = [json.loads(x) for x in (root/'data'/'runs.jsonl').read_text().splitlines()]
     assert events[-1]['type'] == 'tripwire' and events[-1]['files'] == [' M README.md']
+    assert events[-2]['type'] == 'agent_task' and events[-2]['pid'] == 1234 and events[-2]['model'] in ar.AGENT_MODELS
 
 
 def test_live_process_sessions_combine_pcaps(tmp_path, make_pcap, monkeypatch):
@@ -145,6 +147,7 @@ def test_agent_runner_randomizes_model_per_task(tmp_path, monkeypatch):
         raise AssertionError(args)
     class Process:
         returncode = 0
+        pid = 1234
         def poll(self): return 0
         def wait(self, timeout=None): return 0
     models = iter(['ollama/qwen3:4b', 'ollama/qwen3:8b']); commands = []

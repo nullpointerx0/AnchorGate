@@ -124,7 +124,7 @@ def run(tool: str, model: str, tasks: str, workdir: str, runs_log: str, stop_fil
         except (KeyboardInterrupt, subprocess.TimeoutExpired):
             proc.kill(); proc.wait()
         end = time.time()
-        append_log(runs_path, dict(type='agent_task', tool=tool, model=task_model, task_id=task_id, start=start, end=end, exit_code=proc.returncode))
+        append_log(runs_path, dict(type='agent_task', tool=tool, model=task_model, pid=proc.pid, task_id=task_id, start=start, end=end, exit_code=proc.returncode))
         after = clean_status(root)
         if after:
             append_log(runs_path, dict(type='tripwire', when=time.time(), files=after.splitlines()))

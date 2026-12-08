@@ -11,6 +11,7 @@ import uuid
 from pathlib import Path
 from datetime import datetime, timezone
 
+EMULATOR_MODELS = ('qwen3:4b', 'qwen3:8b')
 
 def draw_parameters(role: str, rng=random) -> dict:
     if role == 'L':
@@ -101,7 +102,7 @@ def run(minutes: float, max_parallel: int, runs_log: str, stop_file: str | None 
                     if len(active) >= max_parallel: time.sleep(1)
                 if stopped(): break
                 role = select_role(weights, roles)
-                params = draw_parameters(role); model = random.choice(['qwen3:4b', 'qwen3:8b'] if role == 'L' else ['qwen2.5:3b', 'qwen3:4b']); run_id = uuid.uuid4().hex
+                params = draw_parameters(role); model = random.choice(EMULATOR_MODELS); run_id = uuid.uuid4().hex
                 cmd = [sys.executable, '-m', 'anchorgate.cli', 'lab-client', '--role', role, '--run-seconds', str(duration), '--run-id', run_id, '--model', model]
                 for key, value in params.items():
                     flag = '--' + key.replace('_', '-')

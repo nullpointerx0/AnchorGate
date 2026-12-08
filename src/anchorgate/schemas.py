@@ -29,6 +29,7 @@ class Anchor(BaseModel):
     response_bytes: int = 0
     run_id: str = ""
     pid: int = 0
+    model: str = ""
     lport: int = 0
     rport: int = 0
     subtype: Literal["", "L1", "L2", "L3"] = ""

@@ -29,6 +29,7 @@ One JSON object per line in `data/anchors/<actor>.jsonl`. Pydantic model: `schem
 | `response_bytes` | int | Response body size (plaintext) |
 | `run_id` | str | Random id per client process start |
 | `pid` | int | Client process ID (0 when absent) |
+| `model` | str | Model used by the lab client (empty in older anchors) |
 | `lport` | int | Client TCP local port (0 when unavailable) |
 | `rport` | int | Destination TCP port (0 for legacy anchors) |
 

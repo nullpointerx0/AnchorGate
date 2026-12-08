@@ -37,7 +37,14 @@ def test_lookalike_anchor_and_legacy_fields(tmp_path, monkeypatch):
     lab=Lab('L', subtype='L2'); lab.anchor('llm_call','127.0.0.1',1,2,10,20,1234,11434)
     row=json.loads(lab.anchor_path.read_text())
     assert (row['label'], row['subtype'], row['pid'], row['lport']) == ('benign', 'L2', __import__('os').getpid(), 1234)
+    assert row['model'] == 'qwen3:4b'
     assert load_anchors(tmp_path).iloc[0].subtype == 'L2'
+
+
+def test_scheduler_and_agent_model_pools_match():
+    from anchorgate.redteam import EMULATOR_MODELS
+    from anchorgate.agent_runner import AGENT_MODELS
+    assert set(EMULATOR_MODELS) == {model.removeprefix('ollama/') for model in AGENT_MODELS}
 
 
 @pytest.mark.parametrize('url', ['http://localhost:11434/v1', 'http://127.0.0.1:1234/v1', 'https://example.test/v1', 'http://192.0.2.1:11434/v1'])
