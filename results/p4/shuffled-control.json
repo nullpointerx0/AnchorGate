@@ -1,0 +1,70 @@
+{
+  "seed": 42,
+  "model": "HistGradientBoostingClassifier defaults",
+  "train_sessions": 1150,
+  "test_sessions": 449,
+  "test_macro_f1": 0.2192696537292354,
+  "class_order": [
+    "benign",
+    "A",
+    "B",
+    "C"
+  ],
+  "test_actual_counts": {
+    "benign": 274,
+    "A": 91,
+    "B": 47,
+    "C": 37
+  },
+  "test_predicted_counts": {
+    "benign": 352,
+    "A": 49,
+    "B": 32,
+    "C": 16
+  },
+  "cv_folds": 5,
+  "cv_validation_class_counts": [
+    {
+      "benign": 128,
+      "A": 42,
+      "B": 38,
+      "C": 21
+    },
+    {
+      "benign": 126,
+      "A": 45,
+      "B": 42,
+      "C": 17
+    },
+    {
+      "benign": 126,
+      "A": 45,
+      "B": 38,
+      "C": 21
+    },
+    {
+      "benign": 126,
+      "A": 46,
+      "B": 39,
+      "C": 21
+    },
+    {
+      "benign": 128,
+      "A": 42,
+      "B": 39,
+      "C": 20
+    }
+  ],
+  "cv_group_rule": "emulator run; benign process PID within collection",
+  "input_rows_outside_this_collection": {
+    "20261206-172531": 3,
+    "20261206-215124": 3,
+    "20261208-075314": 2
+  },
+  "run_reconciliation": {
+    "reconciled": 134,
+    "conflicting": 0,
+    "no_anchors": 7,
+    "no_process": 0
+  }
+}

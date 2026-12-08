@@ -1,7 +1,7 @@
 Agent: Codex
 Date: 2026-12-08
-Goal: Install resanitized network captures and make timeout logs attributable.
-What changed and why: Moved all 1,210 original network pcaps (including four archived) into data/pcap-original-TO-DELETE with relative paths intact; installed verified sanitized replacements. Inspection CSVs remain under data/pcap-resanitized. Added UTC ISO timestamp, role, run_id and PID to emulator HTTP error and scheduler shutdown timeout lines, with test and deployment documentation. Full pytest: 69 passed.
-Files touched: src/anchorgate/lab/clients.py, src/anchorgate/redteam.py, tests/test_collection.py, docs/DEPLOYMENT.md, .ai/handoff.md; ignored data backup, replacements and review outputs.
-Open issues: Combined extraction across both collection periods changes attribution when connection tuples are reused; the established baseline extracted earlier and daytime pools separately. Separate rebuilt pools match all 8,271 session IDs and all 2,216 local labels/tool/source/subtype values. Original captures await user deletion; never delete them automatically.
-Next step: Await user direction. Do not remove the backup or start collection without authorization.
+Goal: P4 Stage 1 chronological splits, sanity checks and shortcut audit; stop for review.
+What changed and why: Added independently per-collection extraction and reproducible grouped split/audit scripts, tests and aggregate results in results/p4. No changes to session construction, labels or features. Stage 1 full pytest: 72 passed. Local split assignments are ignored at data/p4/split-assignments.csv.
+Files touched: scripts/p4_extract.py, scripts/p4_stage1.py, tests/test_p4_stage1.py, results/p4/*, .ai/handoff.md.
+Open issues: ai_bytes_frac directly uses server IP/port; n_flows uses tuple identity, grouping uses process, and A/B/C model pool differs from agent pool. Test has L1=8, L2=0, L3=9; 43 look-alikes in earlier time blocks excluded. 97 labeled local sessions outside known collection-summary windows excluded. Shuffled macro-F1 0.2193; top single-feature grouped-CV macro-F1 0.5579. Combined-period extraction changes process attribution; always extract each collection separately.
+Next step: Wait for user review and explicit Stage 2: go. Do not change features, labels or grouping without authorization.
