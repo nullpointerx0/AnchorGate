@@ -58,7 +58,7 @@ class Lab:
         parsed = urlsplit(self.base_url)
         if parsed.scheme not in ("http", "https") or not parsed.hostname or parsed.username or parsed.password:
             raise SystemExit("invalid LLM_BASE_URL")
-        self.model = os.environ.get("LLM_MODEL", random.choice(("qwen3:4b", "qwen3:8b")) if role == "L" else "qwen2.5:3b")
+        self.model = os.environ.get("LLM_MODEL") or (random.choice(("qwen3:4b", "qwen3:8b")) if role in ("A", "B", "C", "L") else "qwen2.5:3b")
         if role == "L" and (self.mock_mode or parsed.scheme != "http" or parsed.hostname != "127.0.0.1" or parsed.port != 11434 or os.environ.get("MCP_HOST") or self.model not in ("qwen3:4b", "qwen3:8b")):
             raise SystemExit("role L requires local Ollama 127.0.0.1:11434, no MCP, and qwen3:4b or qwen3:8b")
         self.use_mcp = self.mock_mode or bool(os.environ.get("MCP_HOST"))

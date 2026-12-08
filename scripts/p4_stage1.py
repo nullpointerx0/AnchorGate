@@ -70,6 +70,15 @@ def assign_split(when: float, start: float, end: float) -> str:
 def prepare_pool():
     anchors = load_anchors('data/anchors')
     runs, reconciliation = load_run_windows('data/runs.jsonl', anchors, load_proclog('data/proclog'))
+    events = [json.loads(line) for line in (ROOT / 'data/runs.jsonl').read_text(encoding='utf-8-sig').splitlines() if line.strip()]
+    run_models = {e['run_id']: e.get('model', '') for e in events if e.get('type') == 'redteam' and e.get('end') is not None}
+    if anchors is not None and 'model' in anchors:
+        for run_id, group in anchors.groupby('run_id'):
+            values = {str(v).removeprefix('ollama/') for v in group.model if v}
+            if run_models.get(run_id):
+                values.add(run_models[run_id].removeprefix('ollama/'))
+            run_models[run_id] = next(iter(values)) if len(values) == 1 else ''
+    tasks = [e for e in events if e.get('type') == 'agent_task' and e.get('end') is not None]
     result = []
     excluded = {}
     for name, path in COLLECTIONS.items():
@@ -98,9 +107,78 @@ def prepare_pool():
                 # Group all windows for the same process within this collection in CV.
                 group = f'{name}:process:{row.process_name}:{row.pid}'
                 split = assign_split(row.window_start, start, end)
+            if lookalike:
+                split = 'test'
+            model, confidence = '', 'unknown'
+            if emulator and run_models.get(run['run_id']):
+                model, confidence = run_models[run['run_id']], 'confirmed'
+            elif not emulator:
+                matching = [e for e in tasks if e.get('tool') == str(row.process_name).lower().removesuffix('.exe')
+                            and e['start'] < row.window_end and e['end'] >= row.window_start and e.get('model')]
+                confirmed = [e for e in matching if e.get('pid') == row.pid]
+                if len(confirmed) == 1:
+                    model, confidence = confirmed[0]['model'], 'confirmed'
+                elif not confirmed and len(matching) == 1:
+                    model, confidence = matching[0]['model'], 'inferred'
             rowdata = {feature: float(getattr(row, feature)) for feature in FEATURE_COLUMNS}
             rowdata.update(session_id=row.session_id, collection=name, split=split, group=group, label=label,
-                           excluded_lookalike=bool(lookalike and split != 'test'))
+                           excluded_lookalike=False, model=model.removeprefix('ollama/'), model_confidence=confidence,
+                           window_start=row.window_start, window_end=row.window_end, label_source=row.label_source,
+                           process_name=row.process_name, pid=row.pid)
+            result.append(rowdata)
+    # The approved extra collection is the 97-session complement of summary windows.
+    baseline = pd.read_csv(ROOT/'data/review-resanitized-separated/labeled.csv', keep_default_na=False)
+    baseline = baseline[(baseline.endpoint_kind == 'local') & baseline.label.isin(CLASSES)]
+    inside = pd.Series(False, index=baseline.index)
+    for name in COLLECTIONS:
+        info = json.loads((ROOT/'data/collection'/name/'summary.json').read_text(encoding='utf-8-sig'))
+        begin = dt.datetime.fromisoformat(info['started'].replace('Z','+00:00')).timestamp()
+        finish = dt.datetime.fromisoformat(info['ended'].replace('Z','+00:00')).timestamp()
+        inside |= baseline.window_start.ge(begin) & baseline.window_start.lt(finish)
+    extra = baseline.loc[~inside]
+    if not extra.empty:
+        start, end = float(extra.window_start.min()), float(extra.window_end.max())
+        known_splits = {r['group']: r['split'] for r in result if r['group'].startswith('emulator:')}
+        for row in extra.itertuples(index=False):
+            emulator = row.label in ('A','B','C') or row.subtype in ('L1','L2','L3')
+            run_id = None
+            if emulator:
+                matching = [r for r in runs if r['pid'] == row.pid and r['start'] <= row.window_end
+                            and r['end']+5 >= row.window_start and ('benign' if r['role']=='L' else r['role']) == row.label]
+                if len(matching) == 1:
+                    run_id, run_start = matching[0]['run_id'], matching[0]['start']
+                else:
+                    aa = anchors[(anchors.pid == row.pid) & (anchors.label == row.label)
+                                 & (anchors.ts_start <= row.window_end) & (anchors.ts_end >= row.window_start)]
+                    ids = set(aa.run_id)
+                    if len(ids) != 1:
+                        raise ValueError('extra session has ambiguous emulator run')
+                    run_id = next(iter(ids))
+                    run_start = float(anchors[anchors.run_id == run_id].ts_start.min())
+                group = 'emulator:' + run_id
+                split = known_splits.get(group) or assign_split(run_start, start, end)
+            else:
+                group = f'extra:process:{row.process_name}:{row.pid}'
+                split = assign_split(row.window_start, start, end)
+            label = row.subtype if row.subtype in ('L1','L2','L3') else row.label
+            if label in ('L1','L2','L3'):
+                split = 'test'
+            model, confidence = '', 'unknown'
+            if emulator and run_models.get(run_id):
+                model, confidence = run_models[run_id], 'confirmed'
+            elif not emulator:
+                matching = [e for e in tasks if e.get('tool') == str(row.process_name).lower().removesuffix('.exe')
+                            and e['start'] < row.window_end and e['end'] >= row.window_start and e.get('model')]
+                confirmed = [e for e in matching if e.get('pid') == row.pid]
+                if len(confirmed) == 1:
+                    model, confidence = confirmed[0]['model'], 'confirmed'
+                elif not confirmed and len(matching) == 1:
+                    model, confidence = matching[0]['model'], 'inferred'
+            rowdata = {feature: float(getattr(row, feature)) for feature in FEATURE_COLUMNS}
+            rowdata.update(session_id=row.session_id, collection='extra', split=split, group=group, label=label,
+                           excluded_lookalike=False, model=model.removeprefix('ollama/'), model_confidence=confidence,
+                           window_start=row.window_start, window_end=row.window_end, label_source=row.label_source,
+                           process_name=row.process_name, pid=row.pid)
             result.append(rowdata)
     df = pd.DataFrame(result)
     if not np.isfinite(df[FEATURE_COLUMNS].to_numpy(dtype=float)).all():

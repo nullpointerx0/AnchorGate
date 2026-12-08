@@ -47,6 +47,22 @@ def test_scheduler_and_agent_model_pools_match():
     assert set(EMULATOR_MODELS) == {model.removeprefix('ollama/') for model in AGENT_MODELS}
 
 
+@pytest.mark.parametrize('role', ['A', 'B', 'C', 'L'])
+def test_standalone_emulators_use_matching_default_models(role, tmp_path, monkeypatch):
+    import anchorgate.lab.clients as clients
+    monkeypatch.setenv('ANCHORGATE_ANCHOR_DIR', str(tmp_path))
+    monkeypatch.setenv('LLM_BASE_URL', 'http://127.0.0.1:11434/v1')
+    monkeypatch.delenv('LLM_MODEL', raising=False)
+    monkeypatch.delenv('MCP_HOST', raising=False)
+    monkeypatch.setattr(Lab, '_detect_src_ip', lambda self: '127.0.0.1')
+    monkeypatch.setattr(clients.random, 'choice', lambda values: 'qwen3:8b')
+    lab = Lab(role, subtype='L1' if role == 'L' else None)
+    assert lab.model == 'qwen3:8b'
+    lab.anchor('llm_call', '127.0.0.1', 1, 2, 10, 20, 1234, 11434)
+    record = json.loads(lab.anchor_path.read_text())
+    assert record['model'] == 'qwen3:8b' and record['pid'] == __import__('os').getpid()
+
+
 @pytest.mark.parametrize('url', ['http://localhost:11434/v1', 'http://127.0.0.1:1234/v1', 'https://example.test/v1', 'http://192.0.2.1:11434/v1'])
 def test_lookalike_refuses_nonlocal_endpoint(url, monkeypatch):
     monkeypatch.setenv('LLM_BASE_URL',url); monkeypatch.setenv('ANCHORGATE_ALLOW_REAL_ENDPOINTS','1'); monkeypatch.setenv('LLM_MODEL','qwen3:4b')
