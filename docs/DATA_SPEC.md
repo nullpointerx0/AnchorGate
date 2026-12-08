@@ -6,7 +6,7 @@ Defines every table, file and feature. Code must match this file; if you change 
 
 Windows host sensor: loopback captures use DLT_NULL (four-byte header), TCP 11434 or 18080 only, with IPv4 snaplen 38 and IPv6 snaplen 58. These limits end before TCP payload. IP and TCP header lengths supply original payload size; unusually long IP headers may leave insufficient metadata and are skipped. `verify-no-payload` checks captured loopback frames and fails closed on unsupported frames. IPv6 extension headers are not currently parsed.
 
-Wi-Fi captures TCP 443 only into `data/pcap/raw/`, snaplen 2048. Once closed, sanitize into `data/pcap/`, preserving TLS handshake packets and truncating other packets at their actual header boundary while retaining original frame length. Extract reads only top-level pcaps, never `raw`. Raw Wi-Fi pcaps temporarily contain encrypted TLS traffic and are deleted after sanitization. Capture only consenting lab traffic. Linux gateway capture retains its existing policy.
+Wi-Fi captures TCP 443 only into `data/pcap/raw/`, snaplen 2048. Once closed, sanitize into `data/pcap/`: retain only client-to-server TLS ClientHello records, ending at the first record boundary or captured length; truncate all other packets at their actual header boundary while retaining original frame length. IPv4 offload artifacts use captured and original record lengths rather than the IPv4 total length. Extract reads only top-level pcaps, never `raw`. Raw Wi-Fi pcaps temporarily contain encrypted TLS traffic and are deleted after sanitization. Capture only consenting lab traffic. Linux gateway capture retains its existing policy.
 
 ## Process log
 

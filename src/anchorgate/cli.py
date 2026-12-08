@@ -266,10 +266,15 @@ def cmd_sanitize(a):
 
 
 def cmd_verify(a):
-    from anchorgate.winpcap import verify
-    files, frames, failures = verify(Path(a.pcap_dir))
-    ok = files > 0 and frames > 0 and failures == 0
-    print(f"{'PASS' if ok else 'FAIL'} loopback_files={files} frames={frames} failures={failures}")
+    from anchorgate.winpcap import verify_details
+    result = verify_details(Path(a.pcap_dir))
+    files = result['loopback_files'] + result['network_files']
+    frames = result['loopback_frames'] + result['network_frames']
+    ok = files > 0 and frames > 0 and result['failures'] == 0
+    print(f"{'PASS' if ok else 'FAIL'} loopback_files={result['loopback_files']} loopback_frames={result['loopback_frames']} network_files={result['network_files']} network_frames={result['network_frames']} failures={result['failures']}")
+    print(f"failure_types={result['failure_types']}")
+    for item in result['examples']:
+        print(f"failure file={item['file']} frame={item['frame']} reason={item['reason']}")
     if not ok:
         raise SystemExit(1)
 
@@ -322,7 +327,7 @@ def build_parser() -> argparse.ArgumentParser:
     c.add_argument("--closed", action="store_true", help="include newest only after capture is stopped")
     c.set_defaults(fn=cmd_sanitize)
 
-    c = sub.add_parser("verify-no-payload", help="verify loopback capture lengths")
+    c = sub.add_parser("verify-no-payload", help="verify loopback and sanitized network pcaps")
     c.add_argument("--pcap-dir", required=True)
     c.set_defaults(fn=cmd_verify)
 

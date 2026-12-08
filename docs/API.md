@@ -122,7 +122,7 @@ Every request writes exactly one anchor line (`schemas.Anchor`). New lab program
 | `sink` | Run inert loopback upload sink | `--port 18080` |
 | `proclog` | Log newly observed TCP connections | `--out data/proclog`, `--interval 0.25` |
 | `sanitize` | Sanitize closed raw Wi-Fi pcaps | `--in`, `--out`, `--watch`, `--closed` (only after capture stops) |
-| `verify-no-payload` | Verify loopback frame lengths | `--pcap-dir` |
+| `verify-no-payload` | Verify loopback headers and network ClientHello-only retention; report failure types and examples | `--pcap-dir` |
 | `extract` | pcaps -> session CSV (and optional flow CSV) | `--pcap` (repeatable) or `--pcap-dir`, `--out`, `--flows-out`, `--window`, `--proclog` |
 | `label` | Join anchors to sessions (lab only) | `--sessions`, `--anchors`, `--out`, `--flows`, `--flows-out`, `--proclog`, `--source` |
 | `train` | Train a baseline bundle | `--labeled`, `--model-out`, `--metrics-out`, `--alpha 0.1`, `--seed 0` |

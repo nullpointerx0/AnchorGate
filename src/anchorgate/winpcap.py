@@ -6,10 +6,11 @@ import struct
 import time
 from pathlib import Path
 import dpkt
-from anchorgate.capture import _is_tls_handshake
 
 
-def sanitize_file(source: Path, dest: Path) -> None:
+def sanitize_file(source: Path, dest: Path, *, remove_source: bool = True) -> None:
+    if source.resolve() == dest.resolve():
+        raise ValueError("source and destination must differ")
     dest.parent.mkdir(parents=True, exist_ok=True)
     temporary = dest.with_suffix('.pcap.part')
     with source.open('rb') as src, temporary.open('wb') as out:
@@ -27,21 +28,12 @@ def sanitize_file(source: Path, dest: Path) -> None:
             frame = src.read(caplen)
             if len(frame) != caplen:
                 raise ValueError(f'incomplete frame: {source}')
-            if not _is_tls_handshake(frame):
-                # Preserve only actual headers; a fixed 96-byte snap can contain payload.
-                if len(frame) < 34 or frame[12:14] != b'\x08\x00':
-                    frame = frame[:14]
-                else:
-                    iplen = (frame[14] & 15) * 4
-                    tcp = 14 + iplen
-                    if frame[23] != 6 or len(frame) < tcp + 13:
-                        frame = frame[:14 + iplen]
-                    else:
-                        frame = frame[:tcp + (frame[tcp + 12] >> 4) * 4]
+            frame = _sanitize_network_frame(frame, origlen)
             out.write(struct.pack(endian + 'IIII', sec, frac, len(frame), origlen))
             out.write(frame)
     os.replace(temporary, dest)
-    source.unlink()
+    if remove_source:
+        source.unlink()
 
 
 def sanitize_directory(source: Path, dest: Path, include_newest: bool = False) -> int:
@@ -53,33 +45,154 @@ def sanitize_directory(source: Path, dest: Path, include_newest: bool = False) -
     return len(files)
 
 
-def verify(directory: Path) -> tuple[int, int, int]:
-    files = frames = failures = 0
+
+
+def _network_header(frame: bytes) -> tuple[int, int | None, int | None, int | None]:
+    """Return safe truncation boundary, IPv4 total length and TCP ports."""
+    if len(frame) < 14:
+        return len(frame), None, None, None
+    if frame[12:14] != b'\x08\x00' or len(frame) < 34 or frame[14] >> 4 != 4:
+        return 14, None, None, None
+    ihl = (frame[14] & 15) * 4
+    if ihl < 20 or len(frame) < 14 + ihl:
+        return 14, None, None, None
+    ip_total = int.from_bytes(frame[16:18], 'big')
+    tcp = 14 + ihl
+    if frame[23] != 6 or int.from_bytes(frame[20:22], 'big') & 0x1fff or len(frame) < tcp + 20:
+        return tcp, ip_total, None, None
+    tcp_len = (frame[tcp + 12] >> 4) * 4
+    if tcp_len < 20 or tcp + tcp_len > len(frame):
+        return tcp, ip_total, None, None
+    return tcp + tcp_len, ip_total, int.from_bytes(frame[tcp:tcp+2], 'big'), int.from_bytes(frame[tcp+2:tcp+4], 'big')
+
+
+def _sanitize_network_frame(frame: bytes, origlen: int) -> bytes:
+    boundary, ip_total, sport, dport = _network_header(frame)
+    header = frame[:boundary]
+    if ip_total is None or sport is None or dport is None:
+        return header
+    offload = ip_total == 0 or ip_total > origlen
+    if not offload and ip_total < boundary - 14:
+        return header
+    payload = frame[boundary:]
+    if dport != 443 or sport == 443 or len(payload) < 6:
+        return header
+    if payload[0] != 0x16 or payload[1] != 0x03 or payload[5] != 0x01:
+        return header
+    length = int.from_bytes(payload[3:5], 'big')
+    if length < 1:
+        return header
+    limit = min(len(frame), origlen, boundary + 5 + length)
+    if not offload:
+        limit = min(limit, 14 + ip_total)
+    return frame[:limit]
+
+
+def _network_failure(frame: bytes, origlen: int | None = None) -> str | None:
+    """Fail unless payload is exclusively a captured client ClientHello record."""
+    if len(frame) < 14:
+        return 'truncated_ethernet_header'
+    boundary, ip_total, sport, dport = _network_header(frame)
+    if len(frame) <= boundary:
+        return None
+    if ip_total is None or sport is None or dport is None:
+        return 'unverifiable_network_headers'
+    if origlen is None:
+        origlen = len(frame)
+    offload = ip_total == 0 or ip_total > origlen
+    if not offload and ip_total < boundary - 14:
+        return 'invalid_ipv4_length'
+    payload = frame[boundary:]
+    if len(frame) > origlen or (not offload and len(frame) > 14 + ip_total):
+        return 'payload_past_ipv4_length'
+    if dport != 443 or sport == 443:
+        return 'non_client_payload'
+    if payload[0] == 0x17:
+        return 'tls_application_data'
+    if payload[0] != 0x16:
+        return 'non_handshake_payload'
+    if len(payload) < 6 or payload[1] != 0x03:
+        return 'invalid_tls_header'
+    if payload[5] != 0x01:
+        return 'non_clienthello_handshake'
+    length = int.from_bytes(payload[3:5], 'big')
+    if length < 1:
+        return 'invalid_tls_header'
+    if len(payload) > 5 + length:
+        return 'trailing_after_clienthello'
+    return None
+
+
+def _pcap_records(fh):
+    header = fh.read(24)
+    if len(header) != 24 or header[:4] not in (b'\xd4\xc3\xb2\xa1', b'\xa1\xb2\xc3\xd4', b'\x4d\x3c\xb2\xa1', b'\xa1\xb2\x3c\x4d'):
+        raise ValueError('invalid pcap header')
+    endian = '<' if header[:4] in (b'\xd4\xc3\xb2\xa1', b'\x4d\x3c\xb2\xa1') else '>'
+    link = struct.unpack(endian + 'I', header[20:24])[0]
+    def records():
+        while True:
+            record = fh.read(16)
+            if not record:
+                break
+            if len(record) != 16:
+                raise ValueError('truncated pcap record')
+            _, _, caplen, origlen = struct.unpack(endian + 'IIII', record)
+            if caplen > 64 * 1024 * 1024:
+                raise ValueError('invalid capture length')
+            frame = fh.read(caplen)
+            if len(frame) != caplen:
+                raise ValueError('truncated pcap frame')
+            yield frame, origlen
+    return link, records()
+
+def verify_details(directory: Path) -> dict:
+    """Check loopback and Ethernet pcaps; retain the first five failure locations."""
+    result = {'loopback_files': 0, 'loopback_frames': 0, 'network_files': 0,
+              'network_frames': 0, 'failures': 0, 'failure_types': {}, 'examples': []}
+    def fail(path, number, reason):
+        result['failures'] += 1
+        result['failure_types'][reason] = result['failure_types'].get(reason, 0) + 1
+        if len(result['examples']) < 5:
+            result['examples'].append({'file': str(path), 'frame': number, 'reason': reason})
     for path in sorted(directory.glob('*.pcap')):
-        with path.open('rb') as fh:
-            reader = dpkt.pcap.Reader(fh)
-            if reader.datalink() not in (0, 108):
-                if path.name.startswith('loopback'):
-                    failures += 1
-                continue
-            files += 1
-            for _, frame in reader:
-                frames += 1
-                try:
-                    raw = frame[4:]
-                    v = raw[0] >> 4
-                    if v == 4:
-                        iplen = (raw[0] & 15) * 4
-                        if iplen < 20 or len(raw) < iplen + 14 or raw[9] != 6:
-                            raise ValueError()
-                    elif v == 6:
-                        iplen = 40
-                        if len(raw) < iplen + 14 or raw[6] != 6:
-                            raise ValueError()
+        try:
+            with path.open('rb') as fh:
+                link, records = _pcap_records(fh)
+                if link not in (0, 108, 1):
+                    fail(path, 0, 'unsupported_link_type')
+                    continue
+                kind = 'network' if link == 1 else 'loopback'
+                result[kind + '_files'] += 1
+                for number, (frame, origlen) in enumerate(records, 1):
+                    result[kind + '_frames'] += 1
+                    if kind == 'network':
+                        reason = _network_failure(frame, origlen)
                     else:
-                        raise ValueError()
-                    if len(frame) > 4 + iplen + 14:
-                        raise ValueError()
-                except (IndexError, ValueError):
-                    failures += 1
-    return files, frames, failures
+                        try:
+                            raw = frame[4:]
+                            v = raw[0] >> 4
+                            if v == 4:
+                                iplen = (raw[0] & 15) * 4
+                                if iplen < 20 or len(raw) < iplen + 14 or raw[9] != 6:
+                                    raise ValueError()
+                            elif v == 6:
+                                iplen = 40
+                                if len(raw) < iplen + 14 or raw[6] != 6:
+                                    raise ValueError()
+                            else:
+                                raise ValueError()
+                            reason = 'loopback_payload_or_extra_bytes' if len(frame) > 4 + iplen + 14 else None
+                        except (IndexError, ValueError):
+                            reason = 'invalid_loopback_frame'
+                    if reason:
+                        fail(path, number, reason)
+        except (OSError, ValueError, dpkt.dpkt.Error) as exc:
+            fail(path, 0, 'unreadable_pcap')
+    return result
+
+
+def verify(directory: Path) -> tuple[int, int, int]:
+    """Return total supported files, frames and failures (legacy interface)."""
+    result = verify_details(directory)
+    return (result['loopback_files'] + result['network_files'],
+            result['loopback_frames'] + result['network_frames'], result['failures'])

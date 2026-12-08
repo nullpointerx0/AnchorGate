@@ -104,3 +104,63 @@ def test_sanitize_final_file_and_extract(tmp_path):
     import pandas as pd
     assert len(pd.read_csv(tmp_path / 'flows.csv')) == 1
     assert pd.read_csv(tmp_path / 'sessions.csv').shape[0] == 1
+
+
+def test_verify_network_payload_policy(tmp_path):
+    from anchorgate.winpcap import verify_details
+    src, dst = '10.0.0.1', '10.0.0.2'
+    hello = client_hello('api.openai.com')
+    header = _frame(src, dst, 40000, 443, b'')
+    valid = _frame(src, dst, 40000, 443, hello)
+    app_data = b'\x17\x03\x03\x00\x04data'
+    app = _frame(src, dst, 40000, 443, app_data)
+    other = _frame(src, dst, 40000, 443, b'not a TLS handshake')
+    mixed = _frame(src, dst, 40000, 443, hello + app_data)
+    frames = [header, valid, other, app, mixed]
+    write_records(tmp_path/'net-test.pcap', 1, [(f,len(f)) for f in frames])
+    result = verify_details(tmp_path)
+    assert result['network_files'] == 1 and result['network_frames'] == 5
+    assert result['failures'] == 3
+    assert result['failure_types'] == {'non_handshake_payload':1, 'tls_application_data':1, 'trailing_after_clienthello':1}
+    assert [row['frame'] for row in result['examples']] == [3,4,5]
+
+
+def test_sanitizer_clienthello_only_and_offload(tmp_path):
+    from anchorgate.winpcap import sanitize_file, verify_details, _pcap_records
+    src, dst = '10.0.0.1', '10.0.0.2'
+    hello = client_hello('api.openai.com')
+    app = b'\x17\x03\x03\x00\x04data'
+    server = b'\x16\x03\x03\x00\x04\x02abc' + app
+    frames = [_frame(dst, src, 443, 40000, server),
+              _frame(src, dst, 40000, 443, hello + app),
+              _frame(src, dst, 40000, 443, app)]
+    offload = bytearray(_frame(src, dst, 40000, 443, hello + app))
+    offload[16:18] = b'\x00\x00'
+    frames.append(bytes(offload))
+    offload_app = bytearray(_frame(src, dst, 40000, 443, app))
+    offload_app[16:18] = b'\x00\x00'
+    frames.append(bytes(offload_app))
+    large_total = bytearray(_frame(src, dst, 40000, 443, hello + app))
+    large_total[16:18] = (len(large_total) + 1).to_bytes(2, 'big')
+    frames.append(bytes(large_total))
+    raw = tmp_path / 'raw.pcap'
+    out = tmp_path / 'out' / 'network.pcap'
+    write_records(raw, 1, [(f, len(f)) for f in frames])
+    sanitize_file(raw, out, remove_source=False)
+    assert raw.exists()
+    with out.open('rb') as fh:
+        _, records = _pcap_records(fh)
+        records = list(records)
+    assert [len(f) for f, _ in records] == [54, 54 + len(hello), 54, 54 + len(hello), 54, 54 + len(hello)]
+    assert [n for _, n in records] == list(map(len, frames))
+    assert verify_details(out.parent)['failures'] == 0
+    write_records(raw, 1, [(frames[3], len(frames[3]))])
+    assert verify_details(tmp_path)['failure_types'] == {'trailing_after_clienthello': 1}
+
+
+def test_verifier_rejects_serverhello_and_accepts_partial_clienthello(tmp_path):
+    from anchorgate.winpcap import verify_details
+    records = [b'\x16\x03\x03\x00\x04\x02abc', b'\x16\x03\x03\x00\x64\x01abc']
+    frames = [_frame('10.0.0.1', '10.0.0.2', 40000, 443, payload) for payload in records]
+    write_records(tmp_path / 'net-test.pcap', 1, [(f, len(f)) for f in frames])
+    assert verify_details(tmp_path)['failure_types'] == {'non_clienthello_handshake': 1}
