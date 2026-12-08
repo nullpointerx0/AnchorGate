@@ -43,8 +43,8 @@ def read_packets(pcap_path: str | Path, tls_ports: list[int]) -> tuple[pd.DataFr
             return pd.DataFrame(columns=PACKET_COLUMNS), {}
         for ts, buf in reader:
             try:
-                if reader.datalink() in (0, 108):
-                    raw = buf[4:]
+                if reader.datalink() in (0, 108) or (reader.datalink() == 1 and name.startswith(('demo-ipv4_', 'demo-ipv6_'))):
+                    raw = buf[4:] if reader.datalink() in (0, 108) else buf[14:]
                     version = raw[0] >> 4
                     if version == 4:
                         ihl = (raw[0] & 15) * 4

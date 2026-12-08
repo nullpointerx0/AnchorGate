@@ -8,11 +8,63 @@ cross a process boundary: anchor logs, predictions, alerts and API responses.
 from __future__ import annotations
 
 from typing import Literal
+from ipaddress import ip_address
+import math
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
 Label = Literal["benign", "A", "B", "C"]
 Decision = Literal["benign", "A", "B", "C", "undecided", "unknown"]
+
+
+class DeviceConnection(BaseModel):
+    ts: float
+    pid: int = Field(gt=0)
+    process_name: str = Field(min_length=1, max_length=256)
+    laddr: str
+    lport: int = Field(ge=1, le=65535)
+    raddr: str
+    rport: Literal[11434, 18080]
+
+    @field_validator('laddr', 'raddr')
+    @classmethod
+    def valid_ip(cls, value: str) -> str:
+        return str(ip_address(value))
+
+    @field_validator('ts')
+    @classmethod
+    def finite_time(cls, value: float) -> float:
+        if not math.isfinite(value):
+            raise ValueError('timestamp must be finite')
+        return value
+
+
+class DeviceBatch(BaseModel):
+    os: str = Field(min_length=1, max_length=64)
+    device_ip: str
+    clock_offset: float
+    records: list[DeviceConnection] = Field(max_length=10000)
+
+    @field_validator('device_ip')
+    @classmethod
+    def valid_ip(cls, value: str) -> str:
+        return str(ip_address(value))
+
+    @field_validator('clock_offset')
+    @classmethod
+    def finite_offset(cls, value: float) -> float:
+        if not math.isfinite(value):
+            raise ValueError('offset must be finite')
+        return value
+
+
+class DeviceInfo(BaseModel):
+    device_id: str
+    os: str
+    ip: str
+    last_seen: float
+    clock_offset: float
+    gateway: bool = False
 
 
 class Anchor(BaseModel):
@@ -30,12 +82,14 @@ class Anchor(BaseModel):
     run_id: str = ""
     pid: int = 0
     model: str = ""
+    device_id: str = ""
     lport: int = 0
     rport: int = 0
     subtype: Literal["", "L1", "L2", "L3"] = ""
 
 
 class SessionPrediction(BaseModel):
+    device_id: str = ""
     process_name: str = ""
     pid: int = 0
     session_id: str

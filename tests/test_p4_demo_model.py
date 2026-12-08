@@ -23,6 +23,6 @@ def test_demo_train_includes_all_lookalikes_not_ordinary_test():
 def test_serve_default_and_model_override():
     parser=build_parser()
     args=parser.parse_args(['serve','--db','db.sqlite','--pcap-dir','pcaps'])
-    assert args.model=='data/models/p4-demo.joblib'
+    assert args.model=='data/models/p5-demo-lightgbm.joblib'
     args=parser.parse_args(['serve','--db','db.sqlite','--pcap-dir','pcaps','--model','other.joblib'])
     assert args.model=='other.joblib'

@@ -186,7 +186,10 @@ def cmd_serve(a):
 
     from anchorgate.api import create_app
 
-    uvicorn.run(create_app(a.db, a.model, a.pcap_dir, watch=not a.no_watch, proclog=a.proclog, session_key=a.session_key, runs_log=a.runs_log, only_new=a.only_new), host=a.host, port=a.port, log_level="info")
+    if a.demo and not a.proclog:
+        raise SystemExit('demo mode requires --proclog for gateway attribution')
+    key = 'process' if a.demo else a.session_key
+    uvicorn.run(create_app(a.db, a.model, a.pcap_dir, watch=not a.no_watch, proclog=a.proclog, session_key=key, runs_log=a.runs_log, only_new=a.only_new, demo_mode=a.demo), host=a.host, port=a.port, log_level="info")
 
 
 def cmd_mock_llm(a):
@@ -222,7 +225,7 @@ def cmd_lab_client(a):
         os.environ["ANCHORGATE_RUN_ID"] = a.run_id
     names = {"A": ("poll_s", "jitter", "result_probability", "result_size"), "B": ("cycle_s", "prompt_size", "upload_size", "streaming"), "C": ("gap", "jitter", "calls", "chunk_size"), "L": ("subtype", "interval_s", "jitter", "prompt_size", "turns", "upload_size")}
     params = {k: getattr(a, k) for k in names.get(a.role, ()) if getattr(a, k) is not None}
-    main(a.role, a.profile, params)
+    main(a.role, a.profile, params, target_host=a.target_host)
 
 
 def cmd_redteam(a):
@@ -281,7 +284,12 @@ def cmd_verify(a):
 
 def cmd_sink(a):
     from anchorgate.lab.sink import run
-    run(a.port)
+    run(a.port, demo_mode=a.demo)
+
+
+def cmd_device_logger(a):
+    from anchorgate.device_logger import run
+    run(a.gateway, a.api_port, a.interval)
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -306,9 +314,16 @@ def build_parser() -> argparse.ArgumentParser:
     c.add_argument("--stop-file")
     c.set_defaults(fn=cmd_agent_runner)
 
-    c = sub.add_parser("sink", help="run a loopback-only inert upload sink")
+    c = sub.add_parser("sink", help="run an inert upload sink")
     c.add_argument("--port", type=int, default=18080)
+    c.add_argument("--demo", action='store_true', help='listen on all IPv4 interfaces')
     c.set_defaults(fn=cmd_sink)
+
+    c = sub.add_parser('device-logger', help='send process connection metadata to a demo gateway')
+    c.add_argument('--gateway', required=True, help='gateway IP address')
+    c.add_argument('--api-port', type=int, default=8080)
+    c.add_argument('--interval', type=float, default=1.0)
+    c.set_defaults(fn=cmd_device_logger)
 
     c = sub.add_parser("proclog", help="log new TCP connections")
     c.add_argument("--out", default="data/proclog")
@@ -375,12 +390,13 @@ def build_parser() -> argparse.ArgumentParser:
 
     c = sub.add_parser("serve", help="REST API + background detection on new pcaps")
     c.add_argument("--db", required=True)
-    c.add_argument("--model", default="data/models/p4-demo.joblib", help="model bundle (default: data/models/p4-demo.joblib)")
+    c.add_argument("--model", default="data/models/p5-demo-lightgbm.joblib", help="model bundle (default: data/models/p5-demo-lightgbm.joblib)")
     c.add_argument("--pcap-dir", required=True)
     c.add_argument("--host", default="0.0.0.0")
     c.add_argument("--port", type=int, default=8080)
     c.add_argument("--no-watch", action="store_true")
     c.add_argument("--only-new", action="store_true", help="ignore pcaps present at server startup")
+    c.add_argument('--demo', action='store_true', help='attribute remote device sessions by device and PID')
     c.add_argument("--proclog")
     c.add_argument("--session-key", choices=["ip", "process"], default="ip")
     c.add_argument("--runs-log", default="data/runs.jsonl")
@@ -411,6 +427,7 @@ def build_parser() -> argparse.ArgumentParser:
     c.add_argument("--turns", type=int)
     c.add_argument("--run-id")
     c.add_argument("--model")
+    c.add_argument('--target-host', help='literal gateway IPv4 on the same local subnet; default 127.0.0.1')
     for flag in ("poll-s", "jitter", "result-probability", "cycle-s", "gap"):
         c.add_argument("--" + flag, type=float)
     for flag in ("result-size", "prompt-size", "upload-size", "calls", "chunk-size"):

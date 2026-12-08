@@ -7,20 +7,23 @@ detection on every completed pcap file.
 from __future__ import annotations
 
 import json
+import platform
+import socket
+from ipaddress import ip_address
 import threading
 import time
 from pathlib import Path
 
-from fastapi import FastAPI, HTTPException, Query
+from fastapi import FastAPI, HTTPException, Query, Request
 from fastapi.responses import PlainTextResponse, HTMLResponse
 
 from anchorgate import __version__
 from anchorgate.detect import Detector
-from anchorgate.schemas import Alert, DetectRequest, DetectResponse, Health, SessionPrediction, Status, Metrics
+from anchorgate.schemas import Alert, DetectRequest, DetectResponse, Health, SessionPrediction, Status, Metrics, DeviceBatch, DeviceInfo
 from anchorgate.store import Store
 
 
-def create_app(db_path: str, model_path: str | None, pcap_dir: str, watch: bool = True, poll_s: float = 5.0, proclog: str | None = None, session_key: str = "ip", runs_log: str = "data/runs.jsonl", only_new: bool = False) -> FastAPI:
+def create_app(db_path: str, model_path: str | None, pcap_dir: str, watch: bool = True, poll_s: float = 5.0, proclog: str | None = None, session_key: str = "ip", runs_log: str = "data/runs.jsonl", only_new: bool = False, demo_mode: bool = False) -> FastAPI:
     app = FastAPI(title="AnchorGate API", version=__version__)
     excluded_pcaps = {p.resolve() for p in Path(pcap_dir).glob("*.pcap")} if only_new else set()
     store = Store(db_path)
@@ -30,9 +33,36 @@ def create_app(db_path: str, model_path: str | None, pcap_dir: str, watch: bool 
         if state["detector"] is None and model_path and Path(model_path).exists():
             from anchorgate.config import Settings
             settings = Settings(); settings.session_key = session_key
-            state["detector"] = Detector(model_path, store, settings, proclog)
+            state["detector"] = Detector(model_path, store, settings, proclog, demo_mode)
 
     _load_model()
+
+    @app.get('/api/v1/time')
+    def gateway_time():
+        return {'unix_time': time.time()}
+
+    @app.post('/api/v1/devices/{device_id}/proclog')
+    def ingest_device(device_id: str, batch: DeviceBatch, request: Request):
+        if not device_id or len(device_id) > 255 or any(c not in 'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-._' for c in device_id):
+            raise HTTPException(status_code=422, detail='invalid device id')
+        if any(record.laddr != batch.device_ip for record in batch.records):
+            raise HTTPException(status_code=422, detail='connection source does not match device IP')
+        if request.client:
+            try:
+                sender = str(ip_address(request.client.host))
+            except ValueError:
+                raise HTTPException(status_code=403, detail='invalid sender IP')
+            if sender != batch.device_ip:
+                raise HTTPException(status_code=403, detail='device IP does not match sender')
+        store.add_device_batch(device_id, batch)
+        return {'accepted': len(batch.records)}
+
+    @app.get('/api/v1/devices', response_model=list[DeviceInfo])
+    def list_devices():
+        gateway_ip = store.latest_gateway_ip()
+        gateway = {'device_id': socket.gethostname(), 'os': platform.system(), 'ip': gateway_ip,
+                   'last_seen': time.time(), 'clock_offset': 0.0, 'gateway': True}
+        return [gateway] + [dict(device, gateway=False) for device in store.devices()]
 
     def _watch() -> None:
         while True:

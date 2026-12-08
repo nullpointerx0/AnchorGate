@@ -85,3 +85,10 @@ Each entry: context, decision, consequences. Add new ones at the bottom; never r
 ## ADR-017: Emulator run-window labels with provenance
 - **Decision:** Preserve process-log-only session construction. During labeling, use anchor overlap first, then verified completed A/B/C/L run windows, then the existing real-agent process-name allow-list. Reconcile historical child PIDs using unanimous run-ID anchors, matching role and an in-window python.exe process observation. Require full session-window containment with at most five seconds after run end. Record provenance and skip conflicting, anchorless or unverifiable runs.
 - **Consequence:** This rule applies to all emulator classes to avoid a benign-only trailing-window shortcut. Some boundary windows remain unlabeled; PID reuse and incomplete process observation remain limitations.
+
+
+## P5a: local-network demo device attribution
+
+- **Decision:** Demo mode accepts an explicitly selected directly connected RFC1918 gateway IPv4 for local emulator traffic, with MCP and proxies disabled; existing localhost and reserved-test-host behavior remains. This is a narrowly scoped, user-authorized exception to the prior localhost-only emulator destination rule. Public addresses, VPN interfaces and off-subnet targets are rejected.
+- **Reason:** Separate consenting demo devices need to reach the gateway Ollama and inert sink without an overlay network. No model output is executed.
+- **Attribution and privacy:** Header-only 11434/18080 captures are joined against device-reported process observations after midpoint clock correction. Device ingest has no cryptographic authentication; firewall restrictions and a trusted local demo subnet are required. One-second polling can miss short connections; IPv6 extension headers are excluded from demo capture. Existing hosted-443 capture retains its prior sanitizer policy.

@@ -13,6 +13,8 @@ Status legend: `done`, `doing`, `todo`, `blocked`. Owner = role from ROADMAP.md.
 
 Sprint P3 benign look-alike (Part A): **done** — local subtype smoke and run-window reconciliation checks passed; Part B remains separately gated.
 
+P5a Stage A backend: **doing** — local tests passed; home LAN check requires user.
+
 Sprint P3 prompt 04: **doing** — collection robustness and overnight settings implemented; the 30-minute collection and 10-minute live exit checks still require human verification. Prompt 05 remains draft.
 
 ---

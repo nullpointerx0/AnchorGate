@@ -207,4 +207,69 @@ To customize collection without changing defaults, for example: `.\scripts\win\c
 
 `collect.ps1` passes `auto` to capture, which selects the active eligible default-route adapter by metric. Loopback remains selected by name.
 
-The default `anchorgate serve` model is `data/models/p4-demo.joblib`, a standard-conformal demo bundle trained with all look-alike runs. This bundle includes the look-alike evaluation holdouts, so the earlier held-out evaluation results do not measure it. The previous evaluation bundles remain at `data/models/p4-standard.joblib` and `data/models/p4-mondrian.joblib`; select either explicitly with `--model`. Rebuild the demo bundle with `.\.venv\Scripts\python.exe scripts/p4_demo_model.py`.
+The default `anchorgate serve` model is `data/models/p5-demo-lightgbm.joblib`, a LightGBM standard-conformal demo bundle trained with all look-alike runs. This bundle includes the look-alike evaluation holdouts, so the earlier held-out evaluation results do not measure it. The previous evaluation bundles remain at `data/models/p4-standard.joblib` and `data/models/p4-mondrian.joblib`; select either explicitly with `--model`. Rebuild the LightGBM demo bundle with `.\.venv\Scripts\python.exe scripts/p5_demo_model.py` after moving any existing output aside; the script refuses to overwrite it.
+
+## P5a Stage A: home LAN backend check
+
+Only run this on a network whose users have agreed to capture. Choose the gateway interface and its real IPv4 subnet. The sample below uses Wi-Fi, gateway `192.168.1.9` and subnet `192.168.1.0/24`, which were observed at preparation time; verify them again because hotspot addresses may differ. `Get-NetIPAddress -InterfaceAlias Wi-Fi -AddressFamily IPv4` shows the current IP and prefix.
+
+In an **Administrator PowerShell**, from the project root, enable the narrow firewall rules:
+
+```powershell
+.\scripts\win\demo-firewall-on.ps1 -Subnet "192.168.1.0/24" -InterfaceAlias "Wi-Fi"
+```
+
+The script also scopes TCP 8080 for logger API traffic. It requires exactly one existing `Block-Ollama-LAN` rule, blocks traffic outside the supplied subnet, and does not authenticate clients inside it. When finished, in the same elevated shell run:
+
+```powershell
+.\scripts\win\demo-firewall-off.ps1
+```
+
+Quit an existing Ollama app/server, then start Ollama in a normal PowerShell with `$env:OLLAMA_HOST="0.0.0.0:11434"; ollama serve`. Keep it open and ensure qwen3:4b is installed. In separate normal PowerShell windows at the project root start, in this order:
+
+```powershell
+.\.venv\Scripts\anchorgate.exe proclog --out data/proclog --interval 0.25
+.\.venv\Scripts\anchorgate.exe sink --demo
+.\.venv\Scripts\anchorgate.exe serve --db data/p5-home.sqlite --pcap-dir data/pcap --proclog data/proclog --demo --only-new
+.\scripts\win\capture.ps1 -NetworkInterface "Wi-Fi" -LoopbackInterface "Adapter for loopback traffic capture" -Demo
+```
+
+Use a new database name for each test and start serve before capture so `--only-new` does not exclude the active new capture. On nebula, in an existing project checkout with its venv and dependencies installed, run the following in separate terminals for ten minutes, replacing the gateway IP if needed:
+
+```bash
+cd ~/AIML_Proj
+.venv/bin/anchorgate device-logger --gateway 192.168.1.9
+# terminal 2
+cd ~/AIML_Proj
+ANCHORGATE_ANCHOR_DIR="$PWD/data/p5-home-anchors" .venv/bin/anchorgate lab-client --role A --target-host 192.168.1.9 --model qwen3:4b --run-seconds 600
+# terminal 3
+cd ~/AIML_Proj
+ANCHORGATE_ANCHOR_DIR="$PWD/data/p5-home-anchors" .venv/bin/anchorgate lab-client --role L --subtype L2 --interval-s 30 --target-host 192.168.1.9 --model qwen3:4b --run-seconds 600
+```
+
+After both emulators exit, stop capture with Ctrl+C and wait for its final sanitize; wait another 15 seconds for serve to process the last rotation, then stop logger, serve, sink, proclog and the temporary Ollama server. Copy nebula `data/p5-home-anchors/*.jsonl` to a gateway directory by a method available on your LAN, then run:
+
+```powershell
+.\.venv\Scripts\anchorgate.exe verify-no-payload --pcap-dir data/pcap
+.\.venv\Scripts\python.exe scripts/p5_lan_report.py --db data/p5-home.sqlite --device "<nebula-hostname>" --anchors data/p5-home-anchors
+```
+
+Use `hostname` on nebula for the exact device name; omit `--anchors` if no copy is available. The report matches device and PID and applies the registry latest clock offset to anchors; this is approximate for older anchors if the offset changed. A one-second poll can miss short connections. The demo-port captures contain no payload, but the separate existing hosted-443 capture retains its previous TLS ClientHello/raw-rotation policy.
+
+On a teammate using OpenCode, configure only that project or worktree with `opencode.json` provider `ollama` using `@ai-sdk/openai-compatible`, `options.baseURL` = `http://<gateway-ip>:11434/v1`, and a model entry for `qwen3:4b` (or `qwen3:8b`). Run OpenCode with `--model ollama/qwen3:4b` and the device logger alongside it.
+
+Example project-local `opencode.json` on the Windows teammate (replace the sample IP):
+
+```json
+{
+  "$schema": "https://opencode.ai/config.json",
+  "provider": {
+    "ollama": {
+      "npm": "@ai-sdk/openai-compatible",
+      "name": "Ollama (gateway)",
+      "options": {"baseURL": "http://192.168.1.9:11434/v1"},
+      "models": {"qwen3:4b": {"name": "Qwen3 4B"}}
+    }
+  }
+}
+```

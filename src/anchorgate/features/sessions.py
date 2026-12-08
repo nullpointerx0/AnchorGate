@@ -147,23 +147,31 @@ def build_sessions(packets: pd.DataFrame, settings: Settings | None = None, requ
         p.loc[unknown, "unknown_target"] = p.loc[unknown].apply(
             lambda row: row["sni"] or f"{row['server_ip']}:{row['server_port']}", axis=1)
     keys = ["process_name", "pid", "unknown_target", "win"] if settings.session_key == "process" else ["client_ip", "win"]
+    with_device = settings.session_key == 'process' and 'device_id' in p.columns
+    if with_device:
+        keys.insert(-1, 'device_id')
     for group_key, g in p.groupby(keys, sort=True, dropna=False):
         win = group_key[-1]
         ip = g["client_ip"].iloc[0]
         if (require_ai or settings.session_key == "process") and not _ai_mask(g, settings).any():
             continue
         feats = _session_features(g, settings, w)
+        device = str(group_key[-2]) if with_device else ''
+        session_id = ((f"unknown:{group_key[2]}@{int(win * w)}" if group_key[0] == "unknown" else f"{group_key[0]}:{int(group_key[1])}@{int(win * w)}") if settings.session_key == "process" else f"{ip}@{int(win * w)}")
         rows.append(
             {
-                "session_id": ((f"unknown:{group_key[2]}@{int(win * w)}" if group_key[0] == "unknown" else f"{group_key[0]}:{int(group_key[1])}@{int(win * w)}") if settings.session_key == "process" else f"{ip}@{int(win * w)}"),
+                "session_id": f'{device}:{session_id}' if with_device else session_id,
                 "client_ip": ip,
                 "window_start": float(win * w),
                 "window_end": float((win + 1) * w),
                 "pcap_files": ";".join(sorted(g["pcap_file"].unique())),
                 **({"process_name": group_key[0], "pid": int(group_key[1]),
                     "endpoint_kind": _endpoint_kind(g, settings)} if settings.session_key == "process" else {}),
+                **({'device_id': device} if with_device else {}),
                 **feats,
             }
         )
     extra = ["process_name", "pid", "endpoint_kind"] if settings.session_key == "process" else []
+    if with_device:
+        extra.append('device_id')
     return pd.DataFrame(rows, columns=META_COLUMNS + extra + FEATURE_COLUMNS)

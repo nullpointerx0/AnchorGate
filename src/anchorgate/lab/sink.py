@@ -1,6 +1,7 @@
 """Inert loopback-only sink; discards all request bodies."""
 from __future__ import annotations
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+import socket
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -21,9 +22,25 @@ class Handler(BaseHTTPRequestHandler):
         pass
 
 
-def run(port: int = 18080) -> None:
-    server = ThreadingHTTPServer(("127.0.0.1", port), Handler)
-    print(f"[sink] listening on 127.0.0.1:{port}", flush=True)
+class DualStackServer(ThreadingHTTPServer):
+    address_family = socket.AF_INET6
+
+    def server_bind(self):
+        self.socket.setsockopt(socket.IPPROTO_IPV6, socket.IPV6_V6ONLY, 0)
+        super().server_bind()
+
+
+def run(port: int = 18080, demo_mode: bool = False) -> None:
+    host = '::' if demo_mode else '127.0.0.1'
+    if demo_mode:
+        try:
+            server = DualStackServer((host, port), Handler)
+        except OSError:
+            host = '0.0.0.0'
+            server = ThreadingHTTPServer((host, port), Handler)
+    else:
+        server = ThreadingHTTPServer((host, port), Handler)
+    print(f"[sink] listening on {host}:{port}", flush=True)
     try:
         server.serve_forever()
     except KeyboardInterrupt:

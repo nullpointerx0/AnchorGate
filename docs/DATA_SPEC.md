@@ -30,6 +30,7 @@ One JSON object per line in `data/anchors/<actor>.jsonl`. Pydantic model: `schem
 | `run_id` | str | Random id per client process start |
 | `pid` | int | Client process ID (0 when absent) |
 | `model` | str | Model used by the lab client (empty in older anchors) |
+| `device_id` | str | Client hostname (empty in older anchors) |
 | `lport` | int | Client TCP local port (0 when unavailable) |
 | `rport` | int | Destination TCP port (0 for legacy anchors) |
 
@@ -171,3 +172,7 @@ Anchors and labeled sessions/flows have optional `subtype`: `L1`, `L2`, or `L3` 
 ### Run-window label provenance
 
 After anchor overlap, a completed A/B/C/L emulator run may label a session whose process-log PID matches the unique PID agreed by all anchors for that run, whose role agrees with those anchors, and whose PID is observed as `python.exe` within the run. The entire session window must lie between the logged start and end plus five seconds; missing, conflicting, or unverifiable runs are not used. `label_source` is `anchor`, `run_window`, `process_name` for benign allow-listed real processes, or empty for unlabeled. `subtype` identifies L1/L2/L3; both fields are label metadata, not features. Future scheduler records include child effective PID, executable and command-line identity.
+
+## P5a demo capture and device attribution
+
+`demo-ipv4_*.pcap` and `demo-ipv6_*.pcap` contain header-only Ethernet EN10MB snapshots for TCP 11434/18080 (54 and 74 bytes respectively). Capture rejects malformed TCP headers and unsupported link types; IPv6 extension headers and non-first fragments are excluded. No demo-port payload is written. Existing separate hosted TCP 443 capture retains its documented sanitizer and raw-rotation policy. Device connection records carry device id, OS, source IP, PID, process name, local/remote IP and port, timestamp and round-trip clock-offset estimate. Gateway storage corrects timestamps by adding the offset. Demo live sessions group by device, process and PID in the existing window and use the same 23 feature calculations; packet-level latest tuple attribution is bounded to one hour. Short connections may be missed between one-second logger polls.

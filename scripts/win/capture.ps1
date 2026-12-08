@@ -2,7 +2,8 @@ param(
     [string]$NetworkInterface = 'auto',
     [string]$LoopbackInterface,
     [string]$Dumpcap = 'C:\Program Files\Wireshark\dumpcap.exe',
-    [string]$StopFile
+    [string]$StopFile,
+    [switch]$Demo
 )
 $ErrorActionPreference = 'Stop'
 if (-not $LoopbackInterface) {
@@ -27,11 +28,40 @@ $candidates = @(
     }
 )
 $selected = $candidates | Sort-Object Metric, Name | Select-Object -First 1
+if (-not $selected -and $Demo) {
+    $eligible = @(Get-NetAdapter | Where-Object { $_.Status -eq 'Up' -and
+        ($NetworkInterface -eq 'auto' -or $_.Name -eq $NetworkInterface) -and
+        $_.Name -notmatch '^(wt0|Tailscale|Twingate|vEthernet.*|Bluetooth.*)$' -and
+        $_.InterfaceDescription -notmatch 'Virtual|Tunnel|WireGuard|Tailscale|Twingate' })
+    foreach ($adapter in $eligible) {
+        $ip = Get-NetIPAddress -InterfaceIndex $adapter.InterfaceIndex -AddressFamily IPv4 -ErrorAction SilentlyContinue |
+            Where-Object { $_.IPAddress -notlike '169.254.*' } | Select-Object -First 1
+        if ($ip) { $selected = [pscustomobject]@{ Name=$adapter.Name; Address=$ip.IPAddress; Metric='no default route' }; break }
+    }
+}
 if (-not $selected) {
     throw "No connected eligible adapter with an IPv4 default route found for '$NetworkInterface'; no capture started."
 }
 $NetworkInterface = $selected.Name
 Write-Host "[capture] Network adapter: $($selected.Name); IPv4: $($selected.Address); route metric: $($selected.Metric)."
+if ($Demo) {
+    $networkLinks = & $Dumpcap -i $NetworkInterface -L 2>&1 | Out-String
+    if ($LASTEXITCODE -ne 0 -or $networkLinks -notmatch '(?im)^\s*EN10MB\s') {
+        throw "Demo capture requires Ethernet EN10MB; no capture started. Inspect dumpcap -L output:`n$networkLinks"
+    }
+    $linkHeaderLength = 14
+    $demoAdapter = Get-NetAdapter -Name $NetworkInterface -ErrorAction Stop
+    $demoMac = [string]$demoAdapter.MacAddress -replace '-', ':'
+    if ($demoMac -notmatch '^([0-9A-Fa-f]{2}:){5}[0-9A-Fa-f]{2}$') {
+        throw 'Cannot determine Ethernet MAC address; no demo capture started.'
+    }
+    $ipv6Hosts = @(Get-NetIPAddress -InterfaceIndex $demoAdapter.InterfaceIndex -AddressFamily IPv6 -ErrorAction SilentlyContinue |
+        ForEach-Object { ([string]$_.IPAddress).Split('%')[0] } | Where-Object { $_ -and $_ -ne '::' } | Select-Object -Unique)
+    $ipv6Clause = if ($ipv6Hosts.Count) { ($ipv6Hosts | ForEach-Object { "ip6 host $_" }) -join ' or ' } else { 'ip6 host ::' }
+    $demoIPv4Snap = $linkHeaderLength + 20 + 20
+    $demoIPv6Snap = $linkHeaderLength + 40 + 20
+    Write-Host "[capture] Demo link type EN10MB; IPv4 snaplen $demoIPv4Snap, IPv6 snaplen $demoIPv6Snap."
+}
 # Never capture unless the adapter advertises the required four-byte NULL link header.
 $links = & $Dumpcap -i $LoopbackInterface -L 2>&1 | Out-String
 if ($LASTEXITCODE -ne 0 -or $links -notmatch '(?im)^\s*NULL\s') {
@@ -41,16 +71,25 @@ Write-Host '[capture] Loopback link type: DLT_NULL (4 bytes); IPv4 snaplen 38, I
 New-Item -ItemType Directory -Force data/pcap/raw | Out-Null
 $cli = Join-Path (Get-Location) '.venv\Scripts\anchorgate.exe'
 $jobs = @()
+$demoJobs = @()
 try {
     $jobs += Start-Process $Dumpcap -WindowStyle Hidden -PassThru -ArgumentList @('-i', "`"$NetworkInterface`"", '-f', '"tcp port 443"', '-s', '2048', '-F', 'pcap', '-b', 'duration:60', '-w', 'data/pcap/raw/net.pcap')
     $jobs += Start-Process $Dumpcap -WindowStyle Hidden -PassThru -ArgumentList @('-i', "`"$LoopbackInterface`"", '-y', 'NULL', '-f', '"ip and (tcp port 11434 or tcp port 18080)"', '-s', '38', '-F', 'pcap', '-b', 'duration:60', '-w', 'data/pcap/loopback-ipv4.pcap')
     $jobs += Start-Process $Dumpcap -WindowStyle Hidden -PassThru -ArgumentList @('-i', "`"$LoopbackInterface`"", '-y', 'NULL', '-f', '"ip6 and (tcp port 11434 or tcp port 18080)"', '-s', '58', '-F', 'pcap', '-b', 'duration:60', '-w', 'data/pcap/loopback-ipv6.pcap')
     $jobs += Start-Process $cli -WindowStyle Hidden -PassThru -ArgumentList @('sanitize', '--in', 'data/pcap/raw', '--out', 'data/pcap', '--watch')
+    if ($Demo) {
+        # Reject malformed TCP headers and non-first fragments before capture. The fixed snap lengths
+        # end no later than the minimum TCP header; payload is never written to these files.
+        $filter4 = "ether host $demoMac and host $($selected.Address) and ip and tcp and (tcp port 11434 or tcp port 18080) and (ip[0] & 15 >= 5) and (tcp[12] & 240 >= 80) and (ip[2:2] = 0 or ip[2:2] >= ((ip[0] & 15) * 4 + 20))"
+        $filter6 = "ether host $demoMac and ($ipv6Clause) and ip6 and ip6[6] = 6 and ip6[4:2] >= 20 and (ip6[52] & 240 >= 80) and (ip6[40:2] = 11434 or ip6[42:2] = 11434 or ip6[40:2] = 18080 or ip6[42:2] = 18080)"
+        $demoJobs += Start-Process $Dumpcap -WindowStyle Hidden -PassThru -ArgumentList @('-i', "`"$NetworkInterface`"", '-y', 'EN10MB', '-f', "`"$filter4`"", '-s', "$demoIPv4Snap", '-F', 'pcap', '-b', 'duration:60', '-w', 'data/pcap/demo-ipv4.pcap')
+        $demoJobs += Start-Process $Dumpcap -WindowStyle Hidden -PassThru -ArgumentList @('-i', "`"$NetworkInterface`"", '-y', 'EN10MB', '-f', "`"$filter6`"", '-s', "$demoIPv6Snap", '-F', 'pcap', '-b', 'duration:60', '-w', 'data/pcap/demo-ipv6.pcap')
+    }
     Write-Host 'Capture running. Press Ctrl+C to stop.'
     while ($true) {
         if ($StopFile -and (Test-Path -LiteralPath $StopFile)) { break }
         Start-Sleep -Seconds 1
-        foreach ($job in $jobs) { if ($job.HasExited) { throw "Capture process exited: $($job.Id)" } }
+        foreach ($job in @($jobs + $demoJobs)) { if ($job.HasExited) { throw "Capture process exited: $($job.Id)" } }
     }
 } finally {
     # Stop the watcher first so it cannot race the final sanitization.
@@ -61,6 +100,7 @@ try {
     foreach ($job in @($jobs | Select-Object -First 3)) {
         if (-not $job.HasExited) { Stop-Process -Id $job.Id; $job.WaitForExit() }
     }
+    foreach ($job in $demoJobs) { if (-not $job.HasExited) { Stop-Process -Id $job.Id; $job.WaitForExit() } }
     & $cli sanitize --in data/pcap/raw --out data/pcap --closed
     if ($LASTEXITCODE -ne 0) { Write-Error 'Final sanitization failed; inspect data/pcap/raw.' }
 }

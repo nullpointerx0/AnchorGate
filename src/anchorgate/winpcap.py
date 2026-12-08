@@ -8,6 +8,39 @@ from pathlib import Path
 import dpkt
 
 
+def demo_snaplen(link_type: str, ip_version: int) -> int:
+    """Length through the minimum TCP header; reject unverified link types."""
+    link_headers = {'EN10MB': 14}
+    if link_type not in link_headers or ip_version not in (4, 6):
+        raise ValueError('unsupported demo capture link type or IP version')
+    return link_headers[link_type] + (20 if ip_version == 4 else 40) + 20
+
+
+def _demo_failure(frame: bytes) -> str | None:
+    """Demo pcaps must never contain TCP payload, including TLS handshakes."""
+    if len(frame) < 14:
+        return 'demo_truncated_link_header'
+    if frame[12:14] == b'\x08\x00':
+        if len(frame) < 34 or frame[14] >> 4 != 4 or frame[23] != 6:
+            return 'demo_invalid_ipv4'
+        ihl = (frame[14] & 15) * 4
+        if ihl < 20 or len(frame) < 14 + ihl or int.from_bytes(frame[20:22], 'big') & 0x1fff:
+            return 'demo_invalid_ipv4'
+        offset = 14 + ihl
+    elif frame[12:14] == b'\x86\xdd':
+        if len(frame) < 54 or frame[14] >> 4 != 6 or frame[20] != 6:
+            return 'demo_invalid_ipv6'
+        offset = 54
+    else:
+        return 'demo_unsupported_link_protocol'
+    if len(frame) < offset + 14:
+        return 'demo_truncated_tcp_header'
+    tcp_len = (frame[offset + 12] >> 4) * 4
+    if tcp_len < 20:
+        return 'demo_invalid_tcp_header'
+    return 'demo_tcp_payload' if len(frame) > offset + tcp_len else None
+
+
 def sanitize_file(source: Path, dest: Path, *, remove_source: bool = True) -> None:
     if source.resolve() == dest.resolve():
         raise ValueError("source and destination must differ")
@@ -166,7 +199,7 @@ def verify_details(directory: Path) -> dict:
                 for number, (frame, origlen) in enumerate(records, 1):
                     result[kind + '_frames'] += 1
                     if kind == 'network':
-                        reason = _network_failure(frame, origlen)
+                        reason = _demo_failure(frame) if path.name.startswith(('demo-ipv4_', 'demo-ipv6_')) else _network_failure(frame, origlen)
                     else:
                         try:
                             raw = frame[4:]

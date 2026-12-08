@@ -1,0 +1,17 @@
+{
+  "model_path": "data\\models\\p5-demo-lightgbm.joblib",
+  "version": "p5-lightgbm-demo-1796749444",
+  "lightgbm_version": "4.7.0",
+  "training_sessions": 1306,
+  "lookalike_sessions": 60,
+  "calibration_sessions": 279,
+  "qhat": 0.032930593606710024,
+  "isolation_threshold": -0.5864847068470356,
+  "calibration_selection": {
+    "percentile": 0.5,
+    "threshold": -0.5864847068470356,
+    "benign_unknown": 0.0125,
+    "attack_unknown": 0.0
+  },
+  "note": "all lookalikes included in training; prior held-out results do not measure this model"
+}

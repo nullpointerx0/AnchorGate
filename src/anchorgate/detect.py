@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 from collections import Counter
+from dataclasses import replace
+import socket
 import time
 from pathlib import Path
 
@@ -14,12 +16,13 @@ from anchorgate.store import Store
 
 
 class Detector:
-    def __init__(self, model_path: str | Path, store: Store, settings: Settings | None = None, proclog: str | None = None):
+    def __init__(self, model_path: str | Path, store: Store, settings: Settings | None = None, proclog: str | None = None, demo_mode: bool = False):
         self.settings = settings or Settings()
         self.bundle = baseline.load(str(model_path))
         self.settings.window_s = float(self.bundle.get("window_s", self.settings.window_s))
         self.store = store
         self.proclog = proclog
+        self.demo_mode = demo_mode
         # SNI cache across files: a keep-alive connection's ClientHello may be in an earlier pcap.
         self._sni: dict[str, str] = {}
 
@@ -34,6 +37,7 @@ class Detector:
         started = time.perf_counter()
         packets = load_pcaps(paths, self.settings.tls_ports)
         path = str(new_paths[-1])
+        settings = self.settings
         if self.settings.session_key == "process" and not packets.empty:
             import pandas as pd
             from anchorgate.host import attribute_flows, load_proclog
@@ -41,7 +45,14 @@ class Detector:
                 raise ValueError("process detection requires proclog")
             flows = attribute_flows(build_flows(packets), pd.DataFrame(), load_proclog(self.proclog))
             packets = packets.merge(flows[["flow_key", "pid", "process_name"]], on="flow_key", validate="many_to_one")
-        sessions = build_sessions(packets, self.settings)
+            if getattr(self, 'demo_mode', False):
+                from anchorgate.host import attribute_device_packets
+                records = self.store.device_records()
+                packets = attribute_device_packets(packets, records, self.store.devices(), socket.gethostname())
+                endpoints = set(self.settings.ai_endpoints)
+                endpoints.update(f"{r['raddr']}:{r['rport']}" for r in records if r['rport'] == 11434)
+                settings = replace(self.settings, ai_endpoints=sorted(endpoints))
+        sessions = build_sessions(packets, settings)
         preds = baseline.predict(self.bundle, sessions)
         decisions: Counter = Counter()
         n_alerts = 0
@@ -52,6 +63,7 @@ class Detector:
                 "client_ip": row["client_ip"],
                 "process_name": row.get("process_name", ""),
                 "pid": row.get("pid", 0),
+                "device_id": row.get("device_id", ""),
                 "window_start": row["window_start"],
                 "window_end": row["window_end"],
                 "decision": row["decision"],

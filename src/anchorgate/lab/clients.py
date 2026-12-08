@@ -2,7 +2,8 @@
 
 Every request is logged as an anchor (JSONL) so traffic can be labeled exactly.
 Safety rules (see docs/EMULATION_AND_ETHICS.md):
-- Emulators (A, B, C) may only talk to reserved *.test hosts (or localhost). Enforced in code.
+- Emulators use reserved *.test hosts or localhost by default; explicit demo targets
+  are restricted to literal RFC1918 addresses on a directly connected non-VPN subnet.
 - Nothing received is ever executed. "Commands" are logged and discarded.
 - No real credentials are used or stored.
 
@@ -34,13 +35,42 @@ from datetime import datetime, timezone
 from urllib.parse import urlsplit
 
 import httpx
+import ipaddress
 
 LABEL_BY_ROLE = {"benign": "benign", "A": "A", "B": "B", "C": "C", "L": "benign"}
 SAFE_SUFFIXES = (".test", "localhost")
 
 
+def validate_demo_target(value: str) -> str:
+    """Allow loopback or an RFC1918 gateway on a directly connected local subnet."""
+    import psutil
+    try:
+        address = ipaddress.IPv4Address(value)
+    except ValueError as exc:
+        raise ValueError('demo target must be a literal IPv4 address') from exc
+    if address == ipaddress.IPv4Address('127.0.0.1'):
+        return str(address)
+    private = [ipaddress.IPv4Network(s) for s in ('10.0.0.0/8', '172.16.0.0/12', '192.168.0.0/16')]
+    if not any(address in network for network in private):
+        raise ValueError('demo target must be an RFC1918 address')
+    stats = psutil.net_if_stats()
+    for name, addresses in psutil.net_if_addrs().items():
+        if name not in stats or not stats[name].isup or any(x in name.casefold() for x in ('netbird','tailscale','twingate','wireguard','wt0','vethernet','utun')):
+            continue
+        for local in addresses:
+            if local.family != socket.AF_INET or not local.netmask:
+                continue
+            try:
+                network = ipaddress.IPv4Network(f'{local.address}/{local.netmask}', strict=False)
+            except ValueError:
+                continue
+            if address in network and address not in (network.network_address, network.broadcast_address):
+                return str(address)
+    raise ValueError('demo target must be on a directly connected non-VPN subnet')
+
+
 class Lab:
-    def __init__(self, role: str, subtype: str | None = None):
+    def __init__(self, role: str, subtype: str | None = None, target_host: str | None = None):
         if role not in LABEL_BY_ROLE:
             raise SystemExit(f"unknown role {role}")
         self.role = role
@@ -55,17 +85,23 @@ class Lab:
         self.deadline = time.time() + float(rs) if rs else None
         self.mock_mode = "LLM_HOST" in os.environ and "LLM_BASE_URL" not in os.environ
         self.base_url = os.environ.get("LLM_BASE_URL", "http://127.0.0.1:11434/v1").rstrip("/")
+        self.demo_target = validate_demo_target(target_host) if target_host is not None else None
+        if self.demo_target is not None:
+            if os.environ.get('MCP_HOST'):
+                raise SystemExit('demo target mode does not permit MCP_HOST')
+            self.mock_mode = False
+            self.base_url = f'http://{self.demo_target}:11434/v1'
         parsed = urlsplit(self.base_url)
         if parsed.scheme not in ("http", "https") or not parsed.hostname or parsed.username or parsed.password:
             raise SystemExit("invalid LLM_BASE_URL")
         self.model = os.environ.get("LLM_MODEL") or (random.choice(("qwen3:4b", "qwen3:8b")) if role in ("A", "B", "C", "L") else "qwen2.5:3b")
-        if role == "L" and (self.mock_mode or parsed.scheme != "http" or parsed.hostname != "127.0.0.1" or parsed.port != 11434 or os.environ.get("MCP_HOST") or self.model not in ("qwen3:4b", "qwen3:8b")):
+        if role == "L" and (self.mock_mode or parsed.scheme != "http" or parsed.hostname != (self.demo_target or "127.0.0.1") or parsed.port != 11434 or os.environ.get("MCP_HOST") or self.model not in ("qwen3:4b", "qwen3:8b")):
             raise SystemExit("role L requires local Ollama 127.0.0.1:11434, no MCP, and qwen3:4b or qwen3:8b")
         self.use_mcp = self.mock_mode or bool(os.environ.get("MCP_HOST"))
         self.hosts = {
             "llm": os.environ.get("LLM_HOST", "api.mockllm.test") if self.mock_mode else parsed.hostname,
             "mcp": os.environ.get("MCP_HOST", "mcp.mocktools.test"),
-            "upload": os.environ.get("UPLOAD_HOST", "files.mockcdn.test") if self.mock_mode else "127.0.0.1",
+            "upload": os.environ.get("UPLOAD_HOST", "files.mockcdn.test") if self.mock_mode else (self.demo_target or "127.0.0.1"),
         }
         self._guard()
         self.resolve = self._parse_resolve(os.environ.get("ANCHORGATE_RESOLVE", ""))
@@ -97,7 +133,7 @@ class Lab:
 
     # --- setup ----------------------------------------------------------------
     def _guard(self) -> None:
-        unsafe = [h for h in self.hosts.values() if not (h.lower().endswith(".test") or h.lower() in ("localhost", "127.0.0.1", "::1"))]
+        unsafe = [h for h in self.hosts.values() if not (h.lower().endswith(".test") or h.lower() in ("localhost", "127.0.0.1", "::1") or (self.demo_target and h == self.demo_target))]
         if not unsafe:
             return
         if self.role != "benign":
@@ -137,8 +173,9 @@ class Lab:
     def _client(self, host: str) -> httpx.Client:
         # One client per host so each host keeps its own keep-alive connection and SNI.
         if host not in self.clients:
-            transport = httpx.HTTPTransport(verify=self.ctx, local_address=self.bind, retries=1, trust_env=self.role != "L")
-            self.clients[host] = httpx.Client(transport=transport, timeout=60.0, http2=False, trust_env=self.role != "L")
+            trust_env = self.role != 'L' and self.demo_target is None
+            transport = httpx.HTTPTransport(verify=self.ctx, local_address=self.bind, retries=1, trust_env=trust_env)
+            self.clients[host] = httpx.Client(transport=transport, timeout=60.0, http2=False, trust_env=trust_env)
         return self.clients[host]
 
     # --- helpers --------------------------------------------------------------
@@ -154,7 +191,7 @@ class Lab:
     def anchor(self, event: str, host: str, t0: float, t1: float, req_b: int, resp_b: int, lport: int, rport: int) -> None:
         rec = {
             "ts_start": t0, "ts_end": t1, "src_ip": self.src_ip, "actor": self.actor, "label": self.label,
-            "pid": os.getpid(), "model": self.model, "lport": lport, "rport": rport, "event": event, "dst_host": host, "request_bytes": req_b, "response_bytes": resp_b, "run_id": self.run_id,
+            "pid": os.getpid(), "model": self.model, "device_id": socket.gethostname(), "lport": lport, "rport": rport, "event": event, "dst_host": host, "request_bytes": req_b, "response_bytes": resp_b, "run_id": self.run_id,
         }
         if self.role == "L":
             rec["subtype"] = self.subtype
@@ -166,7 +203,7 @@ class Lab:
         if not self.mock_mode and kind == "llm":
             url, headers, ext = self.base_url + path.removeprefix("/v1"), {}, {}
         elif not self.mock_mode and kind == "upload":
-            url, headers, ext = "http://127.0.0.1:18080" + path, {}, {}
+            url, headers, ext = f"http://{self.demo_target or '127.0.0.1'}:18080" + path, {}, {}
         elif host in self.resolve:
             url = f"https://{self.resolve[host]}{path}"
             headers, ext = {"Host": host}, {"sni_hostname": host}
@@ -320,10 +357,10 @@ def run_lookalike(lab: Lab, interval_s: float | None = None, jitter: float = 0.2
                 lab.request("upload", "upload", "POST", "/upload", secrets.token_bytes(upload_size))
         lab.sleep(interval * random.uniform(1 - jitter, 1 + jitter))
 
-def main(role: str, profile: str = "research", params: dict | None = None) -> None:
+def main(role: str, profile: str = "research", params: dict | None = None, target_host: str | None = None) -> None:
     params = dict(params or {})
     subtype = params.pop("subtype", None)
-    lab = Lab(role, subtype=subtype)
+    lab = Lab(role, subtype=subtype, target_host=target_host)
     runners = {"benign": lambda: run_benign(lab, profile), "A": lambda: run_emulator_a(lab, **params), "B": lambda: run_emulator_b(lab, **params), "C": lambda: run_emulator_c(lab, **params), "L": lambda: run_lookalike(lab, **params)}
     try:
         while lab.alive():
