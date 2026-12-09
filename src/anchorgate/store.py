@@ -35,6 +35,11 @@ CREATE TABLE IF NOT EXISTS device_connections (
 );
 CREATE INDEX IF NOT EXISTS idx_device_connection_lookup ON device_connections(laddr,lport,rport,ts);
 CREATE INDEX IF NOT EXISTS idx_device_connection_ts ON device_connections(ts);
+CREATE TABLE IF NOT EXISTS device_runs (
+  device_id TEXT NOT NULL, run_id TEXT NOT NULL, pid INTEGER NOT NULL,
+  role TEXT NOT NULL, start REAL NOT NULL, end REAL NOT NULL,
+  PRIMARY KEY (device_id, run_id)
+);
 """
 
 
@@ -45,7 +50,7 @@ class Store:
         self.conn = sqlite3.connect(str(path), check_same_thread=False)
         self.conn.row_factory = sqlite3.Row
         self.conn.executescript(SCHEMA)
-        for table, column, kind in [('sessions', 'process_name', 'TEXT'), ('sessions', 'pid', 'INTEGER'), ('sessions', 'device_id', 'TEXT'), ('processed_files', 'duration_s', 'REAL')]:
+        for table, column, kind in [('sessions', 'process_name', 'TEXT'), ('sessions', 'pid', 'INTEGER'), ('sessions', 'device_id', 'TEXT'), ('sessions', 'provider', 'TEXT'), ('sessions', 'packet_timeline', 'TEXT'), ('sessions', 'explanation', 'TEXT'), ('sessions', 'iforest_threshold', 'REAL'), ('processed_files', 'duration_s', 'REAL')]:
             existing = {r[1] for r in self.conn.execute(f'PRAGMA table_info({table})')}
             if column not in existing:
                 self.conn.execute(f'ALTER TABLE {table} ADD COLUMN {column} {kind}')
@@ -55,12 +60,13 @@ class Store:
     def upsert_session(self, rec: dict) -> None:
         with self._lock:
             self.conn.execute(
-                "INSERT OR REPLACE INTO sessions (session_id,client_ip,window_start,window_end,decision,top_label,probabilities,prediction_set,outlier_score,model_version,pcap_file,created_at,process_name,pid,device_id) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                "INSERT OR REPLACE INTO sessions (session_id,client_ip,window_start,window_end,decision,top_label,probabilities,prediction_set,outlier_score,model_version,pcap_file,created_at,process_name,pid,device_id,provider,packet_timeline,explanation,iforest_threshold) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
                 (
                     rec["session_id"], rec["client_ip"], rec["window_start"], rec["window_end"],
                     rec["decision"], rec["top_label"], json.dumps(rec["probabilities"]),
                     json.dumps(rec["prediction_set"]), rec["outlier_score"], rec["model_version"],
                     rec.get("pcap_file", ""), time.time(), rec.get("process_name", ""), rec.get("pid", 0), rec.get("device_id", ""),
+                    rec.get('provider','Unknown'), json.dumps(rec.get('packet_timeline',[])), json.dumps(rec.get('explanation',[])), rec.get('iforest_threshold'),
                 ),
             )
             self.conn.commit()
@@ -88,6 +94,8 @@ class Store:
                               (device_id, batch.os, batch.device_ip, now, batch.clock_offset))
             self.conn.executemany('INSERT INTO device_connections VALUES (?,?,?,?,?,?,?,?)',
                 [(device_id, r.ts + batch.clock_offset, r.pid, r.process_name, r.laddr, r.lport, r.raddr, r.rport) for r in batch.records])
+            self.conn.executemany('INSERT OR REPLACE INTO device_runs VALUES (?,?,?,?,?,?)',
+                [(device_id, r.run_id, r.pid, r.role, r.start + batch.clock_offset, r.end + batch.clock_offset) for r in batch.runs])
             self.conn.commit()
 
     def devices(self) -> list[dict]:
@@ -98,6 +106,10 @@ class Store:
         with self._lock:
             return [dict(r) for r in self.conn.execute('SELECT * FROM device_connections ORDER BY ts')]
 
+    def device_runs(self) -> list[dict]:
+        with self._lock:
+            return [dict(r) for r in self.conn.execute('SELECT * FROM device_runs')]
+
     def latest_gateway_ip(self) -> str:
         with self._lock:
             row = self.conn.execute('SELECT raddr FROM device_connections ORDER BY ts DESC LIMIT 1').fetchone()
@@ -107,14 +119,14 @@ class Store:
         return self.conn.execute("SELECT 1 FROM processed_files WHERE path=?", (path,)).fetchone() is not None
 
     def alerts(self, since: float | None = None, decision: str | None = None, limit: int = 100) -> list[dict]:
-        q, args = "SELECT * FROM alerts WHERE 1=1", []
+        q, args = "SELECT alerts.*, sessions.device_id AS device_id, sessions.pid AS pid FROM alerts LEFT JOIN sessions ON alerts.session_id=sessions.session_id WHERE 1=1", []
         if since is not None:
-            q += " AND created_at >= ?"
+            q += " AND alerts.created_at >= ?"
             args.append(since)
         if decision:
-            q += " AND decision = ?"
+            q += " AND alerts.decision = ?"
             args.append(decision)
-        q += " ORDER BY id DESC LIMIT ?"
+        q += " ORDER BY alerts.id DESC LIMIT ?"
         args.append(limit)
         return [dict(r) for r in self.conn.execute(q, args).fetchall()]
 
@@ -137,6 +149,9 @@ class Store:
             d["process_name"] = d.get("process_name") or ""
             d["pid"] = d.get("pid") or 0
             d["device_id"] = d.get("device_id") or ""
+            d['provider'] = d.get('provider') or 'Unknown'
+            d['packet_timeline'] = json.loads(d.get('packet_timeline') or '[]')
+            d['explanation'] = json.loads(d.get('explanation') or '[]')
             d.pop("created_at", None)
             rows.append(d)
         return rows

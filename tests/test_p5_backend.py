@@ -140,7 +140,7 @@ def test_demo_emulator_target_is_same_for_llm_and_sink(tmp_path,monkeypatch):
     assert anchor['device_id']==socket.gethostname() and anchor['model']=='qwen3:4b' and anchor['pid']>0
 
 
-def test_firewall_plan_scopes_allow_and_blocks_other_sources(tmp_path):
+def test_firewall_plan_scopes_allow_and_narrows_block(tmp_path):
     import shutil,subprocess
     executable=shutil.which('powershell') or shutil.which('pwsh')
     if not executable: pytest.skip('PowerShell unavailable')
@@ -148,19 +148,18 @@ def test_firewall_plan_scopes_allow_and_blocks_other_sources(tmp_path):
     target=__import__('pathlib').Path(__file__).resolve().parents[1]/'scripts'/'win'/'demo-firewall-on.ps1'
     script.write_text(r'''
 param($Target)
-function Get-NetAdapter { param($Name,[switch]$IncludeHidden); if($Name) { return [pscustomobject]@{Name='Wi-Fi';InterfaceIndex=7} }; return @([pscustomobject]@{Name='Wi-Fi'},[pscustomobject]@{Name='Ethernet'}) }
-function Get-NetIPAddress { param($InterfaceIndex,$AddressFamily); return [pscustomobject]@{IPAddress='192.168.1.9'} }
-function Get-NetFirewallRule { param($DisplayName,$ErrorAction); if($DisplayName -eq 'Block-Ollama-LAN') {return [pscustomobject]@{DisplayName=$DisplayName}} }
-function New-NetFirewallRule { param($DisplayName,$Direction,$Action,$Protocol,$LocalPort,$RemoteAddress,$InterfaceAlias); Write-Host "RULE $DisplayName $Action $($LocalPort -join ',') $($RemoteAddress -join ',') $($InterfaceAlias -join ',')" }
-function Set-NetFirewallRule { param($DisplayName,$InterfaceAlias); Write-Host "SET $DisplayName $($InterfaceAlias -join ',')" }
-function Remove-NetFirewallRule { process {} }
+function Get-NetAdapter { [CmdletBinding()]param($Name,[switch]$IncludeHidden); return [pscustomobject]@{Name=$Name;InterfaceIndex=7} }
+function Get-NetIPAddress { [CmdletBinding()]param($InterfaceIndex,$AddressFamily); return [pscustomobject]@{IPAddress='192.168.1.9'} }
+function Get-NetFirewallRule { [CmdletBinding()]param($DisplayName); if($DisplayName -eq 'Block-Ollama-LAN') {return [pscustomobject]@{DisplayName=$DisplayName}} }
+function New-NetFirewallRule { [CmdletBinding()]param($DisplayName,$Direction,$Action,$Protocol,$LocalPort,$RemoteAddress,$Profile); Write-Host "RULE $DisplayName $Action $($LocalPort -join ',') $($RemoteAddress -join ',') $Profile" }
+function Set-NetFirewallRule { [CmdletBinding()]param($DisplayName,$InterfaceAlias); Write-Host "SET $DisplayName $($InterfaceAlias -join ',')" }
+function Remove-NetFirewallRule { [CmdletBinding()]param(); process {} }
 & $Target -Subnet '192.168.1.0/24' -InterfaceAlias 'Wi-Fi'
 ''',encoding='utf8')
     result=subprocess.run([executable,'-NoProfile','-NonInteractive','-File',str(script),str(target)],capture_output=True,text=True,timeout=30)
     assert result.returncode==0, result.stdout+result.stderr
-    assert 'RULE AnchorGate Demo Allow Allow 11434,18080,8080 192.168.1.0/24 Wi-Fi' in result.stdout
-    assert '0.0.0.0-192.168.0.255,192.168.2.0-255.255.255.255,::/0' in result.stdout
-    assert 'SET Block-Ollama-LAN Ethernet' in result.stdout
+    assert 'RULE AnchorGate Demo Allow Allow 11434,18080,8080 192.168.1.0/24 Any' in result.stdout
+    assert 'SET Block-Ollama-LAN Ethernet,Ethernet 2' in result.stdout
 
 
 def test_logger_posts_corrected_clock_and_only_gateway_connections(monkeypatch):
@@ -206,9 +205,9 @@ def test_firewall_off_restores_block_and_removes_demo_rules(tmp_path):
     script=tmp_path/'off-mock.ps1'
     script.write_text(r'''
 param($Target)
-function Get-NetFirewallRule { param($DisplayName,$ErrorAction); return [pscustomobject]@{DisplayName=$DisplayName} }
-function Set-NetFirewallRule { param($DisplayName,$InterfaceAlias); Write-Host "SET $DisplayName $InterfaceAlias" }
-function Remove-NetFirewallRule { process { Write-Host "REMOVE $($_.DisplayName)" } }
+function Get-NetFirewallRule { [CmdletBinding()]param($DisplayName); return [pscustomobject]@{DisplayName=$DisplayName} }
+function Set-NetFirewallRule { [CmdletBinding()]param($DisplayName,$InterfaceAlias); Write-Host "SET $DisplayName $InterfaceAlias" }
+function Remove-NetFirewallRule { [CmdletBinding()]param([Parameter(ValueFromPipeline=$true)]$InputObject); process { Write-Host "REMOVE $($InputObject.DisplayName)" } }
 & $Target
 ''',encoding='utf8')
     result=subprocess.run([executable,'-NoProfile','-NonInteractive','-File',str(script),str(target)],capture_output=True,text=True,timeout=30)
@@ -216,3 +215,74 @@ function Remove-NetFirewallRule { process { Write-Host "REMOVE $($_.DisplayName)
     assert 'SET Block-Ollama-LAN Any' in result.stdout
     for name in ['AnchorGate Demo Allow','AnchorGate Demo Block Outside','AnchorGate Demo Block Other Interfaces']:
         assert f'REMOVE {name}' in result.stdout
+
+
+def test_firewall_failure_has_nonzero_exit_and_no_success_message(tmp_path):
+    import shutil,subprocess
+    executable=shutil.which('powershell') or shutil.which('pwsh')
+    if not executable: pytest.skip('PowerShell unavailable')
+    target=__import__('pathlib').Path(__file__).resolve().parents[1]/'scripts'/'win'/'demo-firewall-on.ps1'
+    script=tmp_path/'failure-mock.ps1'
+    script.write_text(r'''
+param($Target)
+function Get-NetAdapter { [CmdletBinding()]param($Name); return [pscustomobject]@{Name=$Name;InterfaceIndex=7} }
+function Get-NetIPAddress { [CmdletBinding()]param($InterfaceIndex,$AddressFamily); return [pscustomobject]@{IPAddress='192.168.1.9'} }
+function Get-NetFirewallRule { [CmdletBinding()]param($DisplayName); if($DisplayName -eq 'Block-Ollama-LAN') {return [pscustomobject]@{DisplayName=$DisplayName}} }
+function New-NetFirewallRule { [CmdletBinding()]param($DisplayName,$Direction,$Action,$Protocol,$LocalPort,$RemoteAddress,$Profile); Write-Error 'synthetic firewall failure' }
+function Set-NetFirewallRule { [CmdletBinding()]param($DisplayName,$InterfaceAlias); Write-Host "SET $InterfaceAlias" }
+function Remove-NetFirewallRule { [CmdletBinding()]param([Parameter(ValueFromPipeline=$true)]$InputObject); process {} }
+& $Target -Subnet '192.168.1.0/24' -InterfaceAlias 'Wi-Fi'
+''',encoding='utf8')
+    result=subprocess.run([executable,'-NoProfile','-NonInteractive','-File',str(script),str(target)],capture_output=True,text=True,timeout=30)
+    assert result.returncode!=0
+    assert 'synthetic firewall failure' in result.stderr
+    assert 'Demo firewall enabled' not in result.stdout
+    assert 'SET Any' in result.stdout
+
+
+def test_expected_remote_run_is_device_and_pid_specific(tmp_path):
+    db=tmp_path/'expected.sqlite'; app=create_app(str(db),None,str(tmp_path),watch=False)
+    client=TestClient(app,client=('192.168.1.2',1234))
+    batch={'os':'Linux','device_ip':'192.168.1.2','clock_offset':2,'records':[], 'runs':[{'run_id':'r1','pid':7,'role':'A','start':100,'end':160}]}
+    assert client.post('/api/v1/devices/nebula/proclog',json=batch).status_code==200
+    store=Store(db)
+    for device,pid in [('nebula',7),('other',7),('nebula',8)]:
+        rec=dict(session_id=f'{device}-{pid}',device_id=device,pid=pid,process_name='python',client_ip='192.168.1.2',window_start=110,window_end=120,decision='A',top_label='A',probabilities={'A':1},prediction_set=['A'],outlier_score=0,model_version='test')
+        store.upsert_session(rec); store.add_alert(rec,'high','test')
+    rows=client.get('/api/v1/sessions').json(); expected={r['session_id']:r['expected'] for r in rows}
+    assert expected=={'nebula-7':True,'other-7':False,'nebula-8':False}
+
+
+def test_contribution_explanations_cover_all_features():
+    import numpy as np
+    from anchorgate.dashboard_data import FEATURE_NAMES, explain
+    from anchorgate.features.sessions import FEATURE_COLUMNS
+    assert set(FEATURE_NAMES)==set(FEATURE_COLUMNS)
+    class Model:
+        booster_=True
+        def predict(self,X,pred_contrib):
+            assert list(X.columns)==FEATURE_COLUMNS and pred_contrib
+            vals=np.zeros((1,2*(len(FEATURE_COLUMNS)+1)))
+            vals[0,0]=2; vals[0,1]=-3; vals[0,2]=1
+            return vals
+    bundle={'clf':Model(),'features':FEATURE_COLUMNS,'classes':['A','B'],'version':'test'}
+    explanations=explain(bundle,{key:1 for key in FEATURE_COLUMNS},'A')
+    assert [v['feature'] for v in explanations]==['n_flows','n_packets','n_sni']
+    assert 'weighs against A' in explanations[0]['text'] and 'supports A' in explanations[1]['text']
+
+
+def test_prediction_passes_named_columns_to_both_models():
+    import numpy as np
+    import pandas as pd
+    from anchorgate.models.baseline import predict
+    class Classifier:
+        def predict_proba(self, x):
+            assert isinstance(x, pd.DataFrame) and list(x.columns) == ['f']
+            return np.array([[0.9, 0.1]])
+    class Forest:
+        def score_samples(self, x):
+            assert isinstance(x, pd.DataFrame) and list(x.columns) == ['f']
+            return np.array([0.0])
+    bundle = {'features':['f'], 'classes':['benign','A'], 'clf':Classifier(),
+              'iforest':Forest(), 'qhat':0.2, 'iforest_threshold':-1}
+    assert predict(bundle, pd.DataFrame([{'session_id':'s', 'f':2}])).iloc[0].decision == 'benign'

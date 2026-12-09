@@ -55,7 +55,7 @@ def train(labeled: pd.DataFrame, alpha: float = 0.1, seed: int = 0) -> tuple[dic
     if len(present) < 2:
         raise ValueError(f"need at least 2 classes with labeled sessions, got {present}")
     tr, ca, te = chrono_split(df, seed=seed)
-    Xtr, Xca, Xte = (x[FEATURE_COLUMNS].to_numpy(dtype=float) for x in (tr, ca, te))
+    Xtr, Xca, Xte = (x[FEATURE_COLUMNS].astype(float) for x in (tr, ca, te))
     # Small lab runs have few sessions; shrink the leaf size so trees can still split.
     leaf = int(max(2, min(20, len(tr) // 10)))
     clf = HistGradientBoostingClassifier(max_iter=200, learning_rate=0.1, min_samples_leaf=leaf, random_state=seed)
@@ -94,7 +94,7 @@ def predict(bundle: dict, sessions: pd.DataFrame) -> pd.DataFrame:
     """Return one row per session with decision, top_label, probabilities, prediction_set, outlier_score."""
     if sessions.empty:
         return pd.DataFrame(columns=["session_id", "decision", "top_label", "probabilities", "prediction_set", "outlier_score"])
-    X = sessions[bundle["features"]].to_numpy(dtype=float)
+    X = sessions[bundle["features"]].astype(float)
     probs = bundle["clf"].predict_proba(X)
     classes = bundle["classes"]
     sets = conformal.prediction_sets(probs, bundle["qhat"])

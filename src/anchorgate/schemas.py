@@ -39,11 +39,27 @@ class DeviceConnection(BaseModel):
         return value
 
 
+class DeviceRun(BaseModel):
+    run_id: str = Field(min_length=1, max_length=128)
+    pid: int = Field(gt=0)
+    role: Literal['A', 'B', 'C', 'L']
+    start: float
+    end: float
+
+    @field_validator('start', 'end')
+    @classmethod
+    def finite_time(cls, value: float) -> float:
+        if not math.isfinite(value):
+            raise ValueError('timestamp must be finite')
+        return value
+
+
 class DeviceBatch(BaseModel):
     os: str = Field(min_length=1, max_length=64)
     device_ip: str
     clock_offset: float
     records: list[DeviceConnection] = Field(max_length=10000)
+    runs: list[DeviceRun] = Field(default_factory=list, max_length=10000)
 
     @field_validator('device_ip')
     @classmethod
@@ -90,6 +106,11 @@ class Anchor(BaseModel):
 
 class SessionPrediction(BaseModel):
     device_id: str = ""
+    expected: bool = False
+    provider: str = 'Unknown'
+    packet_timeline: list[dict] = Field(default_factory=list)
+    explanation: list[dict] = Field(default_factory=list)
+    iforest_threshold: float | None = None
     process_name: str = ""
     pid: int = 0
     session_id: str

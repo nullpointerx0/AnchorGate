@@ -7,6 +7,8 @@ import platform
 import re
 import socket
 import time
+import json
+from pathlib import Path
 from collections import defaultdict
 from types import SimpleNamespace
 import httpx
@@ -73,7 +75,39 @@ def source_ip(gateway: str) -> str:
         return sock.getsockname()[0]
 
 
-def run(gateway: str, api_port: int = 8080, interval: float = 1.0) -> None:
+def demo_runs(anchor_dir: str, device: str, now: float) -> list[dict]:
+    """Send run-window metadata only; anchors never affect detection or features."""
+    runs = {}
+    for path in Path(anchor_dir).glob('*.jsonl'):
+        try:
+            with path.open(encoding='utf-8') as fh:
+                for line in fh:
+                    try:
+                        row=json.loads(line)
+                        actor=str(row.get('actor','')); role=actor.removeprefix('lab-')
+                        if row.get('device_id')!=device or role not in ('A','B','C','L') or not row.get('pid') or not row.get('run_id'):
+                            continue
+                        key=(str(row['run_id']),int(row['pid']),role)
+                        start,end=float(row['ts_start']),float(row['ts_end'])
+                        if key not in runs: runs[key]=[start,end]
+                        else: runs[key]=[min(runs[key][0],start),max(runs[key][1],end)]
+                    except (ValueError,TypeError,KeyError):
+                        continue
+        except OSError:
+            continue
+    result=[]
+    for (run_id,pid,role),(start,end) in runs.items():
+        try:
+            proc=psutil.Process(pid)
+            if proc.is_running() and proc.create_time() <= start:
+                start=proc.create_time(); end=max(end,now)
+        except (psutil.NoSuchProcess,psutil.AccessDenied):
+            pass
+        result.append(dict(run_id=run_id,pid=pid,role=role,start=start,end=end))
+    return result
+
+
+def run(gateway: str, api_port: int = 8080, interval: float = 1.0, anchors_dir: str | None = None) -> None:
     ip = ipaddress.ip_address(gateway)
     if interval <= 0: raise ValueError('interval must be positive')
     endpoint = f'http://[{ip}]:{api_port}' if ip.version == 6 else f'http://{ip}:{api_port}'
@@ -85,10 +119,12 @@ def run(gateway: str, api_port: int = 8080, interval: float = 1.0) -> None:
                     before = time.time(); response = client.get(endpoint+'/api/v1/time'); after = time.time()
                     response.raise_for_status(); offset = clock_offset(float(response.json()['unix_time']), before, after)
                     last_sync = time.monotonic()
-                observed = batches(str(ip),time.time(),_connections(system))
+                now=time.time()
+                observed = batches(str(ip),now,_connections(system))
                 if not observed: observed = {source_ip(str(ip)): []}
+                runs = demo_runs(anchors_dir,device,now) if anchors_dir else []
                 for local_ip, records in observed.items():
-                    response=client.post(f'{endpoint}/api/v1/devices/{device}/proclog',json={'os':system,'device_ip':local_ip,'clock_offset':offset,'records':records})
+                    response=client.post(f'{endpoint}/api/v1/devices/{device}/proclog',json={'os':system,'device_ip':local_ip,'clock_offset':offset,'records':records,'runs':runs})
                     response.raise_for_status()
             except (httpx.HTTPError,OSError,ValueError) as exc:
                 print(f'[device-logger] {type(exc).__name__}: {exc}',flush=True)

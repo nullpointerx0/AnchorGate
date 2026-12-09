@@ -258,6 +258,10 @@ Use `hostname` on nebula for the exact device name; omit `--anchors` if no copy 
 
 On a teammate using OpenCode, configure only that project or worktree with `opencode.json` provider `ollama` using `@ai-sdk/openai-compatible`, `options.baseURL` = `http://<gateway-ip>:11434/v1`, and a model entry for `qwen3:4b` (or `qwen3:8b`). Run OpenCode with `--model ollama/qwen3:4b` and the device logger alongside it.
 
+The dashboard refreshes every five seconds. To show expected badges for remote emulator sessions, give the remote device logger `--anchors` pointing to the directory used by `ANCHORGATE_ANCHOR_DIR`. Older predictions may not include packet timelines or explanations. LightGBM demo predictions include class-specific feature contributions; HistGradientBoosting remains selectable but does not provide them.
+
+Run the firewall scripts in elevated PowerShell. The on script allows inbound 11434, 18080 and 8080 from the given private subnet on all profiles, then limits `Block-Ollama-LAN` to `Ethernet` and `Ethernet 2` by default. Override `-BlockedInterfaceAlias` if the non-demo interfaces have different names. The script validates interfaces and fails on errors; run the off script first if a demo allow rule exists. Off restores the block to Any and removes current and legacy AnchorGate demo rules. Automated tests mock the firewall; they do not change system rules.
+
 Example project-local `opencode.json` on the Windows teammate (replace the sample IP):
 
 ```json

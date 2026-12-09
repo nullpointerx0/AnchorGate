@@ -57,7 +57,10 @@ class Detector:
         decisions: Counter = Counter()
         n_alerts = 0
         merged = sessions.merge(preds, on="session_id") if not sessions.empty else sessions
+        from anchorgate.dashboard_data import explain, group_packets, provider, timeline
+        packet_groups = group_packets(packets, settings.window_s)
         for row in merged.to_dict("records"):
+            subset = packet_groups.get(row['session_id'], packets.iloc[0:0])
             rec = {
                 "session_id": row["session_id"],
                 "client_ip": row["client_ip"],
@@ -73,6 +76,10 @@ class Detector:
                 "outlier_score": row["outlier_score"],
                 "model_version": self.version,
                 "pcap_file": str(path),
+                'provider': provider(subset),
+                'packet_timeline': timeline(subset, row['window_start']),
+                'explanation': explain(self.bundle, row, row['top_label']) if 'clf' in self.bundle else [],
+                'iforest_threshold': self.bundle.get('iforest_threshold'),
             }
             self.store.upsert_session(rec)
             decisions[row["decision"]] += 1

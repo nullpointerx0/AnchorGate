@@ -279,6 +279,10 @@ Collection restarts a stopped agent up to five times; stopped proclog, sink and 
 
 ### P5a demo devices
 
+The dashboard polls every five seconds. Session responses include the provider, a packet-metadata timeline, isolation threshold, and, for supported LightGBM models, three class-specific feature contributions. Direction comparisons use the demo training medians; older stored sessions can lack these fields. `?at=<unix-time>` opens a visibly marked historical review.
+
+For expected badges on remote emulator incidents, run the device logger with `--anchors <local-anchor-directory>`. It sends only run ID, role, PID and run times; matching uses device, PID and time. Markers do not affect sessions, features or classification. If a process has already exited, anchor timestamps bound the marker and can omit trailing quiet time. Ingest is unauthenticated and intended only for the trusted demo subnet.
+
 `anchorgate device-logger --gateway <gateway-ip> [--api-port 8080] [--interval 1]` polls connections directed to the gateway on 11434 or 18080, synchronizes its clock against `GET /api/v1/time`, and posts metadata to `POST /api/v1/devices/{device_id}/proclog`. The batch carries OS, source IP, clock offset and connection metadata; the gateway verifies source-IP consistency and corrects record timestamps before storing. `GET /api/v1/devices` returns gateway and registered devices. `anchorgate serve --demo --proclog data/proclog ...` groups by device and PID; `anchorgate sink --demo` listens on all available interfaces. Demo mode does not authenticate devices: restrict the API to the trusted demo subnet with the firewall scripts.
 
 `anchorgate lab-client --role A --target-host <gateway-ip>` uses the selected gateway for Ollama and sink. Explicit remote demo targets must be literal RFC1918 IPv4 addresses on a directly connected non-VPN subnet; proxies and MCP are disabled for that mode. Legacy localhost and `.test` defaults remain. Anchors include hostname, PID and model.

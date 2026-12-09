@@ -289,7 +289,7 @@ def cmd_sink(a):
 
 def cmd_device_logger(a):
     from anchorgate.device_logger import run
-    run(a.gateway, a.api_port, a.interval)
+    run(a.gateway, a.api_port, a.interval, a.anchors)
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -323,6 +323,7 @@ def build_parser() -> argparse.ArgumentParser:
     c.add_argument('--gateway', required=True, help='gateway IP address')
     c.add_argument('--api-port', type=int, default=8080)
     c.add_argument('--interval', type=float, default=1.0)
+    c.add_argument('--anchors', help='optional local demo anchors for expected-run badges only')
     c.set_defaults(fn=cmd_device_logger)
 
     c = sub.add_parser("proclog", help="log new TCP connections")

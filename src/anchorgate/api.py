@@ -47,6 +47,8 @@ def create_app(db_path: str, model_path: str | None, pcap_dir: str, watch: bool 
             raise HTTPException(status_code=422, detail='invalid device id')
         if any(record.laddr != batch.device_ip for record in batch.records):
             raise HTTPException(status_code=422, detail='connection source does not match device IP')
+        if any(run.end < run.start for run in batch.runs):
+            raise HTTPException(status_code=422, detail='run ends before it starts')
         if request.client:
             try:
                 sender = str(ip_address(request.client.host))
@@ -89,15 +91,16 @@ def create_app(db_path: str, model_path: str | None, pcap_dir: str, watch: bool 
                             runs[row["run_id"]] = row
                     except (ValueError, KeyError):
                         continue
-        return list(runs.values())
+        return list(runs.values()) + store.device_runs()
 
     def _expected(alert, runs):
-        return any(alert["window_start"] <= r.get("end", r["start"] + r.get("planned_seconds", 0)) and alert["window_end"] >= r["start"] for r in runs)
+        return any(alert["window_start"] <= r.get("end", r["start"] + r.get("planned_seconds", 0)) and alert["window_end"] >= r["start"]
+                   and (not r.get('device_id') or (r['device_id']==alert.get('device_id') and r.get('pid')==alert.get('pid'))) for r in runs)
 
     @app.get("/api/v1/metrics", response_model=Metrics)
     def metrics():
         runs = _runs()
-        alerts = [dict(r) for r in store.conn.execute("SELECT alerts.*, sessions.pid AS process_pid FROM alerts LEFT JOIN sessions ON alerts.session_id = sessions.session_id").fetchall()]
+        alerts = [dict(r) for r in store.conn.execute("SELECT alerts.*, sessions.pid AS process_pid, sessions.pid AS pid, sessions.device_id AS device_id FROM alerts LEFT JOIN sessions ON alerts.session_id = sessions.session_id").fetchall()]
         expected = sum(_expected(a, runs) for a in alerts)
         detected = sum(any(_expected(a, [run]) and a.get("process_pid") == run.get("pid") and a.get("decision") in ("A", "B", "C") for a in alerts) for run in runs)
         counts = {r[0]: r[1] for r in store.conn.execute("SELECT decision, COUNT(*) FROM sessions GROUP BY decision")}
@@ -110,11 +113,7 @@ def create_app(db_path: str, model_path: str | None, pcap_dir: str, watch: bool 
 
     @app.get("/", response_class=HTMLResponse)
     def dashboard():
-        return """<!doctype html><html><head><meta charset="utf-8"><title>AnchorGate</title></head><body>
-<h1>AnchorGate</h1><h2>Status</h2><pre id="status"></pre><h2>Last hour decisions</h2><pre id="decisions"></pre>
-<h2>Latest per process</h2><pre id="processes"></pre><h2>Alerts (expected marked)</h2><pre id="alerts"></pre>
-<h2>Metrics and processing time per pcap</h2><pre id="metrics"></pre><script>
-async function refresh(){let [st,ss,aa,mm]=await Promise.all(['/api/v1/status','/api/v1/sessions?limit=1000','/api/v1/alerts?limit=1000','/api/v1/metrics'].map(x=>fetch(x).then(r=>r.json())));let d={},p={};ss.filter(x=>x.window_start>Date.now()/1000-3600).forEach(x=>{d[x.decision]=(d[x.decision]||0)+1;if(!p[x.process_name])p[x.process_name]=x});for(let [id,v] of Object.entries({status:st,decisions:d,processes:p,alerts:aa,metrics:mm}))document.getElementById(id).textContent=JSON.stringify(v,null,2)}refresh();setInterval(refresh,5000)</script></body></html>"""
+        return (Path(__file__).parent / 'static' / 'dashboard.html').read_text(encoding='utf-8')
 
     @app.get("/api/v1/health", response_model=Health)
     def health():
@@ -147,7 +146,9 @@ async function refresh(){let [st,ss,aa,mm]=await Promise.all(['/api/v1/status','
 
     @app.get("/api/v1/sessions", response_model=list[SessionPrediction])
     def sessions(client_ip: str | None = None, limit: int = Query(100, ge=1, le=1000)):
-        return store.sessions(client_ip, limit)
+        runs = _runs()
+        alert_by_session = {a['session_id']: a for a in store.alerts(limit=1000)}
+        return [dict(row, expected=_expected(alert_by_session[row['session_id']], runs) if row['session_id'] in alert_by_session else False) for row in store.sessions(client_ip, limit)]
 
     @app.post("/api/v1/detect", response_model=DetectResponse)
     def detect(req: DetectRequest):
