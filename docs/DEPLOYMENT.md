@@ -219,7 +219,7 @@ In an **Administrator PowerShell**, from the project root, enable the narrow fir
 .\scripts\win\demo-firewall-on.ps1 -Subnet "192.168.1.0/24" -InterfaceAlias "Wi-Fi"
 ```
 
-The script also scopes TCP 8080 for logger API traffic. It requires exactly one existing `Block-Ollama-LAN` rule, blocks traffic outside the supplied subnet, and does not authenticate clients inside it. When finished, in the same elevated shell run:
+The script also scopes TCP 8080 for logger API traffic. It requires exactly one existing `Block-Ollama-LAN` rule and does not authenticate clients inside the demo subnet. It creates a subnet-scoped allow rule and narrows `Block-Ollama-LAN` to the configured non-demo interfaces; it does not create a separate block rule for other sources on the demo interface. Other firewall rules also affect effective access. When finished, in the same elevated shell run:
 
 ```powershell
 .\scripts\win\demo-firewall-off.ps1

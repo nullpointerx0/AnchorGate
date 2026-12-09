@@ -279,6 +279,8 @@ Collection restarts a stopped agent up to five times; stopped proclog, sink and 
 
 ### P5a demo devices
 
+`scripts/win/demo-start.ps1 -Subnet <cidr> -InterfaceAlias <name>` starts the gateway demo after checking Ollama on the selected interface. It prints the administrator firewall command without executing it. `demo-stop.ps1` requests capture shutdown and final sanitization before stopping the remaining children. `demo-check.ps1` reports firewall, model, dashboard and free-space checks. Device launchers in `scripts/` (sh) and `scripts/win/` (PowerShell) run the logger with the same anchor directory as the client; see `docs/DEMO.md`.
+
 The dashboard polls every five seconds. Session responses include the provider, a packet-metadata timeline, isolation threshold, and, for supported LightGBM models, three class-specific feature contributions. Direction comparisons use the demo training medians; older stored sessions can lack these fields. `?at=<unix-time>` opens a visibly marked historical review.
 
 For expected badges on remote emulator incidents, run the device logger with `--anchors <local-anchor-directory>`. It sends only run ID, role, PID and run times; matching uses device, PID and time. Markers do not affect sessions, features or classification. If a process has already exited, anchor timestamps bound the marker and can omit trailing quiet time. Ingest is unauthenticated and intended only for the trusted demo subnet.

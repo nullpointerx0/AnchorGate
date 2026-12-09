@@ -1,0 +1,56 @@
+# AnchorGate demo
+
+Use a network whose participants agreed to capture. Gateway and devices share a private LAN; there is no exit node. The examples use Wi-Fi, gateway `192.168.1.9`, subnet `192.168.1.0/24`: verify both addresses before starting. The demo API is unauthenticated, so use only a trusted subnet. The demo model includes look-alike evaluation holdouts; do not interpret demo performance as a held-out evaluation.
+
+## Setup
+
+1. Connect all devices to the hotspot or trusted LAN. On the Windows gateway run `Get-NetIPAddress -InterfaceAlias Wi-Fi -AddressFamily IPv4` to verify the address. Install the project environment, Npcap/Wireshark and the demo model; install qwen3:4b and qwen3:8b beforehand.
+2. Start Ollama listening on the LAN in a separate normal PowerShell: `$env:OLLAMA_HOST='0.0.0.0:11434'; ollama serve`. If another Ollama instance already owns the port, stop it first. Do not expose this service on an untrusted network.
+3. In Administrator PowerShell, at the repo root, run `./scripts/win/demo-firewall-on.ps1 -Subnet '192.168.1.0/24' -InterfaceAlias 'Wi-Fi'`. The default block aliases are `Ethernet` and `Ethernet 2`; specify `-BlockedInterfaceAlias` if these differ. Verify the firewall change before proceeding.
+4. In normal PowerShell run `./scripts/win/demo-start.ps1 -Subnet '192.168.1.0/24' -InterfaceAlias 'Wi-Fi'`. It prints the firewall command but does not run it, checks Ollama via the selected interface, starts the logger, sink, server and capture, then opens the dashboard. It prints the database path. Run `./scripts/win/demo-check.ps1 -Subnet '192.168.1.0/24' -InterfaceAlias 'Wi-Fi'` and resolve any FAIL. The check asks each model for a short answer, which can take time.
+5. Set the device's project-local OpenCode provider base URL to `http://192.168.1.9:11434/v1`, as in DEPLOYMENT.md. On the device, run scripts from the project checkout; they start their own logger and print their own anchor directory. Allow a few seconds between launches.
+
+```powershell
+# Windows device, separate terminals:
+.\scripts\win\demo-benign.ps1 -Gateway 192.168.1.9
+.\scripts\win\demo-attack-a.ps1 -Gateway 192.168.1.9
+.\scripts\win\demo-lookalike.ps1 -Gateway 192.168.1.9
+```
+
+```sh
+# macOS/Linux device, separate terminals:
+sh scripts/demo-benign.sh 192.168.1.9
+sh scripts/demo-attack-a.sh 192.168.1.9 600
+sh scripts/demo-lookalike.sh 192.168.1.9 600
+```
+
+The scripts also include `demo-attack-b` and `demo-attack-c`. The logger reads the same anchor directory as its emulator and sends only expected-run metadata, never labels to the classifier. The benign script requires OpenCode already configured for the gateway; it does not write configuration. Each logger stops when its client exits.
+
+## During the demo
+
+Say: “Each row groups one program on one device over a 60-second window. AnchorGate sees packet sizes and timing, not the contents. We wait for a window and capture rotation before a verdict appears.” Select the remote device, open an incident's More row and explain the isolation result, conformal set, feature contributions and packet timeline. Expected badges identify emulator windows; they do not hide alerts.
+
+## Stop and fallback
+
+Stop the device scripts with Ctrl+C. On the gateway run `./scripts/win/demo-stop.ps1`; it stops capture with final sanitization and then the other demo processes. In elevated PowerShell run `./scripts/win/demo-firewall-off.ps1`. Stop the temporary Ollama server and restore its normal binding. The dashboard also supports the gateway alone: run a local client against 127.0.0.1 while the gateway is started; its existing loopback capture and process log produce sessions. If the hotspot is unavailable, use a trusted Ethernet LAN or test on the gateway alone. Remote expected badges require the device logger to run with `--anchors`.
+
+## Home LAN shift check (1 hour)
+
+Use the setup above on the gateway. In four nebula terminals from its project root, substitute the gateway IP and run:
+
+```sh
+sh scripts/demo-attack-a.sh 192.168.1.9 3600
+sh scripts/demo-attack-b.sh 192.168.1.9 3600
+sh scripts/demo-attack-c.sh 192.168.1.9 3600
+sh scripts/demo-lookalike.sh 192.168.1.9 3600
+```
+
+Record each printed anchor directory and `hostname`. After the clients finish, wait at least 75 seconds for capture rotation and detection. Copy their JSONL files to a new gateway directory `data/p5-shift-anchors` using your usual LAN transfer; do not overwrite files with the same name (rename each copied file if needed). On the gateway, record the database printed by demo-start and run:
+
+```powershell
+.\scripts\win\demo-stop.ps1
+.\.venv\Scripts\anchorgate.exe verify-no-payload --pcap-dir data/pcap
+.\.venv\Scripts\python.exe scripts/p5_lan_report.py --db 'data/demo-active/<printed-database>.sqlite' --device '<nebula-hostname>' --anchors data/p5-shift-anchors
+```
+
+The report labels only sessions overlapping copied anchors; other sessions remain unlabeled in this report. It uses the latest clock offset as an approximation. Compare per-class verdicts with the loopback evaluation in `results/p4/RESULTS.md`; do not retrain on the LAN data without a separate decision. Copy the report output and verifier result for review.

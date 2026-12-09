@@ -1,0 +1,48 @@
+param(
+    [Parameter(Mandatory=$true)][string]$Subnet,
+    [Parameter(Mandatory=$true)][string]$InterfaceAlias
+)
+$ErrorActionPreference='Stop'
+$root=(Resolve-Path (Join-Path $PSScriptRoot '../..')).Path
+Set-Location $root
+$cli=Join-Path $root '.venv/Scripts/anchorgate.exe'
+$adapter=Get-NetAdapter -Name $InterfaceAlias -ErrorAction Stop
+if ($adapter.Status -ne 'Up') { throw "Interface $InterfaceAlias is not connected." }
+$ip=Get-NetIPAddress -InterfaceIndex $adapter.InterfaceIndex -AddressFamily IPv4 | Where-Object { $_.IPAddress -notlike '169.254.*' } | Select-Object -First 1 -ExpandProperty IPAddress
+if (-not $ip) { throw 'The chosen interface has no IPv4 address.' }
+Write-Host "[demo] Admin firewall command (run separately in elevated PowerShell):"
+Write-Host ".\scripts\win\demo-firewall-on.ps1 -Subnet `"$Subnet`" -InterfaceAlias `"$InterfaceAlias`""
+try { $null=Invoke-RestMethod -Uri "http://${ip}:11434/api/tags" -TimeoutSec 5 -Proxy $null } catch { throw "Ollama is not reachable at http://${ip}:11434 on the chosen interface. Start it listening on 0.0.0.0:11434. $($_.Exception.Message)" }
+$stateDir=Join-Path $root 'data/demo-active'
+if (Test-Path (Join-Path $stateDir 'state.json')) { throw 'A demo state file already exists. Run demo-stop.ps1 before starting another demo.' }
+New-Item -ItemType Directory -Force $stateDir | Out-Null
+$stopFile=Join-Path $stateDir 'capture.stop'
+if (Test-Path $stopFile) { Remove-Item -LiteralPath $stopFile }
+$jobs=@()
+function Start-DemoJob($name,$exe,$argList) {
+    $job=Start-Process -FilePath $exe -ArgumentList $argList -WorkingDirectory $root -WindowStyle Hidden -PassThru -RedirectStandardOutput (Join-Path $stateDir "$name.out.log") -RedirectStandardError (Join-Path $stateDir "$name.err.log")
+    $script:jobs+=@{name=$name;pid=$job.Id;start=$job.StartTime.ToUniversalTime().ToString('o')}
+}
+try {
+    $db=Join-Path $stateDir ('demo-'+(Get-Date -Format 'yyyyMMdd-HHmmss')+'.sqlite')
+    Start-DemoJob 'proclog' $cli @('proclog','--out','data/proclog','--interval','0.25')
+    Start-DemoJob 'sink' $cli @('sink','--demo')
+    Start-DemoJob 'serve' $cli @('serve','--db',"`"$db`"",'--pcap-dir','data/pcap','--proclog','data/proclog','--demo','--only-new')
+    $ready=$false
+    for ($i=0; $i -lt 30; $i++) { try { $null=Invoke-WebRequest 'http://127.0.0.1:8080/' -UseBasicParsing -TimeoutSec 2 -Proxy $null; $ready=$true; break } catch { Start-Sleep -Seconds 1 } }
+    if (-not $ready) { throw 'Dashboard did not start; inspect data/demo-active/serve.err.log.' }
+    $status=Invoke-RestMethod 'http://127.0.0.1:8080/api/v1/status' -TimeoutSec 5 -Proxy $null
+    if (-not $status.model_loaded) { throw 'Dashboard has no model loaded; inspect data/demo-active/serve.err.log.' }
+    $capture=Join-Path $PSScriptRoot 'capture.ps1'
+    Start-DemoJob 'capture' 'powershell.exe' @('-NoProfile','-ExecutionPolicy','Bypass','-File',"`"$capture`"",'-NetworkInterface',"`"$InterfaceAlias`"",'-LoopbackInterface','"Adapter for loopback traffic capture"','-Demo','-StopFile',"`"$stopFile`"")
+    Start-Sleep -Seconds 3
+    foreach ($job in $jobs) { if (-not (Get-Process -Id $job.pid -ErrorAction SilentlyContinue)) { throw "$($job.name) stopped during startup; inspect its log." } }
+    @{ jobs=$jobs; stop_file=$stopFile; database=$db; gateway_ip=$ip } | ConvertTo-Json -Depth 5 | Set-Content -Encoding UTF8 (Join-Path $stateDir 'state.json')
+    Write-Host "[demo] Gateway: $ip; database: $db; logs: $stateDir"
+    Start-Process 'http://127.0.0.1:8080/'
+} catch {
+    New-Item -ItemType File -Force $stopFile | Out-Null
+    foreach ($job in ($jobs | Where-Object name -eq 'capture')) { Wait-Process -Id $job.pid -Timeout 30 -ErrorAction SilentlyContinue }
+    foreach ($job in ($jobs | Where-Object name -ne 'capture')) { Stop-Process -Id $job.pid -ErrorAction SilentlyContinue }
+    throw
+}

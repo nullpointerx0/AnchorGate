@@ -1,7 +1,8 @@
-Agent: Codex
-Date: 2026-12-08
-Goal: P5a Stage A multi-device backend; prepare home LAN check.
-What changed and why: Added header-only demo-port capture, strict verifier, cross-platform device logger and clock correction, device registry/ingest, device/PID session attribution and storage, demo sink, same-subnet RFC1918 target mode, scoped firewall scripts, docs and LAN report helper. Trained data/models/p5-demo-lightgbm.joblib with ordinary train plus all look-alikes and existing calibration; serve defaults to it. Original HGB bundles remain. Full pytest 96 passed; synthetic remote packet through actual LightGBM detector produced one session for expected device/PID. No live LAN traffic or admin changes run.
-Files touched: docs/API.md, docs/DATA_SPEC.md, docs/DECISIONS.md, docs/DEPLOYMENT.md, docs/TASKS.md; scripts/win/capture.ps1 and demo-firewall-on/off.ps1; scripts/p5_demo_model.py, scripts/p5_lan_report.py; src/anchorgate/{api,cli,detect,device_logger,host,schemas,store,winpcap}.py, features/{flows,sessions}.py, lab/{clients,sink}.py; tests/test_p5_backend.py, tests/test_p4_demo_model.py; results/p4/p5-demo-model.json; .ai/handoff.md. Existing untracked docs/design/ is user-provided and untouched.
-Open issues: Stage A human nebula LAN run and firewall application are not verified. Demo-port pcaps contain headers only; separate hosted-443 capture retains prior TLS ClientHello/raw-rotation policy. Device ingest is unauthenticated and must stay inside the scoped trusted subnet; 1-second polling may miss short connections. Explicit --target-host accepts only an on-link RFC1918 IPv4 gateway and disables proxy/MCP; this is the user-requested local-network exception to old localhost-only behavior. No Stage B or C work started.
-Next step: User runs 10-minute nebula A/L2 test per docs/DEPLOYMENT.md, returns verify-no-payload and scripts/p5_lan_report.py output (plus copied anchors if available). Diagnose and finish Stage A before waiting for Stage B: go. Do not push or run admin/network actions.
+# Handoff
+
+- Agent: Codex; Date: 2026-12-09.
+- Goal: P5a Stage C demo launchers, checks and LAN shift procedure.
+- Changed: Windows gateway startup/stop and pre-demo check; Windows and macOS/Linux device launchers automatically share their anchor directory with the device logger; demo runbook and API/deployment docs.
+- Verification: 104 tests passed; gateway-only dashboard tested with a synthetic gateway session. User previously reported Stage A nebula LAN check passed. No new collection, firewall change or LAN shift run was performed.
+- Open issues: 1-hour nebula A/B/C/L LAN shift check needs user execution and comparison against loopback results; gateway launcher and firewall need real hotspot checks. Older predictions lack dashboard details. Preserve untracked user-provided docs/design/.
+- Next step: user runs the documented LAN shift procedure; review results and decide whether LAN training is warranted. Do not push or commit data.
