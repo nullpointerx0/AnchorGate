@@ -92,3 +92,8 @@ Each entry: context, decision, consequences. Add new ones at the bottom; never r
 - **Decision:** Demo mode accepts an explicitly selected directly connected RFC1918 gateway IPv4 for local emulator traffic, with MCP and proxies disabled; existing localhost and reserved-test-host behavior remains. This is a narrowly scoped, user-authorized exception to the prior localhost-only emulator destination rule. Public addresses, VPN interfaces and off-subnet targets are rejected.
 - **Reason:** Separate consenting demo devices need to reach the gateway Ollama and inert sink without an overlay network. No model output is executed.
 - **Attribution and privacy:** Header-only 11434/18080 captures are joined against device-reported process observations after midpoint clock correction. Device ingest has no cryptographic authentication; firewall restrictions and a trusted local demo subnet are required. One-second polling can miss short connections; IPv6 extension headers are excluded from demo capture. Existing hosted-443 capture retains its prior sanitizer policy.
+
+## ADR: Break-glass recorded metadata and model recheck
+- **Context:** a live demo can lose its network or model server.
+- **Decision:** package sanitized pcaps, process metadata, existing labels, extracted features, the replay database and a copy of the previously trained model. Verify hashes and re-extract features, then run the model before opening the saved replay. The dashboard is labeled Replay.
+- **Consequences:** missing required roles, process attribution or provider SNI prevents a full-demo package. A recovery watcher is best effort: power loss stops it and another active capture blocks cleanup. SHA-256 checks integrity, not authenticity. Packet and model data remain git-ignored.

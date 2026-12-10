@@ -38,6 +38,7 @@ Check 'demo model' {
 }
 Check 'dashboard' { $r=Invoke-WebRequest 'http://127.0.0.1:8080/' -UseBasicParsing -TimeoutSec 5 -Proxy $null; if ($r.StatusCode -ne 200 -or $r.Content -notmatch 'AnchorGate') { throw 'Dashboard did not respond as expected.' }; $status=Invoke-RestMethod 'http://127.0.0.1:8080/api/v1/status' -TimeoutSec 5 -Proxy $null; if (-not $status.model_loaded) { throw 'Dashboard server has no model loaded.' }; "HTTP 200; model $($status.model_version)" }
 Check 'free disk' { $drive=Get-PSDrive -Name ([System.IO.Path]::GetPathRoot($root).TrimEnd(':','\')); $gb=[math]::Round($drive.Free/1GB,1); if ($gb -lt $MinFreeGB) { throw "$gb GB free; need $MinFreeGB GB." }; "$gb GB free" }
+if (@(Get-ChildItem -LiteralPath 'data/pcap/raw' -File -ErrorAction SilentlyContinue).Count) { Write-Warning 'data/pcap/raw is not empty. Do not package or delete those files; stop capture and run the sanitizer.' }
 Check 'offline dashboard assets' {
     $html=Get-Content 'src/anchorgate/static/dashboard.html' -Raw -Encoding UTF8
     if ($html -match '(?i)(https?:)?//(fonts\.googleapis\.com|fonts\.gstatic\.com|cdn\.)') { throw 'Dashboard refers to a remote font or CDN.' }
