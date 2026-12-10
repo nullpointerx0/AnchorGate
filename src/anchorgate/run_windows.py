@@ -1,4 +1,8 @@
-"""Reconcile emulator runs for label-only, bounded run-window fallback."""
+"""Reconcile emulator run windows for labeling after sessions are built.
+
+Run records and anchors provide ground truth; they do not change grouping or
+features used by the isolation forest, tree, conformal step or dashboard.
+"""
 from __future__ import annotations
 
 import json
@@ -9,7 +13,7 @@ import pandas as pd
 
 
 def load_run_windows(path: str | Path, anchors: pd.DataFrame, records: list[dict]) -> tuple[list[dict], Counter]:
-    """Reconcile completed scheduler runs using anchor run_id and process evidence."""
+    """Use a run only when anchors and process observations support its PID."""
     path = Path(path)
     completed: dict[str, dict] = {}
     identities: dict[str, dict] = {}
@@ -51,6 +55,8 @@ def load_run_windows(path: str | Path, anchors: pd.DataFrame, records: list[dict
             counts['conflicting'] += 1
             continue
         pid = next(iter(pids))
+        # A matching PID without a Python observation could be an unrelated
+        # process or a reused PID, so it is not enough for a fallback label.
         if not any(run['start'] <= r.get('ts', 0) <= run['end'] for r in by_pid.get(pid, [])):
             counts['no_process'] += 1
             continue

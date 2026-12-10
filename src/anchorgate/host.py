@@ -1,4 +1,8 @@
-"""Host flow attribution from lab anchors and local connection observations."""
+"""Join captured traffic to process observations before session construction.
+
+Local flows use the process log; demo packets can use a device's corrected
+connection observations. Anchors are reserved for labeling, not attribution.
+"""
 from __future__ import annotations
 
 import json
@@ -9,6 +13,7 @@ import pandas as pd
 
 
 def load_proclog(path: str | Path) -> list[dict]:
+    """Load observations that can identify owners of captured connections."""
     records = []
     for file in sorted(Path(path).glob('*.jsonl')):
         with file.open(encoding='utf-8') as fh:
@@ -19,7 +24,11 @@ def load_proclog(path: str | Path) -> list[dict]:
 
 
 def attribute_flows(flows: pd.DataFrame, anchors: pd.DataFrame, records: list[dict]) -> pd.DataFrame:
-    """Attribute from client-side process observations only; anchors are ignored."""
+    """Choose the latest matching local process observation; ignore anchors.
+
+    A bounded history helps with keep-alive connections while limiting stale
+    matches when a client port is reused.
+    """
     out = flows.copy()
     rows = []
     for flow in flows.to_dict('records'):
@@ -37,8 +46,9 @@ def attribute_flows(flows: pd.DataFrame, anchors: pd.DataFrame, records: list[di
 def attribute_device_packets(packets: pd.DataFrame, records: list[dict], devices: list[dict], gateway_id: str) -> pd.DataFrame:
     """Attribute each packet using corrected device observations and the latest tuple match.
 
-    Packet-level lookup avoids merging separate PID owners when a source port is reused.
-    Local packets retain the existing host-process attribution.
+    The join uses client IP and port plus remote IP and port, with timestamps
+    already corrected to gateway time. Packet-level lookup helps distinguish
+    port reuse; local packets retain host-process attribution.
     """
     out = packets.copy()
     index = {}
@@ -60,6 +70,8 @@ def attribute_device_packets(packets: pd.DataFrame, records: list[dict], devices
             continue
         key = (row.client_ip, int(row.client_port), row.server_ip, int(row.server_port))
         values = index.get(key, [])
+        # Prefer the latest eligible observation so an older owner does not
+        # win when the same connection tuple is reused.
         i = bisect_right(timestamps.get(key, []), row.ts + 2) - 1
         match = values[i] if i >= 0 and values[i]['ts'] >= row.ts - 3600 else None
         if match and match['device_id'] in ids:

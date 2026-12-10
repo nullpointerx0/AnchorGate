@@ -1,12 +1,8 @@
-"""packet table -> session table.
+"""Build sessions and their features from attributed packet metadata.
 
-A session is all TLS traffic from one client IP inside one tumbling time window
-(default 60 s). Sessions are the unit we classify. Features are computed on
-*bursts* (runs of same-direction packets) so they work whether a client reuses
-one keep-alive connection or opens a new one per request.
-
-Every feature is documented in docs/DATA_SPEC.md (Session features). If you add
-one, add it to FEATURE_COLUMNS and to that table.
+After capture, sanitization and flow attribution, process mode groups packets by
+program and PID in fixed windows, normally 60 seconds. Demo mode also separates
+devices; IP mode is available for gateway use. These rows feed the models.
 """
 
 from __future__ import annotations
@@ -16,6 +12,8 @@ import pandas as pd
 
 from anchorgate.config import Settings, domain_is_ai, endpoint_is_ai
 
+# This order is shared with the trained model; metadata such as PID and port is
+# used to form or select sessions, not included in these 23 model inputs.
 FEATURE_COLUMNS = [
     "n_packets",
     "n_flows",
@@ -46,7 +44,7 @@ META_COLUMNS = ["session_id", "client_ip", "window_start", "window_end", "pcap_f
 
 
 def _bursts(g: pd.DataFrame, gap: float) -> pd.DataFrame:
-    """Collapse packets into bursts: consecutive packets with the same dir and gap < `gap`."""
+    """Group nearby same-direction packets to describe request and reply patterns."""
     ts = g["ts"].to_numpy()
     d = g["dir"].to_numpy()
     size = g["size"].to_numpy()
@@ -59,16 +57,19 @@ def _bursts(g: pd.DataFrame, gap: float) -> pd.DataFrame:
 
 
 def _stats(x: np.ndarray) -> tuple[float, float, float]:
+    """Use zero for absent observations so every session has numeric features."""
     if len(x) == 0:
         return 0.0, 0.0, 0.0
     return float(np.mean(x)), float(np.std(x)), float(np.max(x))
 
 
 def _ai_mask(g: pd.DataFrame, settings: Settings) -> pd.Series:
+    """Identify AI traffic from configured SNI patterns or explicit endpoints."""
     return g.apply(lambda row: domain_is_ai(row["sni"], settings.ai_domains) or endpoint_is_ai(row["server_ip"], row["server_port"], settings.ai_endpoints), axis=1)
 
 
 def _session_features(g: pd.DataFrame, settings: Settings, window_s: float) -> dict:
+    """Summarize volume, bursts and timing without reading message content."""
     g = g.sort_values("ts")
     b = _bursts(g, settings.burst_gap_s)
     up = b[b["dir"] == 1]
@@ -78,13 +79,17 @@ def _session_features(g: pd.DataFrame, settings: Settings, window_s: float) -> d
     req_starts = up["start"].to_numpy()
     gaps = np.diff(req_starts) if len(req_starts) > 1 else np.array([])
     gm, gs, gmax = _stats(gaps)
+    # A slope needs several request bursts; shorter sessions use the neutral
+    # value rather than a noisy or undefined trend.
     slope = 0.0
     if len(up) >= 3:
         slope = float(np.polyfit(np.arange(len(up)), up["size"].to_numpy(dtype=float), 1)[0])
     bu = _stats(up["size"].to_numpy(dtype=float))
     bd = _stats(down["size"].to_numpy(dtype=float))
+    # Burst durations estimate activity inside the window, not total wall time.
     active = float((b["end"] - b["start"]).sum() + 0.0)
     return {
+        # Counts and AI-byte share describe scope without exposing addresses.
         "n_packets": int(len(g)),
         "n_flows": int(g["flow_key"].nunique()),
         "n_sni": int(g.loc[g["sni"] != "", "sni"].nunique()),
@@ -94,6 +99,7 @@ def _session_features(g: pd.DataFrame, settings: Settings, window_s: float) -> d
         "down_up_ratio": float(g.loc[g["dir"] == -1, "size"].sum() / max(1, g.loc[g["dir"] == 1, "size"].sum())),
         "n_bursts_up": int(len(up)),
         "n_bursts_down": int(len(down)),
+        # Mean, spread and maxima capture the shape of requests and replies.
         "burst_up_mean": bu[0],
         "burst_up_std": bu[1],
         "burst_up_max": bu[2],
@@ -101,6 +107,7 @@ def _session_features(g: pd.DataFrame, settings: Settings, window_s: float) -> d
         "burst_down_std": bd[1],
         "burst_down_max": bd[2],
         "burst_down_dur_mean": float((down["end"] - down["start"]).mean()) if len(down) else 0.0,
+        # Request gaps summarize regularity; the slope summarizes size growth.
         "req_gap_mean": gm,
         "req_gap_std": gs,
         "req_gap_cv": float(gs / gm) if gm > 0 else 0.0,
@@ -122,9 +129,11 @@ def _endpoint_kind(g: pd.DataFrame, settings: Settings) -> str:
     return next(iter(kinds)) if len(kinds) == 1 else ("mixed" if kinds else "unknown")
 
 def build_sessions(packets: pd.DataFrame, settings: Settings | None = None, require_ai: bool = True) -> pd.DataFrame:
-    """Group packets by (client_ip, window) and compute FEATURE_COLUMNS.
+    """Group packets into fixed windows and compute the model's features.
 
-    require_ai: drop sessions with no traffic to an AI domain (they are out of scope).
+    Process mode keeps non-AI traffic only alongside that process's AI traffic
+    in the same window. Unknown processes are separated by AI destination.
+    IP mode can also drop groups without an AI destination via require_ai.
     """
     settings = settings or Settings()
     if packets.empty:
@@ -138,6 +147,8 @@ def build_sessions(packets: pd.DataFrame, settings: Settings | None = None, requ
     if settings.session_key == "process" and not {"process_name", "pid"}.issubset(p.columns):
         raise ValueError("process sessions require attributed packets")
     if settings.session_key == "process":
+        # Unknown background traffic is not useful for AI attribution; keeping
+        # AI destinations separate avoids merging unrelated unknown programs.
         is_unknown = p["process_name"] == "unknown"
         is_ai = _ai_mask(p, settings)
         p = p.loc[~is_unknown | is_ai].copy()

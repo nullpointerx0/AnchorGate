@@ -1,9 +1,8 @@
-"""Starter model bundle: gradient-boosted trees on session features
-+ split conformal abstention + isolation-forest open-set check.
+"""Train and apply model bundles to the session features used by detection.
 
-This is the *baseline* the deep models (flow encoder, session GRU/transformer,
-timing GMM) must beat. See docs/ML_SPEC.md. The bundle format is shared, so a
-deep model can later replace `clf` as long as it exposes predict_proba.
+The live detector uses this prediction path before storing dashboard results.
+It applies isolation-forest, tree and conformal outputs in a fixed decision
+order; the tree implementation comes from the loaded bundle.
 """
 
 from __future__ import annotations
@@ -91,7 +90,11 @@ def train(labeled: pd.DataFrame, alpha: float = 0.1, seed: int = 0) -> tuple[dic
 
 
 def predict(bundle: dict, sessions: pd.DataFrame) -> pd.DataFrame:
-    """Return one row per session with decision, top_label, probabilities, prediction_set, outlier_score."""
+    """Return the decision and supporting scores for each session.
+
+    Scores are computed together, but isolation takes decision priority. A
+    singleton conformal set commits to its class; all other sets abstain.
+    """
     if sessions.empty:
         return pd.DataFrame(columns=["session_id", "decision", "top_label", "probabilities", "prediction_set", "outlier_score"])
     X = sessions[bundle["features"]].astype(float)
@@ -103,6 +106,7 @@ def predict(bundle: dict, sessions: pd.DataFrame) -> pd.DataFrame:
     for i, sid in enumerate(sessions["session_id"]):
         top = classes[int(np.argmax(probs[i]))]
         pset = [classes[j] for j in sets[i]]
+        # A high tree probability cannot override an out-of-range result.
         if out_scores[i] < bundle["iforest_threshold"]:
             decision = DECISION_UNKNOWN
         elif len(pset) == 1:

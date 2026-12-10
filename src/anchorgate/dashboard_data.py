@@ -1,4 +1,8 @@
-"""Metadata-only display helpers for live session details."""
+"""Prepare metadata-only explanations and timelines for the dashboard.
+
+These display helpers run after session features and the model decision; they
+do not change isolation, tree or conformal results.
+"""
 from __future__ import annotations
 import json
 from pathlib import Path
@@ -20,6 +24,12 @@ FEATURE_NAMES = {
 
 
 def explain(bundle, session, predicted):
+    """Describe the three largest tree contributions for its top class.
+
+    Contribution signs indicate support for or against that tree class, not
+    confidence in an unknown or undecided final verdict. Other model types can
+    return no explanation.
+    """
     clf=bundle['clf']; features=bundle['features']; classes=bundle['classes']
     if not hasattr(clf, 'booster_') or predicted not in classes:
         return []
@@ -32,6 +42,7 @@ def explain(bundle, session, predicted):
     reference_path=Path(__file__).parent/'static'/'demo-reference.json'
     reference=json.loads(reference_path.read_text(encoding='utf-8')) if reference_path.exists() and str(bundle.get('version','')).startswith('p5-lightgbm-demo-') else {}
     result=[]
+    # Rank by magnitude so negative evidence can be as visible as positive.
     for index in np.argsort(-np.abs(contributions))[:3]:
         feature=features[index]; value=float(session[feature]); contribution=float(contributions[index]); desc=FEATURE_NAMES.get(feature,feature)
         comparison=('higher' if value>reference[feature] else 'lower' if value<reference[feature] else 'equal') if feature in reference else 'unavailable'

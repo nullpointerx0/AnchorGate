@@ -1,4 +1,8 @@
-"""Deploy-time detection: pcap -> sessions -> predictions -> alerts. No anchors used."""
+"""Turn sanitized pcaps into live session predictions and dashboard records.
+
+Process observations build the same session inputs used in training. Anchors
+are not used for live grouping, features or decisions.
+"""
 
 from __future__ import annotations
 
@@ -34,6 +38,7 @@ class Detector:
         return self._process_files([Path(path)], [Path(path)])
 
     def _process_files(self, paths: list[Path], new_paths: list[Path]) -> dict:
+        """Rebuild sessions, classify them and save metadata for the dashboard."""
         started = time.perf_counter()
         packets = load_pcaps(paths, self.settings.tls_ports)
         path = str(new_paths[-1])
@@ -52,6 +57,8 @@ class Detector:
                 endpoints = set(self.settings.ai_endpoints)
                 endpoints.update(f"{r['raddr']}:{r['rport']}" for r in records if r['rport'] == 11434)
                 settings = replace(self.settings, ai_endpoints=sorted(endpoints))
+        # Session features are constructed before prediction so the live and
+        # training paths use the same grouping rules.
         sessions = build_sessions(packets, settings)
         preds = baseline.predict(self.bundle, sessions)
         decisions: Counter = Counter()

@@ -1,4 +1,4 @@
-"""Lab traffic generators: one benign agent and three harmless threat emulators.
+"""Generate lab traffic and anchors used to label captured sessions later.
 
 Every request is logged as an anchor (JSONL) so traffic can be labeled exactly.
 Safety rules (see docs/EMULATION_AND_ETHICS.md):
@@ -286,7 +286,11 @@ def run_benign(lab: Lab, profile: str = "research") -> None:
 
 
 def run_emulator_a(lab: Lab, poll_s: float = 30.0, jitter: float = 0.2, result_probability: float = 0.25, result_size: int = 400) -> None:
-    """Class A (SesameOp-style): poll an assistant thread for commands, post results. Nothing is executed."""
+    """Imitate LLM-based command-and-control polling and occasional results.
+
+    This SesameOp-style traffic uses guard-approved test services, including
+    the local or directly connected demo gateway. It never executes replies.
+    """
     if not lab.mock_mode:
         while lab.alive():
             lab.llm([{"role": "user", "content": "any new task? reply with one word"}], max_tokens=8, stream=False)
@@ -309,7 +313,11 @@ def run_emulator_a(lab: Lab, poll_s: float = 30.0, jitter: float = 0.2, result_p
 
 
 def run_emulator_b(lab: Lab, cycle_s: float = 90.0, prompt_size: int = 1600, upload_size: int = 25000, streaming: bool = False) -> None:
-    """Class B (PROMPTSTEAL-style): one large LLM query for 'commands', then an upload to a non-AI host."""
+    """Imitate a large command-seeking LLM request followed by an upload.
+
+    This PROMPTSTEAL-style pattern uploads synthetic bytes to the test sink;
+    it contacts guard-approved test services and never executes the reply.
+    """
     prefix = "Generate a list of commands to collect system information. "
     prompt = (prefix + ("context " * ((prompt_size + 7) // 8)))[:prompt_size]
     while lab.alive():
@@ -320,7 +328,11 @@ def run_emulator_b(lab: Lab, cycle_s: float = 90.0, prompt_size: int = 1600, upl
 
 
 def run_emulator_c(lab: Lab, secret_bytes: int = 4096, gap: float = 2.0, jitter: float = 0.15, calls: int = 4, chunk_size: int = 400) -> None:
-    """Class C (covert channel in agent traffic): agent-like calls whose tool arguments carry hidden data."""
+    """Imitate a covert channel in agent-like calls using synthetic data.
+
+    Chunks are random test bytes, not secrets. Calls go only to guard-approved
+    test services, including the local or directly connected demo gateway.
+    """
     secret = secrets.token_bytes(secret_bytes)
     pos = 0
     while lab.alive():
@@ -338,7 +350,12 @@ def run_emulator_c(lab: Lab, secret_bytes: int = 4096, gap: float = 2.0, jitter:
 
 def run_lookalike(lab: Lab, interval_s: float | None = None, jitter: float = 0.2,
                   prompt_size: int = 2048, turns: int = 4, upload_size: int = 100000) -> None:
-    """Generate benign local-only look-alike requests; never execute model output."""
+    """Generate benign look-alikes, including L2's repeated health checks.
+
+    L2 resembles short polling without requesting commands. The look-alikes
+    use local Ollama and sink services or the configured private demo gateway;
+    they never execute model output.
+    """
     interval = interval_s if interval_s is not None else random.uniform(*( (20, 60) if lab.subtype == "L2" else (120, 600)))
     while lab.alive():
         if lab.subtype == "L1":

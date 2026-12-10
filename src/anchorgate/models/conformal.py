@@ -1,4 +1,4 @@
-"""Split conformal prediction for classification (LAC / "score = 1 - p_true").
+"""Build calibration-based prediction sets after the tree model scores sessions.
 
 Given a held-out calibration set, compute qhat so that prediction sets
 {y : 1 - p_y <= qhat} contain the true class with probability >= 1 - alpha
@@ -12,6 +12,7 @@ import numpy as np
 
 
 def calibrate(probs: np.ndarray, y_idx: np.ndarray, alpha: float) -> float:
+    """Choose the score cutoff from held-out calibration examples."""
     n = len(y_idx)
     if n == 0:
         return 1.0
@@ -21,6 +22,7 @@ def calibrate(probs: np.ndarray, y_idx: np.ndarray, alpha: float) -> float:
 
 
 def prediction_sets(probs: np.ndarray, qhat: float) -> list[list[int]]:
+    """Retain every class that meets the calibrated score cutoff."""
     return [list(np.where(1.0 - row <= qhat)[0]) for row in probs]
 
 

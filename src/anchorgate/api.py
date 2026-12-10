@@ -1,7 +1,7 @@
-"""External REST API (FastAPI). Spec: docs/API.md, section "External REST API".
+"""Expose the gateway detector and stored session details to the dashboard.
 
-Runs on the gateway. A background thread watches the pcap directory and runs
-detection on every completed pcap file.
+The live watcher processes new pcaps through flows, sessions and model
+decisions. Replay reads stored results without running the watcher.
 """
 
 from __future__ import annotations

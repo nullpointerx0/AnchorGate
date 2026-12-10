@@ -1,4 +1,7 @@
-"""Command-line entry point: `anchorgate <command>`. Every command is documented in docs/API.md (CLI)."""
+"""Connect command-line tasks across capture, extraction, labeling and serving.
+
+Each command delegates to its pipeline component; docs/API.md lists the options.
+"""
 
 from __future__ import annotations
 
@@ -56,6 +59,7 @@ def cmd_extract(a):
 
 
 def cmd_label(a):
+    """Attach ground truth after extraction without changing model inputs."""
     import pandas as pd
 
     from anchorgate.labeling import load_anchors, label_flows, label_sessions
@@ -80,6 +84,8 @@ def cmd_label(a):
         print(f"run reconciliation: {dict(reconciliation)}")
         labels, tools, counts, subtypes, sources = [], [], [], [], []
         for row in out.itertuples(index=False):
+            # Prefer direct evidence, then a reconciled run, then the real-agent
+            # allow-list. The source remains visible for later evaluation.
             matches = anchors[(anchors.pid == row.pid) & (anchors.pid != 0) & (anchors.ts_start <= row.window_end) & (anchors.ts_end >= row.window_start)]
             if flow_data is not None and not matches.empty:
                 sf = flow_data[(flow_data.pid == row.pid) & (flow_data.start_ts < row.window_end) & (flow_data.end_ts >= row.window_start)]
@@ -271,6 +277,7 @@ def cmd_sanitize(a):
 
 
 def cmd_verify(a):
+    """Make verification failures visible and return a failure exit status."""
     from anchorgate.winpcap import verify_details
     result = verify_details(Path(a.pcap_dir))
     files = result['loopback_files'] + result['network_files']

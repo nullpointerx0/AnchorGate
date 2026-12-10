@@ -1,4 +1,9 @@
-"""Sanitize closed Wi-Fi pcaps and verify loopback capture limits."""
+"""Sanitize and verify captured pcaps before flow and session extraction.
+
+Hosted IPv4 frames may retain their first TLS record when it is a client
+ClientHello, so later flow processing can recover SNI without storing
+application payload. Loopback and demo-interface captures use other limits.
+"""
 from __future__ import annotations
 
 import os
@@ -42,6 +47,7 @@ def _demo_failure(frame: bytes) -> str | None:
 
 
 def sanitize_file(source: Path, dest: Path, *, remove_source: bool = True) -> None:
+    """Publish a complete sanitized copy before removing its raw source."""
     if source.resolve() == dest.resolve():
         raise ValueError("source and destination must differ")
     dest.parent.mkdir(parents=True, exist_ok=True)
@@ -64,12 +70,14 @@ def sanitize_file(source: Path, dest: Path, *, remove_source: bool = True) -> No
             frame = _sanitize_network_frame(frame, origlen)
             out.write(struct.pack(endian + 'IIII', sec, frac, len(frame), origlen))
             out.write(frame)
+    # A failed write must not leave a partial file looking ready for extraction.
     os.replace(temporary, dest)
     if remove_source:
         source.unlink()
 
 
 def sanitize_directory(source: Path, dest: Path, include_newest: bool = False) -> int:
+    """Leave the newest rotation alone while capture may still be writing it."""
     files = sorted(source.glob('*.pcap'), key=lambda p: (p.stat().st_mtime_ns, p.name))
     if not include_newest:
         files = files[:-1]
@@ -100,10 +108,13 @@ def _network_header(frame: bytes) -> tuple[int, int | None, int | None, int | No
 
 
 def _sanitize_network_frame(frame: bytes, origlen: int) -> bytes:
+    """Keep a client ClientHello record for SNI and cut other data to headers."""
     boundary, ip_total, sport, dport = _network_header(frame)
     header = frame[:boundary]
     if ip_total is None or sport is None or dport is None:
         return header
+    # Offload can make the IPv4 length unusable; captured record lengths still
+    # bound the retained ClientHello without discarding a valid SNI.
     offload = ip_total == 0 or ip_total > origlen
     if not offload and ip_total < boundary - 14:
         return header
@@ -179,7 +190,11 @@ def _pcap_records(fh):
     return link, records()
 
 def verify_details(directory: Path) -> dict:
-    """Check loopback and Ethernet pcaps; retain the first five failure locations."""
+    """Check capture limits before extraction and retain five failure locations.
+
+    Hosted Ethernet files may contain a client ClientHello prefix. Demo and
+    loopback captures use tighter limits, so each path is checked separately.
+    """
     result = {'loopback_files': 0, 'loopback_frames': 0, 'network_files': 0,
               'network_frames': 0, 'failures': 0, 'failure_types': {}, 'examples': []}
     def fail(path, number, reason):

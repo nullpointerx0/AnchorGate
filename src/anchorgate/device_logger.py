@@ -1,4 +1,8 @@
-"""Cross-platform process-connection logger for an explicitly selected demo gateway."""
+"""Send device connection ownership to the gateway before session building.
+
+The logger shares connection metadata for the gateway's Ollama and sink ports,
+not message content. The gateway joins these observations to captured packets.
+"""
 from __future__ import annotations
 import getpass
 import ipaddress
@@ -25,6 +29,7 @@ def clock_offset(server_time: float, sent: float, received: float) -> float:
 
 
 def _connections(system: str):
+    """Observe owners without requiring sudo for macOS allow-listed processes."""
     if system != 'Darwin':
         for connection in psutil.net_connections(kind='tcp'):
             if connection.pid is None:
@@ -108,6 +113,7 @@ def demo_runs(anchor_dir: str, device: str, now: float) -> list[dict]:
 
 
 def run(gateway: str, api_port: int = 8080, interval: float = 1.0, anchors_dir: str | None = None) -> None:
+    """Periodically send filtered owners and estimate clock offset for the join."""
     ip = ipaddress.ip_address(gateway)
     if interval <= 0: raise ValueError('interval must be positive')
     endpoint = f'http://[{ip}]:{api_port}' if ip.version == 6 else f'http://{ip}:{api_port}'
@@ -116,6 +122,8 @@ def run(gateway: str, api_port: int = 8080, interval: float = 1.0, anchors_dir: 
         while True:
             try:
                 if offset is None or time.monotonic() - last_sync >= 60:
+                    # The request midpoint reduces clock-skew error without
+                    # assuming that network transit time is zero.
                     before = time.time(); response = client.get(endpoint+'/api/v1/time'); after = time.time()
                     response.raise_for_status(); offset = clock_offset(float(response.json()['unix_time']), before, after)
                     last_sync = time.monotonic()
