@@ -28,4 +28,4 @@ The script checks checksums and captured payload limits, re-extracts features an
 
 Say: “This is traffic we recorded last night with the same system; the model is running on it live now.” Do not present it as new live traffic. Synthetic self-tests demonstrate the pipeline only and are not evidence of detection quality.
 
-The shipped P5 demo model was built before this recording. Its training scripts use fixed P4 input paths and bounded historical capture windows; they do not read `data/break-glass/`. The manifest records the model hash and training timestamp. Do not retrain it on the recording before presenting it as unseen.
+New recordings use the Stage I demo candidate; the model must predate each recording. Stage I training uses fixed P4 inputs and a separate bounded hosted capture; it does not read `data/break-glass/`. Existing packages continue to replay with their own copied model. The manifest records the model hash and training timestamp. Do not retrain it on the recording before presenting it as unseen.

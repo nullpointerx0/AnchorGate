@@ -4,7 +4,8 @@ $root=(Resolve-Path (Join-Path $PSScriptRoot '../..')).Path
 Set-Location $root
 $cli=Join-Path $root '.venv/Scripts/anchorgate.exe'
 $python=Join-Path $root '.venv/Scripts/python.exe'
-$model=Join-Path $root 'data/models/p5-demo-lightgbm.joblib'
+$modelPath=if ($env:ANCHORGATE_DEMO_MODEL) { $env:ANCHORGATE_DEMO_MODEL } else { 'data/models/stage-i-hosted-candidate.joblib' }
+$model=if ([System.IO.Path]::IsPathRooted($modelPath)) { $modelPath } else { Join-Path $root $modelPath }
 if (-not (Test-Path $model)) { throw 'Demo model is missing.' }
 if (Get-Process -Name dumpcap -ErrorAction SilentlyContinue) { throw 'A capture is already running; stop it first.' }
 if (@(Get-ChildItem 'data/pcap/raw' -File -ErrorAction SilentlyContinue).Count) { throw 'data/pcap/raw is not empty; inspect and sanitize before recording.' }

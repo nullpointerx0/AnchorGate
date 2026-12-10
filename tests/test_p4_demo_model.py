@@ -20,9 +20,17 @@ def test_demo_train_includes_all_lookalikes_not_ordinary_test():
         demo.training_parts(pool)
 
 
-def test_serve_default_and_model_override():
+def test_serve_default_and_model_override(monkeypatch):
+    monkeypatch.delenv("ANCHORGATE_DEMO_MODEL", raising=False)
     parser=build_parser()
     args=parser.parse_args(['serve','--db','db.sqlite','--pcap-dir','pcaps'])
-    assert args.model=='data/models/p5-demo-lightgbm.joblib'
+    assert args.model=='data/models/stage-i-hosted-candidate.joblib'
     args=parser.parse_args(['serve','--db','db.sqlite','--pcap-dir','pcaps','--model','other.joblib'])
     assert args.model=='other.joblib'
+
+
+def test_demo_model_environment_override(monkeypatch):
+    monkeypatch.setenv("ANCHORGATE_DEMO_MODEL", "previous.joblib")
+    parser = build_parser()
+    assert parser.parse_args(["serve"]).model == "previous.joblib"
+    assert parser.parse_args(["serve", "--model", "explicit.joblib"]).model == "explicit.joblib"

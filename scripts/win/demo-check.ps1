@@ -36,7 +36,8 @@ Check 'Ollama and models' {
     "$ip answers with qwen3:4b and qwen3:8b"
 }
 Check 'demo model' {
-    & '.\.venv\Scripts\python.exe' -c "import joblib; b=joblib.load('data/models/p5-demo-lightgbm.joblib'); assert all(k in b for k in ('clf','iforest','qhat','features')); print(b.get('version','unknown'))"
+    $modelPath=if ($env:ANCHORGATE_DEMO_MODEL) { $env:ANCHORGATE_DEMO_MODEL } else { 'data/models/stage-i-hosted-candidate.joblib' }
+    & '.\.venv\Scripts\python.exe' -c "import joblib,sys; b=joblib.load(sys.argv[1]); assert all(k in b for k in ('clf','iforest','qhat','features')); print(b.get('version','unknown'))" $modelPath
     if ($LASTEXITCODE -ne 0) { throw 'Demo model failed to load.' }
 }
 Check 'dashboard' { $r=Invoke-WebRequest 'http://127.0.0.1:8080/' -UseBasicParsing -TimeoutSec 5 -Proxy $null; if ($r.StatusCode -ne 200 -or $r.Content -notmatch 'AnchorGate') { throw 'Dashboard did not respond as expected.' }; $status=Invoke-RestMethod 'http://127.0.0.1:8080/api/v1/status' -TimeoutSec 5 -Proxy $null; if (-not $status.model_loaded) { throw 'Dashboard server has no model loaded.' }; "HTTP 200; model $($status.model_version)" }

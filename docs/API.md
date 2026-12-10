@@ -127,7 +127,7 @@ Every request writes exactly one anchor line (`schemas.Anchor`). New lab program
 | `label` | Join anchors to sessions (lab only) | `--sessions`, `--anchors`, `--out`, `--flows`, `--flows-out`, `--proclog`, `--source` |
 | `train` | Train a baseline bundle | `--labeled`, `--model-out`, `--metrics-out`, `--alpha 0.1`, `--seed 0` |
 | `detect` | pcaps -> predictions + alerts in SQLite | `--pcap`/`--pcap-dir`, `--model`, `--db` |
-| `serve` | REST API + background detection on new pcaps | `--db`, `--model data/models/p5-demo-lightgbm.joblib`, `--pcap-dir`, `--host 0.0.0.0`, `--port 8080`, `--no-watch`, `--only-new`, `--demo` |
+| `serve` | REST API + background detection on new pcaps | `--db`, `--model data/models/stage-i-hosted-candidate.joblib`, `--pcap-dir`, `--host 0.0.0.0`, `--port 8080`, `--no-watch`, `--only-new`, `--demo` |
 | `mock-llm` | Mock LLM/MCP/upload services over TLS (lab only) | `--certs`, `--host`, `--port 443` |
 | `lab-client` | Run a lab traffic generator (lab only) | `--role benign\|A\|B\|C`, `--profile research\|coding`, `--gateway`, `--run-seconds` |
 | `certs` | Generate the lab CA + server cert | `--out` |
@@ -269,7 +269,7 @@ Collection restarts a stopped agent up to five times; stopped proclog, sink and 
 
 `anchorgate serve --only-new` snapshots existing top-level pcap paths at startup and excludes those paths for the server lifetime, including from combined process sessions and manual detection. A pcap already being written at startup is excluded even if it later grows; use a fresh database if earlier stored predictions must not appear.
 
-`collect.ps1` accepts `-RedteamMinutesPerHour N` (3â€“60) and `-RoleWeights "A=...,B=...,C=..."`. Each supplied value independently overrides its default; `-Overnight` otherwise keeps 45 minutes/hour and weights 0.4/0.4/0.2. Without `-Overnight` or overrides the defaults remain 20 minutes/hour and shuffled round-robin. The selected values are saved in the collection summary.
+`collect.ps1` accepts `-RedteamMinutesPerHour N` (3Ã¢â‚¬â€œ60) and `-RoleWeights "A=...,B=...,C=..."`. Each supplied value independently overrides its default; `-Overnight` otherwise keeps 45 minutes/hour and weights 0.4/0.4/0.2. Without `-Overnight` or overrides the defaults remain 20 minutes/hour and shuffled round-robin. The selected values are saved in the collection summary.
 
 ### Benign look-alikes (role L)
 
@@ -292,3 +292,5 @@ For expected badges on remote emulator incidents, run the device logger with `--
 `anchorgate device-logger --gateway <gateway-ip> [--api-port 8080] [--interval 1]` polls connections directed to the gateway on 11434 or 18080, synchronizes its clock against `GET /api/v1/time`, and posts metadata to `POST /api/v1/devices/{device_id}/proclog`. The batch carries OS, source IP, clock offset and connection metadata; the gateway verifies source-IP consistency and corrects record timestamps before storing. `GET /api/v1/devices` returns gateway and registered devices. `anchorgate serve --demo --proclog data/proclog ...` groups by device and PID; `anchorgate sink --demo` listens on all available interfaces. Demo mode does not authenticate devices: restrict the API to the trusted demo subnet with the firewall scripts.
 
 `anchorgate lab-client --role A --target-host <gateway-ip>` uses the selected gateway for Ollama and sink. Explicit remote demo targets must be literal RFC1918 IPv4 addresses on a directly connected non-VPN subnet; proxies and MCP are disabled for that mode. Legacy localhost and `.test` defaults remain. Anchors include hostname, PID and model.
+
+`ANCHORGATE_DEMO_MODEL` overrides the default model path for serve and the Windows demo recording and preflight scripts; an explicit serve `--model` takes precedence.

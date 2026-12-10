@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import sys
 from pathlib import Path
 
@@ -406,7 +407,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     c = sub.add_parser("serve", help="REST API + background detection on new pcaps")
     c.add_argument("--db")
-    c.add_argument("--model", default="data/models/p5-demo-lightgbm.joblib", help="model bundle (default: data/models/p5-demo-lightgbm.joblib)")
+    c.add_argument("--model", default=os.environ.get("ANCHORGATE_DEMO_MODEL") or "data/models/stage-i-hosted-candidate.joblib", help="model bundle (default: ANCHORGATE_DEMO_MODEL or data/models/stage-i-hosted-candidate.joblib)")
     c.add_argument("--pcap-dir")
     c.add_argument("--replay", help="serve an existing database read-only")
     c.add_argument("--gateway-ip", help="demo interface IPv4 address for dashboard display")

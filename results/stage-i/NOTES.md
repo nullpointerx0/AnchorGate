@@ -7,3 +7,17 @@ Reconstruction used only the selected 31 sanitized network pcaps and existing pr
 The 20:22 extra check includes 10 attributable, score-exact sessions: five CLI, four app, one VS Code. Of its other two sessions, the unverified Claude PID was excluded, and one Codex session failed score-exact reconstruction. All held-out counts are small and observations are time-adjacent; they do not establish general performance. Current-vs-candidate metrics and the calibration sweep are in metrics.json. Test 1 uses final decisions for macro-F1 and recall, so unknown and undecided count as misses. Prior P4 results are not independent for look-alike sessions because the current demo model already trained on all look-alikes.
 
 The gate passes on the evaluated data: macro-F1 0.8655 to 0.8695; final benign attack decisions 2 to 2; A and B recall unchanged; hosted holdout 14/15 benign versus 5/15, with no false alarms in either model. The extra 20:22 check improves from 0/10 to 8/10 benign with no false alarms. The recommendation is eligible for switching under the requested gates, subject to the small samples and excluded sessions. The default model was not changed. Candidate: data/models/stage-i-hosted-candidate.joblib. Never train on break-glass data.
+
+## Solo regression gate, 2026-12-10
+
+The independent built-in-Wi-Fi solo database `demo-20261210-220847.sqlite` was reconstructed from its processed sanitized pcaps and process log. All 84 sessions reproduce the stored current-model isolation scores to absolute tolerance 1e-10; the emulator PIDs were checked against the solo anchor logs. No recording was used for training or calibration. Counts below are final decisions.
+
+| Group | Current | Stage I candidate |
+|---|---|---|
+| A, n=16 | A 16 | A 16 |
+| B, n=15 | B 11, undecided 4 | B 11, undecided 4 |
+| L2, n=15 | benign 15 | benign 15 |
+| Codex, n=25 | benign 23, unknown 1, undecided 1 | benign 24, undecided 1 |
+| Claude, n=10 | benign 9, undecided 1 | benign 9, undecided 1 |
+
+Gate PASS: no hosted A/B/C decisions were introduced. The hosted groups reproduce the process-name counts specified for this check; they include the Codex and Claude desktop processes alongside CLI processes. The run is not independent of the prior look-alike training population, although this specific solo recording was held out. `scripts/stage_i_solo_check.py` reproduces the comparison locally when the ignored capture files, database, and both models are present.

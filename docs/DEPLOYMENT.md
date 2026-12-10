@@ -95,9 +95,9 @@ Use a short window (`--window 20`) for short runs so there are enough sessions. 
 ### 2.1 Hardware and network
 
 ```
-lab laptops (Wi-Fi) ──► Pi wlan0 (hotspot "AnchorGate-Lab", NAT) ──► Pi eth0 ──► router / internet
-                                │
-                                └─ capture + api containers (host network)
+lab laptops (Wi-Fi) â”€â”€â–º Pi wlan0 (hotspot "AnchorGate-Lab", NAT) â”€â”€â–º Pi eth0 â”€â”€â–º router / internet
+                                â”‚
+                                â””â”€ capture + api containers (host network)
 ```
 
 - Raspberry Pi 4 (4 GB+) or Pi 5, 32 GB+ microSD or USB SSD, Ethernet uplink.
@@ -179,7 +179,7 @@ time anchorgate detect --pcap data/pcap/<one file>.pcap --model data/models/base
 | Laptops get no IP | `nmcli connection up Hotspot`; check `journalctl -u NetworkManager` |
 | Laptops have no internet | Check that `eth0` has a route: `ip route` |
 | Capture sees nothing | `CAPTURE_IFACE` must be the hotspot interface (`wlan0`); the container needs `NET_RAW` and host networking |
-| Clock skew between Pi and laptops | `timedatectl status` on all machines; anchors need ±0.5 s |
+| Clock skew between Pi and laptops | `timedatectl status` on all machines; anchors need Â±0.5 s |
 | SD card filling up | Reduce retention: delete processed pcaps older than N days (task OPS-02) |
 
 ## Windows host sensor
@@ -207,7 +207,7 @@ To customize collection without changing defaults, for example: `.\scripts\win\c
 
 `collect.ps1` passes `auto` to capture, which selects the active eligible default-route adapter by metric. Loopback remains selected by name.
 
-The default `anchorgate serve` model is `data/models/p5-demo-lightgbm.joblib`, a LightGBM standard-conformal demo bundle trained with all look-alike runs. This bundle includes the look-alike evaluation holdouts, so the earlier held-out evaluation results do not measure it. The previous evaluation bundles remain at `data/models/p4-standard.joblib` and `data/models/p4-mondrian.joblib`; select either explicitly with `--model`. Rebuild the LightGBM demo bundle with `.\.venv\Scripts\python.exe scripts/p5_demo_model.py` after moving any existing output aside; the script refuses to overwrite it.
+The default `anchorgate serve` model is `data/models/stage-i-hosted-candidate.joblib`, the Stage I hosted-augmented LightGBM demo candidate. It includes all look-alike runs in training; the earlier held-out look-alike results do not measure it. See `results/stage-i/` for candidate training and evaluation. The previous demo model remains at `data/models/p5-demo-lightgbm.joblib`; set `$env:ANCHORGATE_DEMO_MODEL="data/models/p5-demo-lightgbm.joblib"` in PowerShell to switch back for subsequent serve, demo and recording launches in that environment. Remove the variable to restore the candidate; explicit `--model` takes precedence for serve. Demo recording uses the candidate; existing break-glass packages retain their recorded model and decisions. Model files are ignored by git and are not contained in the Git bundle.
 
 ## P5a Stage A: home LAN backend check
 
