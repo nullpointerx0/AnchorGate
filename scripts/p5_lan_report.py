@@ -2,6 +2,7 @@
 from __future__ import annotations
 import argparse
 import json
+import socket
 from collections import Counter, defaultdict
 from pathlib import Path
 from anchorgate.store import Store
@@ -10,8 +11,10 @@ from anchorgate.store import Store
 def main():
     parser=argparse.ArgumentParser(); parser.add_argument('--db',required=True); parser.add_argument('--device',required=True)
     parser.add_argument('--anchors',help='optional directory containing copied device anchor JSONL files')
-    args=parser.parse_args(); store=Store(args.db)
+    args=parser.parse_args(); store=Store(args.db, readonly=True)
     devices=[d for d in store.devices() if d['device_id']==args.device]
+    if not devices and args.device == socket.gethostname():
+        devices = [{'clock_offset': 0.0}]
     if not devices: raise SystemExit('device is not registered')
     offset=float(devices[0]['clock_offset']); anchors=[]
     if args.anchors:

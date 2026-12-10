@@ -20,6 +20,8 @@ New-Item -ItemType Directory -Force $env:ANCHORGATE_ANCHOR_DIR | Out-Null
 try {
     & "$PSScriptRoot/demo-start.ps1" -Subnet $Subnet -InterfaceAlias $InterfaceAlias
     $started=$true
+    $state=Get-Content (Join-Path $root 'data/demo-active/state.json') -Raw | ConvertFrom-Json
+    @{database=$state.database;anchors=$env:ANCHORGATE_ANCHOR_DIR} | ConvertTo-Json | Set-Content -Encoding UTF8 (Join-Path $root 'data/demo-active/last-solo.json')
     $deadline=(Get-Date).AddMinutes($Minutes)
     $oc=Get-Command opencode -ErrorAction Stop
     # A question task and worktree-local permissions limit intended edits; this is not a security boundary.
