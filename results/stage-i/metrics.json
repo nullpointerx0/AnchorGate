@@ -1,0 +1,230 @@
+{
+  "source_recorded_counts": {
+    "55712": 31,
+    "0": 29,
+    "9980": 28,
+    "19264": 6,
+    "33584": 6
+  },
+  "exact_eligible": 70,
+  "inexact_or_missing_eligible": 1,
+  "split_counts": {
+    "boundary_excluded": {
+      "Claude Code": 1,
+      "Codex CLI": 1,
+      "Codex VS Code": 0,
+      "Codex app": 0
+    },
+    "calibration": {
+      "Claude Code": 3,
+      "Codex CLI": 4,
+      "Codex VS Code": 1,
+      "Codex app": 1
+    },
+    "test": {
+      "Claude Code": 6,
+      "Codex CLI": 7,
+      "Codex VS Code": 1,
+      "Codex app": 1
+    },
+    "train": {
+      "Claude Code": 18,
+      "Codex CLI": 18,
+      "Codex VS Code": 4,
+      "Codex app": 4
+    }
+  },
+  "time_cuts_ist": [
+    "21:42:00",
+    "21:46:30"
+  ],
+  "local_train": 1306,
+  "hosted_train": 44,
+  "local_calibration": 279,
+  "hosted_calibration": 9,
+  "test1_n": 450,
+  "old_verified_by_client": 10,
+  "old_unverified_client": 1,
+  "old_non_exact_or_missing": 1,
+  "threshold_selection": {
+    "percentile": 0.5,
+    "threshold": -0.6064477338890863,
+    "benign_unknown": 0.011834319526627219,
+    "attack_unknown": 0.0
+  },
+  "threshold_sweep": [
+    {
+      "percentile": 0.5,
+      "threshold": -0.6064477338890863,
+      "benign_unknown": 0.011834319526627219,
+      "attack_unknown": 0.0
+    },
+    {
+      "percentile": 1,
+      "threshold": -0.6031846717123025,
+      "benign_unknown": 0.01775147928994083,
+      "attack_unknown": 0.0
+    },
+    {
+      "percentile": 2,
+      "threshold": -0.5769525798605767,
+      "benign_unknown": 0.03550295857988166,
+      "attack_unknown": 0.0
+    },
+    {
+      "percentile": 5,
+      "threshold": -0.5323028478337812,
+      "benign_unknown": 0.08284023668639054,
+      "attack_unknown": 0.008403361344537815
+    },
+    {
+      "percentile": 10,
+      "threshold": -0.5029808431704196,
+      "benign_unknown": 0.15384615384615385,
+      "attack_unknown": 0.025210084033613446
+    }
+  ],
+  "current_qhat": 0.032930593606710024,
+  "candidate_qhat": 0.037502531248004844,
+  "current_threshold": -0.5864847068470356,
+  "current": {
+    "test1": {
+      "n": 450,
+      "macro_f1": 0.8655067501268903,
+      "recall": {
+        "benign": 0.9127272727272727,
+        "A": 0.7802197802197802,
+        "B": 0.574468085106383,
+        "C": 0.8918918918918919
+      },
+      "attacks_predicted_benign": 2,
+      "attack_tree_top_benign": 6,
+      "benign_false_alarm": 0.007272727272727273,
+      "unknown_rate": 0.035555555555555556,
+      "undecided_rate": 0.10222222222222223
+    },
+    "hosted_holdout": {
+      "Claude Code": {
+        "n": 6,
+        "benign": 0.8333333333333334,
+        "unknown": 0.0,
+        "undecided": 0.16666666666666666,
+        "false_alarm": 0.0
+      },
+      "Codex CLI": {
+        "n": 7,
+        "benign": 0.0,
+        "unknown": 1.0,
+        "undecided": 0.0,
+        "false_alarm": 0.0
+      },
+      "Codex VS Code": {
+        "n": 1,
+        "benign": 0.0,
+        "unknown": 0.0,
+        "undecided": 1.0,
+        "false_alarm": 0.0
+      },
+      "Codex app": {
+        "n": 1,
+        "benign": 0.0,
+        "unknown": 1.0,
+        "undecided": 0.0,
+        "false_alarm": 0.0
+      }
+    },
+    "extra_2022": {
+      "Codex CLI": {
+        "n": 5,
+        "benign": 0.0,
+        "unknown": 1.0,
+        "undecided": 0.0,
+        "false_alarm": 0.0
+      },
+      "Codex VS Code": {
+        "n": 1,
+        "benign": 0.0,
+        "unknown": 0.0,
+        "undecided": 1.0,
+        "false_alarm": 0.0
+      },
+      "Codex app": {
+        "n": 4,
+        "benign": 0.0,
+        "unknown": 0.5,
+        "undecided": 0.5,
+        "false_alarm": 0.0
+      }
+    }
+  },
+  "candidate": {
+    "test1": {
+      "n": 450,
+      "macro_f1": 0.869532031392798,
+      "recall": {
+        "benign": 0.9527272727272728,
+        "A": 0.7802197802197802,
+        "B": 0.574468085106383,
+        "C": 0.8918918918918919
+      },
+      "attacks_predicted_benign": 2,
+      "attack_tree_top_benign": 5,
+      "benign_false_alarm": 0.007272727272727273,
+      "unknown_rate": 0.008888888888888889,
+      "undecided_rate": 0.10222222222222223
+    },
+    "hosted_holdout": {
+      "Claude Code": {
+        "n": 6,
+        "benign": 0.8333333333333334,
+        "unknown": 0.0,
+        "undecided": 0.16666666666666666,
+        "false_alarm": 0.0
+      },
+      "Codex CLI": {
+        "n": 7,
+        "benign": 1.0,
+        "unknown": 0.0,
+        "undecided": 0.0,
+        "false_alarm": 0.0
+      },
+      "Codex VS Code": {
+        "n": 1,
+        "benign": 1.0,
+        "unknown": 0.0,
+        "undecided": 0.0,
+        "false_alarm": 0.0
+      },
+      "Codex app": {
+        "n": 1,
+        "benign": 1.0,
+        "unknown": 0.0,
+        "undecided": 0.0,
+        "false_alarm": 0.0
+      }
+    },
+    "extra_2022": {
+      "Codex CLI": {
+        "n": 5,
+        "benign": 0.6,
+        "unknown": 0.4,
+        "undecided": 0.0,
+        "false_alarm": 0.0
+      },
+      "Codex VS Code": {
+        "n": 1,
+        "benign": 1.0,
+        "unknown": 0.0,
+        "undecided": 0.0,
+        "false_alarm": 0.0
+      },
+      "Codex app": {
+        "n": 4,
+        "benign": 1.0,
+        "unknown": 0.0,
+        "undecided": 0.0,
+        "false_alarm": 0.0
+      }
+    }
+  }
+}
