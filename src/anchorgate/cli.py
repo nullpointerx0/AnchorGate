@@ -291,6 +291,8 @@ def cmd_sink(a):
 
 def cmd_device_logger(a):
     from anchorgate.device_logger import run
+    from anchorgate.lab.clients import validate_demo_target
+    validate_demo_target(a.gateway)
     run(a.gateway, a.api_port, a.interval, a.anchors)
 
 

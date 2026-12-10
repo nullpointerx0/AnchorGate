@@ -3,6 +3,7 @@ param(
     [string]$LoopbackInterface,
     [string]$Dumpcap = 'C:\Program Files\Wireshark\dumpcap.exe',
     [string]$StopFile,
+    [string]$UplinkInterface,
     [switch]$Demo
 )
 $ErrorActionPreference = 'Stop'
@@ -44,6 +45,12 @@ if (-not $selected) {
     throw "No connected eligible adapter with an IPv4 default route found for '$NetworkInterface'; no capture started."
 }
 $NetworkInterface = $selected.Name
+$hostedInterface = if ($UplinkInterface) { $UplinkInterface } else { $NetworkInterface }
+if ($UplinkInterface) {
+    $uplink = @(Get-NetAdapter | Where-Object { $_.Name -eq $UplinkInterface -and $_.Status -eq 'Up' })
+    if ($uplink.Count -ne 1 -or $uplink[0].Name -match '^(wt0|Tailscale|Twingate)' -or $uplink[0].InterfaceDescription -match 'Tunnel|WireGuard|Tailscale|Twingate') { throw 'Uplink interface must identify one connected non-VPN adapter.' }
+}
+Write-Host "[capture] Hosted TCP 443 adapter: $hostedInterface."
 Write-Host "[capture] Network adapter: $($selected.Name); IPv4: $($selected.Address); route metric: $($selected.Metric)."
 if ($Demo) {
     $networkLinks = & $Dumpcap -i $NetworkInterface -L 2>&1 | Out-String
@@ -74,7 +81,7 @@ $cli = Join-Path (Get-Location) '.venv\Scripts\anchorgate.exe'
 $jobs = @()
 $demoJobs = @()
 try {
-    $jobs += Start-Process $Dumpcap -WindowStyle Hidden -PassThru -ArgumentList @('-i', "`"$NetworkInterface`"", '-f', '"tcp port 443"', '-s', '2048', '-F', 'pcap', '-b', 'duration:60', '-w', 'data/pcap/raw/net.pcap')
+    $jobs += Start-Process $Dumpcap -WindowStyle Hidden -PassThru -ArgumentList @('-i', "`"$hostedInterface`"", '-f', '"tcp port 443"', '-s', '2048', '-F', 'pcap', '-b', 'duration:60', '-w', 'data/pcap/raw/net.pcap')
     $jobs += Start-Process $Dumpcap -WindowStyle Hidden -PassThru -ArgumentList @('-i', "`"$LoopbackInterface`"", '-y', 'NULL', '-f', '"ip and (tcp port 11434 or tcp port 18080)"', '-s', '38', '-F', 'pcap', '-b', 'duration:60', '-w', 'data/pcap/loopback-ipv4.pcap')
     $jobs += Start-Process $Dumpcap -WindowStyle Hidden -PassThru -ArgumentList @('-i', "`"$LoopbackInterface`"", '-y', 'NULL', '-f', '"ip6 and (tcp port 11434 or tcp port 18080)"', '-s', '58', '-F', 'pcap', '-b', 'duration:60', '-w', 'data/pcap/loopback-ipv6.pcap')
     $jobs += Start-Process $cli -WindowStyle Hidden -PassThru -ArgumentList @('sanitize', '--in', 'data/pcap/raw', '--out', 'data/pcap', '--watch')

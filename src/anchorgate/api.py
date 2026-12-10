@@ -15,7 +15,7 @@ import time
 from pathlib import Path
 
 from fastapi import FastAPI, HTTPException, Query, Request
-from fastapi.responses import PlainTextResponse, HTMLResponse
+from fastapi.responses import PlainTextResponse, HTMLResponse, FileResponse
 
 from anchorgate import __version__
 from anchorgate.detect import Detector
@@ -117,6 +117,12 @@ def create_app(db_path: str, model_path: str | None, pcap_dir: str, watch: bool 
     @app.get("/", response_class=HTMLResponse)
     def dashboard():
         return (Path(__file__).parent / 'static' / 'dashboard.html').read_text(encoding='utf-8')
+
+    @app.get('/static/fonts/{name}')
+    def dashboard_font(name: str):
+        if name not in ('Geist.ttf','GeistMono.ttf'):
+            raise HTTPException(404, 'font not found')
+        return FileResponse(Path(__file__).parent / 'static' / 'fonts' / name, media_type='font/ttf')
 
     @app.get("/api/v1/health", response_model=Health)
     def health():

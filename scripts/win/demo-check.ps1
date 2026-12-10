@@ -1,5 +1,6 @@
 param([Parameter(Mandatory=$true)][string]$Subnet,
       [Parameter(Mandatory=$true)][string]$InterfaceAlias,
+      [string]$UplinkInterface,
       [double]$MinFreeGB=20)
 $ErrorActionPreference='Stop'
 $root=(Resolve-Path (Join-Path $PSScriptRoot '../..')).Path
@@ -37,4 +38,27 @@ Check 'demo model' {
 }
 Check 'dashboard' { $r=Invoke-WebRequest 'http://127.0.0.1:8080/' -UseBasicParsing -TimeoutSec 5 -Proxy $null; if ($r.StatusCode -ne 200 -or $r.Content -notmatch 'AnchorGate') { throw 'Dashboard did not respond as expected.' }; $status=Invoke-RestMethod 'http://127.0.0.1:8080/api/v1/status' -TimeoutSec 5 -Proxy $null; if (-not $status.model_loaded) { throw 'Dashboard server has no model loaded.' }; "HTTP 200; model $($status.model_version)" }
 Check 'free disk' { $drive=Get-PSDrive -Name ([System.IO.Path]::GetPathRoot($root).TrimEnd(':','\')); $gb=[math]::Round($drive.Free/1GB,1); if ($gb -lt $MinFreeGB) { throw "$gb GB free; need $MinFreeGB GB." }; "$gb GB free" }
+Check 'offline dashboard assets' {
+    $html=Get-Content 'src/anchorgate/static/dashboard.html' -Raw -Encoding UTF8
+    if ($html -match '(?i)(https?:)?//(fonts\.googleapis\.com|fonts\.gstatic\.com|cdn\.)') { throw 'Dashboard refers to a remote font or CDN.' }
+    foreach ($name in @('Geist.ttf','GeistMono.ttf')) { if (-not (Test-Path "src/anchorgate/static/fonts/$name")) { throw "Missing local font $name." } }
+    'Local fonts and dashboard assets present; no CDN references'
+}
+if ($UplinkInterface) {
+    Check 'uplink TCP and capture' {
+        $adapter=@(Get-NetAdapter | Where-Object { $_.Name -eq $UplinkInterface -and $_.Status -eq 'Up' })
+        if ($adapter.Count -ne 1) { throw 'Uplink is not connected.' }
+        $ip=Get-NetIPAddress -InterfaceIndex $adapter[0].InterfaceIndex -AddressFamily IPv4 | Where-Object IPAddress -notlike '169.254.*' | Select-Object -First 1 -ExpandProperty IPAddress
+        if (-not $ip) { throw 'Uplink has no IPv4 address.' }
+        $socket=[System.Net.Sockets.TcpClient]::new()
+        try {
+            $socket.Client.Bind([System.Net.IPEndPoint]::new([System.Net.IPAddress]::Parse($ip),0))
+            $attempt=$socket.ConnectAsync('1.1.1.1',443)
+            if (-not $attempt.Wait(5000) -or -not $socket.Connected) { throw 'Uplink cannot reach 1.1.1.1:443; complete the captive portal sign-in.' }
+        } finally { $socket.Dispose() }
+        $cap=@(Get-CimInstance Win32_Process -Filter "Name = 'dumpcap.exe'" | Where-Object { $_.CommandLine -like "*$UplinkInterface*" -and $_.CommandLine -like '*tcp port 443*' })
+        if (-not $cap.Count) { throw 'No running TCP 443 capture found for the uplink.' }
+        "$UplinkInterface TCP 443 reachable and dumpcap PID $($cap[0].ProcessId); confirm captive portal and hosted AI separately"
+    }
+}
 if ($failed) { exit 1 }

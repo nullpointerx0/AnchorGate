@@ -1,6 +1,7 @@
 param(
     [Parameter(Mandatory=$true)][string]$Subnet,
-    [Parameter(Mandatory=$true)][string]$InterfaceAlias
+    [Parameter(Mandatory=$true)][string]$InterfaceAlias,
+    [string]$UplinkInterface
 )
 $ErrorActionPreference='Stop'
 $root=(Resolve-Path (Join-Path $PSScriptRoot '../..')).Path
@@ -34,10 +35,12 @@ try {
     $status=Invoke-RestMethod 'http://127.0.0.1:8080/api/v1/status' -TimeoutSec 5 -Proxy $null
     if (-not $status.model_loaded) { throw 'Dashboard has no model loaded; inspect data/demo-active/serve.err.log.' }
     $capture=Join-Path $PSScriptRoot 'capture.ps1'
-    Start-DemoJob 'capture' 'powershell.exe' @('-NoProfile','-ExecutionPolicy','Bypass','-File',"`"$capture`"",'-NetworkInterface',"`"$InterfaceAlias`"",'-LoopbackInterface','"Adapter for loopback traffic capture"','-Demo','-StopFile',"`"$stopFile`"")
+    $captureArgs=@('-NoProfile','-ExecutionPolicy','Bypass','-File',"`"$capture`"",'-NetworkInterface',"`"$InterfaceAlias`"",'-LoopbackInterface','"Adapter for loopback traffic capture"','-Demo','-StopFile',"`"$stopFile`"")
+    if ($UplinkInterface) { $captureArgs+=@('-UplinkInterface',"`"$UplinkInterface`"") }
+    Start-DemoJob 'capture' 'powershell.exe' $captureArgs
     Start-Sleep -Seconds 3
     foreach ($job in $jobs) { if (-not (Get-Process -Id $job.pid -ErrorAction SilentlyContinue)) { throw "$($job.name) stopped during startup; inspect its log." } }
-    @{ jobs=$jobs; stop_file=$stopFile; database=$db; gateway_ip=$ip } | ConvertTo-Json -Depth 5 | Set-Content -Encoding UTF8 (Join-Path $stateDir 'state.json')
+    @{ jobs=$jobs; stop_file=$stopFile; database=$db; gateway_ip=$ip; uplink=$UplinkInterface } | ConvertTo-Json -Depth 5 | Set-Content -Encoding UTF8 (Join-Path $stateDir 'state.json')
     Write-Host "[demo] Gateway: $ip; database: $db; logs: $stateDir"
     Start-Process 'http://127.0.0.1:8080/'
 } catch {
