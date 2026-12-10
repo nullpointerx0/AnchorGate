@@ -1,8 +1,8 @@
 # Handoff
 
 - Agent: Codex; Date: 2026-12-10.
-- Goal: Stage G Group 1 dashboard and firewall corrections.
-- Changed: unknown is separate from A/B/C incidents; verdict-aware confidence and tree explanations; normalized firewall subnet comparison; selected demo-interface IP displayed in live dashboard, local for solo/replay.
-- Verification: Stage F offline test reported PASS by user (6.6s); Stage F merged at 71e4b20. Group 1 full suite run before merge. Real hotspot should be rechecked by user.
-- Open issues: Group 2 diagnose eight hosted sessions in data/demo-active/demo-20261210-202211.sqlite; Group 3 candidate evaluation is pending. Never change default model without user approval; do not include break-glass data in training.
-- Next step: merge Group 1 after full suite, then diagnose hosted unknowns. Never push; preserve untracked docs/design/.
+- Goal: Stage G dashboard fixes and hosted unknown investigation.
+- Changed: Group 1 merged as 22bb707 after 119 tests; Group 2 adds a reproducible hosted-feature comparison and report.
+- Findings: stored database has 12 sessions (9 unknown, 3 undecided), while user saw 8 earlier; 11 reconstruction scores match and one final window differs. Current dongle sessions have much more captured response traffic than P3 hosted sessions; a capture/distribution shift is likely, exact hardware cause unproven. Network IPv6 is not reconstructed.
+- Open issues: candidate model group 3 pending; no default model or threshold changed. Real Stage F recording remains for user. Never train on data/break-glass/ or push.
+- Next step: evaluate separate candidate on fixed P4 test, held-out P3 hosted and score-exact dongle data; retain baseline regardless of result until user approves.
