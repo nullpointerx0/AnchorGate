@@ -24,11 +24,10 @@ FEATURE_NAMES = {
 
 
 def explain(bundle, session, predicted):
-    """Describe the three largest tree contributions for its top class.
+    """Describe the largest signed contributions to the selected tree class.
 
-    Contribution signs indicate support for or against that tree class, not
-    confidence in an unknown or undecided final verdict. Other model types can
-    return no explanation.
+    These explain that model output, not causation or confidence in an unknown
+    or undecided final verdict. Other model types can return no explanation.
     """
     clf=bundle['clf']; features=bundle['features']; classes=bundle['classes']
     if not hasattr(clf, 'booster_') or predicted not in classes:

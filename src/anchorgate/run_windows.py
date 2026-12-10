@@ -1,7 +1,8 @@
 """Reconcile emulator run windows for labeling after sessions are built.
 
-Run records and anchors provide ground truth; they do not change grouping or
-features used by the isolation forest, tree, conformal step or dashboard.
+Run records and anchors provide label evidence; they do not change session
+grouping, features or model decisions. Run metadata can mark dashboard alerts
+as expected.
 """
 from __future__ import annotations
 

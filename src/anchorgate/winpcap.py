@@ -1,8 +1,9 @@
 """Sanitize and verify captured pcaps before flow and session extraction.
 
-Hosted IPv4 frames may retain their first TLS record when it is a client
-ClientHello, so later flow processing can recover SNI without storing
-application payload. Loopback and demo-interface captures use other limits.
+Sanitized hosted IPv4 output may retain the captured prefix of a first TLS
+record identified as a client ClientHello, for SNI extraction. Other captured
+TCP payload is removed; raw rotations exist temporarily before sanitization.
+Loopback and demo-interface captures use other limits.
 """
 from __future__ import annotations
 
@@ -77,7 +78,7 @@ def sanitize_file(source: Path, dest: Path, *, remove_source: bool = True) -> No
 
 
 def sanitize_directory(source: Path, dest: Path, include_newest: bool = False) -> int:
-    """Leave the newest rotation alone while capture may still be writing it."""
+    """Sanitize closed rotations; include the newest only when requested."""
     files = sorted(source.glob('*.pcap'), key=lambda p: (p.stat().st_mtime_ns, p.name))
     if not include_newest:
         files = files[:-1]
@@ -108,13 +109,17 @@ def _network_header(frame: bytes) -> tuple[int, int | None, int | None, int | No
 
 
 def _sanitize_network_frame(frame: bytes, origlen: int) -> bytes:
-    """Keep a client ClientHello record for SNI and cut other data to headers."""
+    """Keep a captured ClientHello record prefix for SNI; truncate other data.
+
+    A retained TLS record can contain additional handshake messages. Non-IPv4
+    frames may be cut back to their Ethernet header.
+    """
     boundary, ip_total, sport, dport = _network_header(frame)
     header = frame[:boundary]
     if ip_total is None or sport is None or dport is None:
         return header
     # Offload can make the IPv4 length unusable; captured record lengths still
-    # bound the retained ClientHello without discarding a valid SNI.
+    # bound a ClientHello prefix, although its SNI may be incomplete or absent.
     offload = ip_total == 0 or ip_total > origlen
     if not offload and ip_total < boundary - 14:
         return header

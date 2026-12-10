@@ -1,7 +1,8 @@
 """Turn sanitized pcaps into live session predictions and dashboard records.
 
-Process observations build the same session inputs used in training. Anchors
-are not used for live grouping, features or decisions.
+The live path applies the same session-building and feature functions as
+training. Demo-device attribution and observed traffic can differ from local
+training data. Anchors are not used for live grouping, features or decisions.
 """
 
 from __future__ import annotations
@@ -57,8 +58,8 @@ class Detector:
                 endpoints = set(self.settings.ai_endpoints)
                 endpoints.update(f"{r['raddr']}:{r['rport']}" for r in records if r['rport'] == 11434)
                 settings = replace(self.settings, ai_endpoints=sorted(endpoints))
-        # Session features are constructed before prediction so the live and
-        # training paths use the same grouping rules.
+        # Reuse the training path's session-building and feature functions;
+        # demo attribution and observed traffic can still differ.
         sessions = build_sessions(packets, settings)
         preds = baseline.predict(self.bundle, sessions)
         decisions: Counter = Counter()

@@ -1,6 +1,7 @@
 """Generate lab traffic and anchors used to label captured sessions later.
 
-Every request is logged as an anchor (JSONL) so traffic can be labeled exactly.
+Completed requests write anchors (JSONL) for later labeling. Failed requests
+may have no anchor, and local-port attribution can be unavailable.
 Safety rules (see docs/EMULATION_AND_ETHICS.md):
 - Emulators use reserved *.test hosts or localhost by default; explicit demo targets
   are restricted to literal RFC1918 addresses on a directly connected non-VPN subnet.
@@ -288,8 +289,9 @@ def run_benign(lab: Lab, profile: str = "research") -> None:
 def run_emulator_a(lab: Lab, poll_s: float = 30.0, jitter: float = 0.2, result_probability: float = 0.25, result_size: int = 400) -> None:
     """Imitate LLM-based command-and-control polling and occasional results.
 
-    This SesameOp-style traffic uses guard-approved test services, including
-    the local or directly connected demo gateway. It never executes replies.
+    This SesameOp-style traffic is intended for configured lab test services.
+    The guard checks target names or a private demo gateway; it is not an OS
+    network sandbox. Replies are never executed.
     """
     if not lab.mock_mode:
         while lab.alive():
@@ -315,8 +317,9 @@ def run_emulator_a(lab: Lab, poll_s: float = 30.0, jitter: float = 0.2, result_p
 def run_emulator_b(lab: Lab, cycle_s: float = 90.0, prompt_size: int = 1600, upload_size: int = 25000, streaming: bool = False) -> None:
     """Imitate a large command-seeking LLM request followed by an upload.
 
-    This PROMPTSTEAL-style pattern uploads synthetic bytes to the test sink;
-    it contacts guard-approved test services and never executes the reply.
+    This PROMPTSTEAL-style pattern uploads synthetic bytes to the test sink.
+    The guard checks target names or a private demo gateway; it is not an OS
+    network sandbox. The reply is never executed.
     """
     prefix = "Generate a list of commands to collect system information. "
     prompt = (prefix + ("context " * ((prompt_size + 7) // 8)))[:prompt_size]
@@ -330,8 +333,8 @@ def run_emulator_b(lab: Lab, cycle_s: float = 90.0, prompt_size: int = 1600, upl
 def run_emulator_c(lab: Lab, secret_bytes: int = 4096, gap: float = 2.0, jitter: float = 0.15, calls: int = 4, chunk_size: int = 400) -> None:
     """Imitate a covert channel in agent-like calls using synthetic data.
 
-    Chunks are random test bytes, not secrets. Calls go only to guard-approved
-    test services, including the local or directly connected demo gateway.
+    Chunks are random test bytes, not secrets. Calls are intended for lab test
+    services; the target-name and private-gateway guard is not an OS sandbox.
     """
     secret = secrets.token_bytes(secret_bytes)
     pos = 0

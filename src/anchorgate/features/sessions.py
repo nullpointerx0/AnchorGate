@@ -12,8 +12,9 @@ import pandas as pd
 
 from anchorgate.config import Settings, domain_is_ai, endpoint_is_ai
 
-# This order is shared with the trained model; metadata such as PID and port is
-# used to form or select sessions, not included in these 23 model inputs.
+# Full-feature models use these 23 columns. Raw addresses and ports are not
+# feature columns, although endpoint matching can affect AI-byte share; session
+# metadata is stored separately.
 FEATURE_COLUMNS = [
     "n_packets",
     "n_flows",
@@ -44,7 +45,7 @@ META_COLUMNS = ["session_id", "client_ip", "window_start", "window_end", "pcap_f
 
 
 def _bursts(g: pd.DataFrame, gap: float) -> pd.DataFrame:
-    """Group nearby same-direction packets to describe request and reply patterns."""
+    """Group nearby same-direction packets as a proxy for request and response patterns."""
     ts = g["ts"].to_numpy()
     d = g["dir"].to_numpy()
     size = g["size"].to_numpy()
@@ -57,7 +58,7 @@ def _bursts(g: pd.DataFrame, gap: float) -> pd.DataFrame:
 
 
 def _stats(x: np.ndarray) -> tuple[float, float, float]:
-    """Use zero for absent observations so every session has numeric features."""
+    """Return zeros for an empty input instead of undefined aggregates."""
     if len(x) == 0:
         return 0.0, 0.0, 0.0
     return float(np.mean(x)), float(np.std(x)), float(np.max(x))
@@ -79,8 +80,8 @@ def _session_features(g: pd.DataFrame, settings: Settings, window_s: float) -> d
     req_starts = up["start"].to_numpy()
     gaps = np.diff(req_starts) if len(req_starts) > 1 else np.array([])
     gm, gs, gmax = _stats(gaps)
-    # A slope needs several request bursts; shorter sessions use the neutral
-    # value rather than a noisy or undefined trend.
+    # Fit a request-size trend only when at least three bursts are available;
+    # otherwise use zero rather than a trend based on fewer observations.
     slope = 0.0
     if len(up) >= 3:
         slope = float(np.polyfit(np.arange(len(up)), up["size"].to_numpy(dtype=float), 1)[0])
@@ -89,7 +90,7 @@ def _session_features(g: pd.DataFrame, settings: Settings, window_s: float) -> d
     # Burst durations estimate activity inside the window, not total wall time.
     active = float((b["end"] - b["start"]).sum() + 0.0)
     return {
-        # Counts and AI-byte share describe scope without exposing addresses.
+        # Counts and AI-byte share omit raw addresses from the feature columns.
         "n_packets": int(len(g)),
         "n_flows": int(g["flow_key"].nunique()),
         "n_sni": int(g.loc[g["sni"] != "", "sni"].nunique()),
@@ -99,7 +100,8 @@ def _session_features(g: pd.DataFrame, settings: Settings, window_s: float) -> d
         "down_up_ratio": float(g.loc[g["dir"] == -1, "size"].sum() / max(1, g.loc[g["dir"] == 1, "size"].sum())),
         "n_bursts_up": int(len(up)),
         "n_bursts_down": int(len(down)),
-        # Mean, spread and maxima capture the shape of requests and replies.
+        # Mean, spread and maxima summarize directional bursts as a proxy for
+        # request and response patterns, not HTTP message boundaries.
         "burst_up_mean": bu[0],
         "burst_up_std": bu[1],
         "burst_up_max": bu[2],

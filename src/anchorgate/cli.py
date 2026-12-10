@@ -1,6 +1,6 @@
 """Connect command-line tasks across capture, extraction, labeling and serving.
 
-Each command delegates to its pipeline component; docs/API.md lists the options.
+Commands coordinate pipeline components; docs/API.md lists the options.
 """
 
 from __future__ import annotations
@@ -59,7 +59,11 @@ def cmd_extract(a):
 
 
 def cmd_label(a):
-    """Attach ground truth after extraction without changing model inputs."""
+    """Attach labels from available evidence after extraction.
+
+    Anchor, reconciled run-window and process-name evidence do not change the
+    model inputs; each has limitations and is not proof of intent.
+    """
     import pandas as pd
 
     from anchorgate.labeling import load_anchors, label_flows, label_sessions
@@ -84,8 +88,8 @@ def cmd_label(a):
         print(f"run reconciliation: {dict(reconciliation)}")
         labels, tools, counts, subtypes, sources = [], [], [], [], []
         for row in out.itertuples(index=False):
-            # Prefer direct evidence, then a reconciled run, then the real-agent
-            # allow-list. The source remains visible for later evaluation.
+            # Prefer direct evidence, then a reconciled run, then an allow-listed
+            # process name. The source remains visible for later evaluation.
             matches = anchors[(anchors.pid == row.pid) & (anchors.pid != 0) & (anchors.ts_start <= row.window_end) & (anchors.ts_end >= row.window_start)]
             if flow_data is not None and not matches.empty:
                 sf = flow_data[(flow_data.pid == row.pid) & (flow_data.start_ts < row.window_end) & (flow_data.end_ts >= row.window_start)]
