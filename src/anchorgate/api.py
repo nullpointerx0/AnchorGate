@@ -23,10 +23,10 @@ from anchorgate.schemas import Alert, DetectRequest, DetectResponse, Health, Ses
 from anchorgate.store import Store
 
 
-def create_app(db_path: str, model_path: str | None, pcap_dir: str, watch: bool = True, poll_s: float = 5.0, proclog: str | None = None, session_key: str = "ip", runs_log: str = "data/runs.jsonl", only_new: bool = False, demo_mode: bool = False) -> FastAPI:
+def create_app(db_path: str, model_path: str | None, pcap_dir: str, watch: bool = True, poll_s: float = 5.0, proclog: str | None = None, session_key: str = "ip", runs_log: str = "data/runs.jsonl", only_new: bool = False, demo_mode: bool = False, replay: bool = False) -> FastAPI:
     app = FastAPI(title="AnchorGate API", version=__version__)
     excluded_pcaps = {p.resolve() for p in Path(pcap_dir).glob("*.pcap")} if only_new else set()
-    store = Store(db_path)
+    store = Store(db_path, readonly=replay)
     state: dict = {"detector": None}
 
     def _load_model() -> None:
@@ -35,7 +35,8 @@ def create_app(db_path: str, model_path: str | None, pcap_dir: str, watch: bool 
             settings = Settings(); settings.session_key = session_key
             state["detector"] = Detector(model_path, store, settings, proclog, demo_mode)
 
-    _load_model()
+    if not replay:
+        _load_model()
 
     @app.get('/api/v1/time')
     def gateway_time():
@@ -43,6 +44,8 @@ def create_app(db_path: str, model_path: str | None, pcap_dir: str, watch: bool 
 
     @app.post('/api/v1/devices/{device_id}/proclog')
     def ingest_device(device_id: str, batch: DeviceBatch, request: Request):
+        if replay:
+            raise HTTPException(403, 'Replay is read-only')
         if not device_id or len(device_id) > 255 or any(c not in 'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-._' for c in device_id):
             raise HTTPException(status_code=422, detail='invalid device id')
         if any(record.laddr != batch.device_ip for record in batch.records):
@@ -76,13 +79,13 @@ def create_app(db_path: str, model_path: str | None, pcap_dir: str, watch: bool 
                 print(f"[api] watcher error: {e}", flush=True)
             time.sleep(poll_s)
 
-    if watch:
+    if watch and not replay:
         threading.Thread(target=_watch, daemon=True).start()
 
     def _runs():
         runs = {}
         path = Path(runs_log)
-        if path.exists():
+        if not replay and path.exists():
             with path.open(encoding="utf-8") as fh:
                 for line in fh:
                     try:
@@ -122,13 +125,13 @@ def create_app(db_path: str, model_path: str | None, pcap_dir: str, watch: bool 
     @app.get("/api/v1/status", response_model=Status)
     def status():
         d = state["detector"]
-        return {"model_loaded": d is not None, "model_version": d.version if d else None, "pcap_dir": pcap_dir, **store.counts()}
+        return {"model_loaded": d is not None, "model_version": d.version if d else None, "pcap_dir": pcap_dir, "replay": replay, **store.counts()}
 
     @app.get("/api/v1/alerts", response_model=list[Alert])
     def alerts(
         since: float | None = Query(None, description="Unix time; only alerts created at or after it"),
         decision: str | None = Query(None, description="A, B, C or unknown"),
-        limit: int = Query(100, ge=1, le=1000),
+        limit: int = Query(100, ge=1, le=2147483647),
     ):
         return [dict(a, expected=_expected(a, _runs())) for a in store.alerts(since, decision, limit)]
 
@@ -145,14 +148,16 @@ def create_app(db_path: str, model_path: str | None, pcap_dir: str, watch: bool 
         return a
 
     @app.get("/api/v1/sessions", response_model=list[SessionPrediction])
-    def sessions(client_ip: str | None = None, limit: int = Query(100, ge=1, le=1000)):
+    def sessions(client_ip: str | None = None, limit: int = Query(100, ge=1, le=2147483647)):
         runs = _runs()
-        alert_by_session = {a['session_id']: a for a in store.alerts(limit=1000)}
+        alert_by_session = {a['session_id']: a for a in store.alerts(limit=limit)}
         return [dict(row, expected=_expected(alert_by_session[row['session_id']], runs) if row['session_id'] in alert_by_session else False) for row in store.sessions(client_ip, limit)]
 
     @app.post("/api/v1/detect", response_model=DetectResponse)
     def detect(req: DetectRequest):
         """Run detection on one pcap file already on the gateway's disk (lab use)."""
+        if replay:
+            raise HTTPException(403, 'Replay is read-only')
         d = state["detector"]
         if d is None:
             raise HTTPException(503, "no model loaded")

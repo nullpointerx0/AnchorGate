@@ -186,10 +186,12 @@ def cmd_serve(a):
 
     from anchorgate.api import create_app
 
-    if a.demo and not a.proclog:
+    if a.demo and not a.proclog and not a.replay:
         raise SystemExit('demo mode requires --proclog for gateway attribution')
+    if not a.replay and (not a.db or not a.pcap_dir):
+        raise SystemExit('serve requires --db and --pcap-dir unless --replay is supplied')
     key = 'process' if a.demo else a.session_key
-    uvicorn.run(create_app(a.db, a.model, a.pcap_dir, watch=not a.no_watch, proclog=a.proclog, session_key=key, runs_log=a.runs_log, only_new=a.only_new, demo_mode=a.demo), host=a.host, port=a.port, log_level="info")
+    uvicorn.run(create_app(a.replay or a.db, a.model, a.pcap_dir or '.', watch=not a.no_watch, proclog=a.proclog, session_key=key, runs_log=a.runs_log, only_new=a.only_new, demo_mode=a.demo, replay=bool(a.replay)), host=a.host, port=a.port, log_level="info")
 
 
 def cmd_mock_llm(a):
@@ -390,9 +392,10 @@ def build_parser() -> argparse.ArgumentParser:
     c.set_defaults(fn=cmd_train)
 
     c = sub.add_parser("serve", help="REST API + background detection on new pcaps")
-    c.add_argument("--db", required=True)
+    c.add_argument("--db")
     c.add_argument("--model", default="data/models/p5-demo-lightgbm.joblib", help="model bundle (default: data/models/p5-demo-lightgbm.joblib)")
-    c.add_argument("--pcap-dir", required=True)
+    c.add_argument("--pcap-dir")
+    c.add_argument("--replay", help="serve an existing database read-only")
     c.add_argument("--host", default="0.0.0.0")
     c.add_argument("--port", type=int, default=8080)
     c.add_argument("--no-watch", action="store_true")

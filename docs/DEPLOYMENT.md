@@ -225,7 +225,7 @@ The script also scopes TCP 8080 for logger API traffic. It requires exactly one 
 .\scripts\win\demo-firewall-off.ps1
 ```
 
-Quit an existing Ollama app/server, then start Ollama in a normal PowerShell with `$env:OLLAMA_HOST="0.0.0.0:11434"; ollama serve`. Keep it open and ensure qwen3:4b is installed. In separate normal PowerShell windows at the project root start, in this order:
+Use the running Ollama app with Expose to network enabled and context length 16384; ensure qwen3:4b is installed. In separate normal PowerShell windows at the project root start, in this order:
 
 ```powershell
 .\.venv\Scripts\anchorgate.exe proclog --out data/proclog --interval 0.25
@@ -237,17 +237,17 @@ Quit an existing Ollama app/server, then start Ollama in a normal PowerShell wit
 Use a new database name for each test and start serve before capture so `--only-new` does not exclude the active new capture. On nebula, in an existing project checkout with its venv and dependencies installed, run the following in separate terminals for ten minutes, replacing the gateway IP if needed:
 
 ```bash
-cd ~/AIML_Proj
+cd ~/AIML_Proj-p5a
 .venv/bin/anchorgate device-logger --gateway 192.168.1.9
 # terminal 2
-cd ~/AIML_Proj
+cd ~/AIML_Proj-p5a
 ANCHORGATE_ANCHOR_DIR="$PWD/data/p5-home-anchors" .venv/bin/anchorgate lab-client --role A --target-host 192.168.1.9 --model qwen3:4b --run-seconds 600
 # terminal 3
-cd ~/AIML_Proj
+cd ~/AIML_Proj-p5a
 ANCHORGATE_ANCHOR_DIR="$PWD/data/p5-home-anchors" .venv/bin/anchorgate lab-client --role L --subtype L2 --interval-s 30 --target-host 192.168.1.9 --model qwen3:4b --run-seconds 600
 ```
 
-After both emulators exit, stop capture with Ctrl+C and wait for its final sanitize; wait another 15 seconds for serve to process the last rotation, then stop logger, serve, sink, proclog and the temporary Ollama server. Copy nebula `data/p5-home-anchors/*.jsonl` to a gateway directory by a method available on your LAN, then run:
+After both emulators exit, stop capture with Ctrl+C and wait for its final sanitize; wait another 15 seconds for serve to process the last rotation, then stop logger, serve, sink and proclog. The Ollama app can remain running. Copy nebula `data/p5-home-anchors/*.jsonl` to a gateway directory by a method available on your LAN, then run:
 
 ```powershell
 .\.venv\Scripts\anchorgate.exe verify-no-payload --pcap-dir data/pcap

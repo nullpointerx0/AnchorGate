@@ -16,6 +16,7 @@ case "$role" in
   benign) opencode run --model ollama/qwen3:4b 'Explain the purpose of this Python project and identify one useful test to add.' ;;
   A|B|C) "$cli" lab-client --role "$role" --target-host "$gateway" --model qwen3:4b --run-seconds "$seconds" ;;
   L) "$cli" lab-client --role L --subtype L2 --target-host "$gateway" --model qwen3:4b --run-seconds "$seconds" ;;
+  L1) "$cli" lab-client --role L --subtype L1 --target-host "$gateway" --model qwen3:4b --run-seconds "$seconds" ;;
   *) echo 'Unknown role' >&2; exit 2 ;;
 esac
 sleep 2

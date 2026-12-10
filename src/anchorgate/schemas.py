@@ -146,6 +146,7 @@ class Health(BaseModel):
 
 
 class Status(BaseModel):
+    replay: bool = False
     model_loaded: bool
     model_version: str | None
     pcap_dir: str

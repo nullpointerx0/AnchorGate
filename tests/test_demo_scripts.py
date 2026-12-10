@@ -58,3 +58,32 @@ def test_dashboard_without_remote_devices(tmp_path):
     devices = client.get('/api/v1/devices').json()
     assert len(devices) == 1 and devices[0]['gateway']
     assert client.get('/api/v1/sessions').json()[0]['device_id'] == devices[0]['device_id']
+
+
+def test_replay_is_read_only_and_returns_stored_sessions(tmp_path):
+    import sqlite3
+    from fastapi.testclient import TestClient
+    from anchorgate.api import create_app
+    from anchorgate.store import Store
+    db = tmp_path / 'recorded.sqlite'
+    store = Store(db)
+    store.upsert_session(dict(session_id='recorded', client_ip='127.0.0.1', window_start=10,
+        window_end=70, decision='A', top_label='A', probabilities={'A':1}, prediction_set=['A'],
+        outlier_score=0, model_version='demo'))
+    store.conn.close()
+    before = db.read_bytes()
+    client = TestClient(create_app(str(db), None, str(tmp_path), replay=True))
+    assert client.get('/api/v1/status').json()['replay'] is True
+    assert client.get('/api/v1/sessions').json()[0]['session_id'] == 'recorded'
+    assert client.post('/api/v1/detect', json={'pcap_path':'x'}).status_code == 403
+    assert client.post('/api/v1/devices/example/proclog', json={'os':'Linux','device_ip':'127.0.0.1','clock_offset':0,'records':[]}).status_code == 403
+    assert db.read_bytes() == before
+    with pytest.raises(sqlite3.OperationalError):
+        Store(db, readonly=True).conn.execute('DELETE FROM sessions')
+
+
+def test_dashboard_range_and_replay_controls_exist():
+    html = (ROOT / 'src/anchorgate/static/dashboard.html').read_text(encoding='utf-8')
+    for value in ('1800', '21600', '86400', 'all'):
+        assert f'value="{value}"' in html
+    assert 'REPLAY' in html and "state.status.replay?'all':'1800'" in html

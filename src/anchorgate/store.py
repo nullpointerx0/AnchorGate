@@ -44,11 +44,15 @@ CREATE TABLE IF NOT EXISTS device_runs (
 
 
 class Store:
-    def __init__(self, path: str | Path):
-        Path(path).parent.mkdir(parents=True, exist_ok=True)
+    def __init__(self, path: str | Path, readonly: bool = False):
+        if not readonly:
+            Path(path).parent.mkdir(parents=True, exist_ok=True)
         self._lock = threading.Lock()
-        self.conn = sqlite3.connect(str(path), check_same_thread=False)
+        self.conn = sqlite3.connect(Path(path).resolve().as_uri() + '?mode=ro' if readonly else str(path), uri=readonly, check_same_thread=False)
         self.conn.row_factory = sqlite3.Row
+        if readonly:
+            self.conn.execute('PRAGMA query_only=ON')
+            return
         self.conn.executescript(SCHEMA)
         for table, column, kind in [('sessions', 'process_name', 'TEXT'), ('sessions', 'pid', 'INTEGER'), ('sessions', 'device_id', 'TEXT'), ('sessions', 'provider', 'TEXT'), ('sessions', 'packet_timeline', 'TEXT'), ('sessions', 'explanation', 'TEXT'), ('sessions', 'iforest_threshold', 'REAL'), ('processed_files', 'duration_s', 'REAL')]:
             existing = {r[1] for r in self.conn.execute(f'PRAGMA table_info({table})')}

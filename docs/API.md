@@ -279,6 +279,8 @@ Collection restarts a stopped agent up to five times; stopped proclog, sink and 
 
 ### P5a demo devices
 
+`anchorgate serve --replay <database> --host 127.0.0.1` opens the existing database read-only, disables capture watching, detection and device ingestion, and shows a Replay badge. Its dashboard starts on the All range; live mode starts on 30 minutes. The selector also offers 6 and 24 hours. Replay does not use the external live run log for expected badges; recorded device run metadata remains available.
+
 `scripts/win/demo-start.ps1 -Subnet <cidr> -InterfaceAlias <name>` starts the gateway demo after checking Ollama on the selected interface. It prints the administrator firewall command without executing it. `demo-stop.ps1` requests capture shutdown and final sanitization before stopping the remaining children. `demo-check.ps1` reports firewall, model, dashboard and free-space checks. Device launchers in `scripts/` (sh) and `scripts/win/` (PowerShell) run the logger with the same anchor directory as the client; see `docs/DEMO.md`.
 
 The dashboard polls every five seconds. Session responses include the provider, a packet-metadata timeline, isolation threshold, and, for supported LightGBM models, three class-specific feature contributions. Direction comparisons use the demo training medians; older stored sessions can lack these fields. `?at=<unix-time>` opens a visibly marked historical review.

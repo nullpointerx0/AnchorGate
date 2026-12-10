@@ -2,10 +2,12 @@
 
 Use a network whose participants agreed to capture. Gateway and devices share a private LAN; there is no exit node. The examples use Wi-Fi, gateway `192.168.1.9`, subnet `192.168.1.0/24`: verify both addresses before starting. The demo API is unauthenticated, so use only a trusted subnet. The demo model includes look-alike evaluation holdouts; do not interpret demo performance as a held-out evaluation.
 
+Network choices: phone hotspot using its Wi-Fi subnet; Windows Mobile Hotspot using interface `Local Area Connection* 12` and typically `192.168.137.0/24`; or a travel router/switch using its actual interface and subnet. Verify the current interface address and firewall aliases. No internet is needed for demo traffic after setup. To review a recorded run, use `anchorgate serve --replay <db> --host 127.0.0.1`; the Replay badge is visible and All is the default range.
+
 ## Setup
 
 1. Connect all devices to the hotspot or trusted LAN. On the Windows gateway run `Get-NetIPAddress -InterfaceAlias Wi-Fi -AddressFamily IPv4` to verify the address. Install the project environment, Npcap/Wireshark and the demo model; install qwen3:4b and qwen3:8b beforehand.
-2. Start Ollama listening on the LAN in a separate normal PowerShell: `$env:OLLAMA_HOST='0.0.0.0:11434'; ollama serve`. If another Ollama instance already owns the port, stop it first. Do not expose this service on an untrusted network.
+2. Use the running Ollama app with **Expose to network** enabled and context length 16384. Do not expose this service on an untrusted network. The start and check scripts verify that the app answers on the chosen interface.
 3. In Administrator PowerShell, at the repo root, run `./scripts/win/demo-firewall-on.ps1 -Subnet '192.168.1.0/24' -InterfaceAlias 'Wi-Fi'`. The default block aliases are `Ethernet` and `Ethernet 2`; specify `-BlockedInterfaceAlias` if these differ. Verify the firewall change before proceeding.
 4. In normal PowerShell run `./scripts/win/demo-start.ps1 -Subnet '192.168.1.0/24' -InterfaceAlias 'Wi-Fi'`. It prints the firewall command but does not run it, checks Ollama via the selected interface, starts the logger, sink, server and capture, then opens the dashboard. It prints the database path. Run `./scripts/win/demo-check.ps1 -Subnet '192.168.1.0/24' -InterfaceAlias 'Wi-Fi'` and resolve any FAIL. The check asks each model for a short answer, which can take time.
 5. Set the device's project-local OpenCode provider base URL to `http://192.168.1.9:11434/v1`, as in DEPLOYMENT.md. On the device, run scripts from the project checkout; they start their own logger and print their own anchor directory. Allow a few seconds between launches.
@@ -32,7 +34,7 @@ Say: “Each row groups one program on one device over a 60-second window. Ancho
 
 ## Stop and fallback
 
-Stop the device scripts with Ctrl+C. On the gateway run `./scripts/win/demo-stop.ps1`; it stops capture with final sanitization and then the other demo processes. In elevated PowerShell run `./scripts/win/demo-firewall-off.ps1`. Stop the temporary Ollama server and restore its normal binding. The dashboard also supports the gateway alone: run a local client against 127.0.0.1 while the gateway is started; its existing loopback capture and process log produce sessions. If the hotspot is unavailable, use a trusted Ethernet LAN or test on the gateway alone. Remote expected badges require the device logger to run with `--anchors`.
+Stop the device scripts with Ctrl+C. On the gateway run `./scripts/win/demo-stop.ps1`; it stops capture with final sanitization and then the other demo processes. In elevated PowerShell run `./scripts/win/demo-firewall-off.ps1`. The Ollama app can remain running. The dashboard also supports the gateway alone: `./scripts/win/demo-solo.ps1 -Subnet '192.168.1.0/24' -InterfaceAlias 'Wi-Fi'` runs a local OpenCode task and A, B and L2 using the loopback path. If the hotspot is unavailable, use a trusted Ethernet LAN or test on the gateway alone. Remote expected badges require the device logger to run with `--anchors`.
 
 ## Home LAN shift check (1 hour)
 

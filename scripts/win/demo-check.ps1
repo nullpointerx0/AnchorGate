@@ -22,7 +22,7 @@ Check 'firewall' {
 Check 'Ollama and models' {
     $ip=Get-NetIPAddress -InterfaceAlias $InterfaceAlias -AddressFamily IPv4 | Where-Object IPAddress -notlike '169.254.*' | Select-Object -First 1 -ExpandProperty IPAddress
     if (-not $ip) { throw 'No IPv4 address on selected interface.' }
-    $tags=Invoke-RestMethod -Uri "http://${ip}:11434/api/tags" -TimeoutSec 5 -Proxy $null
+    try { $tags=Invoke-RestMethod -Uri "http://${ip}:11434/api/tags" -TimeoutSec 5 -Proxy $null } catch { throw "Ollama app is not reachable on $ip. Enable Settings > Expose to network in the app, keep context at 16384, and retry." }
     foreach ($model in @('qwen3:4b','qwen3:8b')) {
         if (@($tags.models.name) -notcontains $model) { throw "$model not installed." }
         $body=@{model=$model;prompt='Reply OK.';stream=$false;think=$false;options=@{num_predict=16}} | ConvertTo-Json

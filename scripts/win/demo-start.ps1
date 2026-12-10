@@ -12,7 +12,7 @@ $ip=Get-NetIPAddress -InterfaceIndex $adapter.InterfaceIndex -AddressFamily IPv4
 if (-not $ip) { throw 'The chosen interface has no IPv4 address.' }
 Write-Host "[demo] Admin firewall command (run separately in elevated PowerShell):"
 Write-Host ".\scripts\win\demo-firewall-on.ps1 -Subnet `"$Subnet`" -InterfaceAlias `"$InterfaceAlias`""
-try { $null=Invoke-RestMethod -Uri "http://${ip}:11434/api/tags" -TimeoutSec 5 -Proxy $null } catch { throw "Ollama is not reachable at http://${ip}:11434 on the chosen interface. Start it listening on 0.0.0.0:11434. $($_.Exception.Message)" }
+try { $null=Invoke-RestMethod -Uri "http://${ip}:11434/api/tags" -TimeoutSec 5 -Proxy $null } catch { throw "FAIL: Ollama app is not reachable at http://${ip}:11434. In the running Ollama app enable Settings > Expose to network, keep context at 16384, and retry. $($_.Exception.Message)" }
 $stateDir=Join-Path $root 'data/demo-active'
 if (Test-Path (Join-Path $stateDir 'state.json')) { throw 'A demo state file already exists. Run demo-stop.ps1 before starting another demo.' }
 New-Item -ItemType Directory -Force $stateDir | Out-Null

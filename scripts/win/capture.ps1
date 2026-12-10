@@ -31,8 +31,9 @@ $selected = $candidates | Sort-Object Metric, Name | Select-Object -First 1
 if (-not $selected -and $Demo) {
     $eligible = @(Get-NetAdapter | Where-Object { $_.Status -eq 'Up' -and
         ($NetworkInterface -eq 'auto' -or $_.Name -eq $NetworkInterface) -and
-        $_.Name -notmatch '^(wt0|Tailscale|Twingate|vEthernet.*|Bluetooth.*)$' -and
-        $_.InterfaceDescription -notmatch 'Virtual|Tunnel|WireGuard|Tailscale|Twingate' })
+        $_.Name -notmatch '^(wt0|Tailscale|Twingate|Bluetooth.*)$' -and
+        $_.InterfaceDescription -notmatch 'Tunnel|WireGuard|Tailscale|Twingate' -and
+        ($NetworkInterface -ne 'auto' -or ($_.Name -notmatch '^vEthernet' -and $_.InterfaceDescription -notmatch 'Virtual')) })
     foreach ($adapter in $eligible) {
         $ip = Get-NetIPAddress -InterfaceIndex $adapter.InterfaceIndex -AddressFamily IPv4 -ErrorAction SilentlyContinue |
             Where-Object { $_.IPAddress -notlike '169.254.*' } | Select-Object -First 1
