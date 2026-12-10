@@ -279,6 +279,8 @@ Collection restarts a stopped agent up to five times; stopped proclog, sink and 
 
 ### P5a demo devices
 
+`serve --gateway-ip <IPv4>` sets the displayed gateway demo-interface address; replay and solo mode show `local`. The gateway launcher supplies the selected interface address. Unknown predictions are shown separately from A/B/C incidents, and their tree confidence is not presented as the final decision confidence.
+
 `anchorgate serve --replay <database> --host 127.0.0.1` opens the existing database read-only, disables capture watching, detection and device ingestion, and shows a Replay badge. Its dashboard starts on the All range; live mode starts on 30 minutes. The selector also offers 6 and 24 hours. Replay does not use the external live run log for expected badges; recorded device run metadata remains available.
 
 `scripts/win/demo-start.ps1 -Subnet <cidr> -InterfaceAlias <name>` starts the gateway demo after checking Ollama on the selected interface. It prints the administrator firewall command without executing it. `demo-stop.ps1` requests capture shutdown and final sanitization before stopping the remaining children. `demo-check.ps1` reports firewall, model, dashboard and free-space checks. Device launchers in `scripts/` (sh) and `scripts/win/` (PowerShell) run the logger with the same anchor directory as the client; see `docs/DEMO.md`.

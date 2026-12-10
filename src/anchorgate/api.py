@@ -23,7 +23,7 @@ from anchorgate.schemas import Alert, DetectRequest, DetectResponse, Health, Ses
 from anchorgate.store import Store
 
 
-def create_app(db_path: str, model_path: str | None, pcap_dir: str, watch: bool = True, poll_s: float = 5.0, proclog: str | None = None, session_key: str = "ip", runs_log: str = "data/runs.jsonl", only_new: bool = False, demo_mode: bool = False, replay: bool = False) -> FastAPI:
+def create_app(db_path: str, model_path: str | None, pcap_dir: str, watch: bool = True, poll_s: float = 5.0, proclog: str | None = None, session_key: str = "ip", runs_log: str = "data/runs.jsonl", only_new: bool = False, demo_mode: bool = False, replay: bool = False, gateway_ip: str | None = None) -> FastAPI:
     app = FastAPI(title="AnchorGate API", version=__version__)
     excluded_pcaps = {p.resolve() for p in Path(pcap_dir).glob("*.pcap")} if only_new else set()
     store = Store(db_path, readonly=replay)
@@ -64,8 +64,8 @@ def create_app(db_path: str, model_path: str | None, pcap_dir: str, watch: bool 
 
     @app.get('/api/v1/devices', response_model=list[DeviceInfo])
     def list_devices():
-        gateway_ip = store.latest_gateway_ip()
-        gateway = {'device_id': socket.gethostname(), 'os': platform.system(), 'ip': gateway_ip,
+        display_ip = gateway_ip if gateway_ip and not replay else 'local'
+        gateway = {'device_id': socket.gethostname(), 'os': platform.system(), 'ip': display_ip,
                    'last_seen': time.time(), 'clock_offset': 0.0, 'gateway': True}
         return [gateway] + [dict(device, gateway=False) for device in store.devices()]
 

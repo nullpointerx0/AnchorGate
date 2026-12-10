@@ -18,7 +18,7 @@ $oldAnchor=$env:ANCHORGATE_ANCHOR_DIR
 $env:ANCHORGATE_ANCHOR_DIR=Join-Path $root ('data/solo-anchors-'+(Get-Date -Format 'yyyyMMdd-HHmmss'))
 New-Item -ItemType Directory -Force $env:ANCHORGATE_ANCHOR_DIR | Out-Null
 try {
-    & "$PSScriptRoot/demo-start.ps1" -Subnet $Subnet -InterfaceAlias $InterfaceAlias
+    & "$PSScriptRoot/demo-start.ps1" -Subnet $Subnet -InterfaceAlias $InterfaceAlias -Solo
     $started=$true
     $state=Get-Content (Join-Path $root 'data/demo-active/state.json') -Raw | ConvertFrom-Json
     @{database=$state.database;anchors=$env:ANCHORGATE_ANCHOR_DIR} | ConvertTo-Json | Set-Content -Encoding UTF8 (Join-Path $root 'data/demo-active/last-solo.json')

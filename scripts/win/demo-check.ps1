@@ -5,6 +5,7 @@ param([Parameter(Mandatory=$true)][string]$Subnet,
 $ErrorActionPreference='Stop'
 $root=(Resolve-Path (Join-Path $PSScriptRoot '../..')).Path
 Set-Location $root
+. "$PSScriptRoot/subnet.ps1"
 $failed=$false
 function Check($name,[scriptblock]$action) {
     try { $detail=& $action; Write-Host "OK   $name : $detail" }
@@ -14,7 +15,9 @@ Check 'firewall' {
     $rule=Get-NetFirewallRule -DisplayName 'AnchorGate Demo Allow' -ErrorAction Stop
     if (@($rule).Count -ne 1 -or $rule.Enabled -ne 'True' -or $rule.Action -ne 'Allow' -or $rule.Direction -ne 'Inbound' -or $rule.Profile -ne 'Any') { throw 'Demo allow rule is missing, disabled or has incorrect policy.' }
     $addr=$rule | Get-NetFirewallAddressFilter; $ports=$rule | Get-NetFirewallPortFilter
-    if (@($addr.RemoteAddress) -notcontains $Subnet -or @($ports.LocalPort) -notcontains '11434' -or @($ports.LocalPort) -notcontains '18080' -or @($ports.LocalPort) -notcontains '8080' -or $ports.Protocol -notin @('TCP','6')) { throw 'Demo allow address or TCP ports do not match.' }
+    $expected=ConvertTo-NetworkPrefix $Subnet
+    $addresses=@($addr.RemoteAddress | ForEach-Object { try { ConvertTo-NetworkPrefix ([string]$_) } catch { [string]$_ } })
+    if ($addresses -notcontains $expected -or @($ports.LocalPort) -notcontains '11434' -or @($ports.LocalPort) -notcontains '18080' -or @($ports.LocalPort) -notcontains '8080' -or $ports.Protocol -notin @('TCP','6')) { throw 'Demo allow address or TCP ports do not match.' }
     $block=Get-NetFirewallRule -DisplayName 'Block-Ollama-LAN' -ErrorAction Stop
     $aliases=@(($block | Get-NetFirewallInterfaceFilter).InterfaceAlias)
     if ($block.Enabled -ne 'True' -or $aliases -contains 'Any' -or $aliases -contains $InterfaceAlias -or $aliases.Count -eq 0) { throw 'Block-Ollama-LAN is disabled or still covers the demo interface.' }

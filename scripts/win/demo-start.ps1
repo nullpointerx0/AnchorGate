@@ -1,7 +1,8 @@
 param(
     [Parameter(Mandatory=$true)][string]$Subnet,
     [Parameter(Mandatory=$true)][string]$InterfaceAlias,
-    [string]$UplinkInterface
+    [string]$UplinkInterface,
+    [switch]$Solo
 )
 $ErrorActionPreference='Stop'
 $root=(Resolve-Path (Join-Path $PSScriptRoot '../..')).Path
@@ -28,7 +29,9 @@ try {
     $db=Join-Path $stateDir ('demo-'+(Get-Date -Format 'yyyyMMdd-HHmmss')+'.sqlite')
     Start-DemoJob 'proclog' $cli @('proclog','--out','data/proclog','--interval','0.25')
     Start-DemoJob 'sink' $cli @('sink','--demo')
-    Start-DemoJob 'serve' $cli @('serve','--db',"`"$db`"",'--pcap-dir','data/pcap','--proclog','data/proclog','--demo','--only-new')
+    $serveArgs=@('serve','--db',"`"$db`"",'--pcap-dir','data/pcap','--proclog','data/proclog','--demo','--only-new')
+    if (-not $Solo) { $serveArgs+=@('--gateway-ip',$ip) }
+    Start-DemoJob 'serve' $cli $serveArgs
     $ready=$false
     for ($i=0; $i -lt 30; $i++) { try { $null=Invoke-WebRequest 'http://127.0.0.1:8080/' -UseBasicParsing -TimeoutSec 2 -Proxy $null; $ready=$true; break } catch { Start-Sleep -Seconds 1 } }
     if (-not $ready) { throw 'Dashboard did not start; inspect data/demo-active/serve.err.log.' }
