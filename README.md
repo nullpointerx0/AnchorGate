@@ -1,54 +1,40 @@
 # AnchorGate
 
-**Detecting malicious use of AI channels in encrypted traffic.**
+AnchorGate detects patterns associated with malicious use of AI channels using network metadata: packet sizes, directions, timing and, when available, TLS server names. It does not decrypt traffic. The current system runs as a Windows host sensor and as a multi-device gateway on a shared local network, such as a phone hotspot.
 
-AnchorGate is a Raspberry Pi gateway that watches traffic to LLM APIs and MCP tool servers and flags malware hiding there: C2 through LLM APIs (class A), malware that queries LLMs for commands (class B), and covert channels inside agent traffic (class C). It uses only encrypted-traffic metadata (sizes, directions, timing, SNI), never content.
+The Windows sensor uses dumpcap captures. Hosted network captures pass through a ClientHello-only sanitizer; `verify-no-payload` checks the resulting captures against the applicable privacy rules. Process logs and device loggers attribute traffic to programs, producing per-program, per-device 60-second sessions. The dashboard displays model decisions, device activity and explanations.
 
-Key idea: **learn from anchors, deploy without them.** In the lab, every client logs exactly what it did (anchors), which labels the traffic for training. On a real network, the model decides from metadata alone, and says `undecided` or `unknown` instead of guessing.
+Collection includes real OpenCode, Codex CLI and Claude Code activity alongside emulators A, B and C and benign look-alikes. Anchors and run records supply label evidence for evaluation; live decisions use session features rather than those labels.
 
-> Status: starter code. The pipeline runs end to end on mock traffic, in Docker and natively. Real agent frameworks, deep models and the evaluation are planned in [docs/TASKS.md](docs/TASKS.md). Numbers from mock traffic are pipeline checks, not results.
+## Status and results
 
-## Quick start (Docker)
+- The P4 later-time Test 1 reported **macro-F1 0.880** for the HistGradientBoosting evaluation model. See [P4 results](results/p4/RESULTS.md) for the split, controls and limitations.
+- The demo uses a **LightGBM Stage I hosted candidate**, evaluated and compared with the previous demo model in [Stage I notes](results/stage-i/NOTES.md). This is distinct from the P4 evaluation model.
+- Neural models and Raspberry Pi deployment remain future work.
 
-```bash
-./scripts/docker_smoke.sh 6     # 6 min of lab traffic -> extract -> label -> train -> REST API
-curl "localhost:8080/api/v1/alerts?limit=5"
-docker compose --profile detect down
+## Running the demo
+
+See [the gateway run sheet](docs/RUNSHEET_GATEWAY.md), [device setup](docs/DEVICE_SETUP.md), and [demo guide](docs/DEMO.md) for the current setup and fallbacks. The [break-glass guide](docs/BREAK_GLASS.md) covers offline replay.
+
+Run the test suite from the project environment:
+
+```powershell
+.\.venv\Scripts\python.exe -m pytest -q
 ```
 
-Step-by-step commands and the Raspberry Pi setup are in [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md).
-
-## Quick start (native, Linux)
-
-```bash
-pip install -e ".[dev]"
-python -m pytest -q
-sudo python3 scripts/local_smoke.py --minutes 3
-```
-
-## What is in the box
-
-```
-lab clients (benign agents, emulators A/B/C) ──TLS──► gateway (capture) ──► mock AI services
-        └─ anchor logs ─┐                    │
-                        ▼                    ▼
-                    labeling ◄──── session features ──► model (GBM + conformal + open-set) ──► alerts ──► REST API
-```
+## Code and documentation
 
 | Piece | Where |
 |---|---|
-| Capture (raw sockets, rotating pcaps) | `src/anchorgate/capture.py` |
-| SNI + flow + session features | `src/anchorgate/features/` |
-| Anchor labeling | `src/anchorgate/labeling.py` |
-| Baseline model, conformal, open-set | `src/anchorgate/models/` |
-| Detection, SQLite, REST API | `detect.py`, `store.py`, `api.py` |
-| Mock LLM/MCP services, lab clients | `src/anchorgate/lab/` |
-| Docker lab / Pi deployment | `docker-compose.yml` / `docker-compose.pi.yml` |
+| Windows capture and sanitizer | `scripts/win/` and `src/anchorgate/winpcap.py` |
+| Flow and session features | `src/anchorgate/features/` |
+| Process and device attribution | `src/anchorgate/proclog.py` and `src/anchorgate/device_logger.py` |
+| Labels and emulator run windows | `src/anchorgate/labeling.py` and `src/anchorgate/run_windows.py` |
+| Detection, API and dashboard | `src/anchorgate/detect.py`, `api.py` and `static/dashboard.html` |
+| Lab clients and emulators | `src/anchorgate/lab/` |
 
-## Docs
-
-Start at [docs/README.md](docs/README.md). AI coding agents: read [CLAUDE.md](CLAUDE.md) first.
+Start at [docs/README.md](docs/README.md). AI coding agents should read [CLAUDE.md](CLAUDE.md).
 
 ## Safety
 
-Emulators never execute anything and only talk to reserved `*.test` hosts (enforced in code and tested). No real malware, no decryption, lab traffic only. See [docs/EMULATION_AND_ETHICS.md](docs/EMULATION_AND_ETHICS.md).
+The emulators use synthetic data and do not execute model responses. Capture only traffic from participants who have agreed; no TLS interception is used. See [docs/EMULATION_AND_ETHICS.md](docs/EMULATION_AND_ETHICS.md).
