@@ -221,6 +221,14 @@ def cmd_gateway(a):
     capture(lab_iface, a.out_dir, a.rotate, a.duration)
 
 
+def cmd_rebuild(a):
+    from anchorgate.rebuild import rebuild_both_attributions
+    rebuild_both_attributions(a.model, a.out, proclog=a.proclog, recording=a.recording, pcaps=a.pcap,
+                              anchors=a.anchors or (), device_logs=a.device_log or (), gateway_id=a.gateway_id,
+                              allow_missing_streams=a.allow_missing_streams)
+    print((Path(a.out) / "summary.md").read_text(encoding="utf-8"), end="")
+
+
 def cmd_lab_client(a):
     from anchorgate.lab.clients import main
 
@@ -427,6 +435,19 @@ def build_parser() -> argparse.ArgumentParser:
     c.add_argument("--session-key", choices=["ip", "process"], default="ip")
     c.add_argument("--runs-log", default="data/runs.jsonl")
     c.set_defaults(fn=cmd_serve)
+
+    c = sub.add_parser("rebuild", help="score a recorded run under legacy and lifetime attribution")
+    c.add_argument("--model", required=True)
+    c.add_argument("--out", required=True, help="new output folder")
+    c.add_argument("--proclog", required=True)
+    c.add_argument("--recording", help="the gateway's stopped demo database")
+    c.add_argument("--pcap", nargs="*", help="captures (default: the ones the recording processed)")
+    c.add_argument("--anchors", nargs="*", help="anchor folders; they name roles and never affect sessions")
+    c.add_argument("--device-log", nargs="*", help="device loggers' local copies (files or folders)")
+    c.add_argument("--gateway-id", help="name of the gateway's own sessions (default: this machine)")
+    c.add_argument("--allow-missing-streams", action="store_true",
+                   help="score even if a sampler recorded nothing, and say so in the summary")
+    c.set_defaults(fn=cmd_rebuild)
 
     c = sub.add_parser("mock-llm", help="run mock LLM/MCP/upload services over TLS (lab only)")
     c.add_argument("--certs", required=True)
