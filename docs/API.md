@@ -304,4 +304,9 @@ For expected badges on remote emulator incidents, run the device logger with `--
 - `demo-start.ps1 -PeerIP <device-ip> [-InterfaceAlias <name>] [-NoBrowser] [-Python <exe>]` selects the NetBird adapter by the route to the device. `demo-check.ps1 -PeerIP <device-ip>` takes the same optional adapter and Python arguments. The scripts inspect the active firewall rules and probe Ollama on loopback. `-NoBrowser` skips dashboard launch. The NetBird parameter set excludes subnet, solo and uplink capture.
 - `capture.ps1 -Demo -PeerIP <device-ip> -RunDirectory <run> -StopFile <path>` requires the matching collection summary and a RAW adapter. `verify-no-payload --pcap-dir <run>/pcap` detects payload in the named RAW rotations. The gateway captures TCP 11434 and 18080 only.
 - In elevated PowerShell, use `demo-firewall-on.ps1 -PeerIP <device-ip>/32` and `demo-firewall-off.ps1 -NetBird` from the same checkout. The gateway accepts ports 11434, 18080 and 8080 from this peer on the selected adapter.
+- Overnight scripts (steps in `TEST2.md`):
+  - `run-test2.ps1 -StartAt <HH:mm or ISO> -Hours <0.15-24> -PeerIP <ip> [-Python <path>] [-CheckOnly]`. Exit 0 `OK` or `OK WITH GAPS`, 1 failed, 2 no traffic, 3 payload check failed, 130 stopped early.
+  - `sh scripts/test2-schedule.sh install --gateway <ip> --start <ISO> --hours <h> [--replace]`, `show`, `list`, `cancel`, `logs`. A one-time `systemd --user` timer on the device.
+  - `sh scripts/test2-device.sh --gateway <ip> --start <ISO> --hours <h> [--plan | --check [--offline-ok]]`.
+  - `capture.ps1 ... -PeerIP <ip> -RunDirectory <run> [-Segment rNN]` writes `demo-netbird-ipv4_rNN*.pcap` after a restart.
 - `extract` and `label` carry `source=test2-netbird` for these recordings. `train` rejects evaluation-only paths, markers and tagged rows.

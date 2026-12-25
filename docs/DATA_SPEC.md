@@ -181,4 +181,17 @@ After anchor overlap, a completed A/B/C/L emulator run may label a session whose
 
 Each gateway run lives under `data/collection/test2-netbird/<run-id>/`. Its `summary.json` records `collection: "test2-netbird"`, `never_train: true`, peer and gateway IPv4, adapter, and UTC start/end times. The run contains `pcap/`, `proclog/`, logs, and a SQLite recording with device process metadata and session results. Store derived flow and session exports in the same run directory. Extracted and labeled CSVs carry `source=test2-netbird`.
 
+An overnight run directory (`TEST2.md`) also holds:
+
+| File | Content |
+|---|---|
+| `STATUS.md`, `status.json`, `events.log` | outcome, checks, counts, restarts and peer-unreachable periods. The latest status is also written one level up |
+| `pcap/`, `sanitized/`, `salvage/` | original rotations, header-only copies used for results, whole records of cut-off files |
+| `demo-live.sqlite` | device records (including `seen_until`) as received. Never rewritten by a rebuild |
+| `sessions.sqlite` | device records plus sessions rebuilt from `sanitized/` |
+| `attributed-flows.csv` | one row per flow with client and server address and port, `device_id`, `pid`, `process_name`, start, end, packet count |
+| `variants.json` | summary of each rebuild variant. A second variant adds `sessions-<name>.sqlite` and `attributed-flows-<name>.csv` |
+
+The device's own run directory (`<UTC stamp>-device-<hex>/`, copied to `nebula/` by hand) holds `anchors/`, `events.log`, `summary.json`, `clock-offset.jsonl` (one gateway clock sample a minute) and `runs.jsonl`: `run_id` (starts with the role), `role`, `subtype`, `params`, `scheduled_start`, `scheduled_end`, `start`, `end`, `pid`, `exit_code`, `result` and `requests`.
+
 `demo-netbird-ipv4_*.pcap` uses classic pcap link type 101 (RAW IP) and a 40-byte IPv4 snapshot through the minimum TCP header. The reader, sanitizer and verifier also understand named IPv6 RAW files with a 60-byte minimum header snapshot. The configured peer and the live capture are IPv4. The CLI and evaluation scripts refuse Test 2 paths, evaluation-only summaries and tagged rows as training or calibration inputs.
