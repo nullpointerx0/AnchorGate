@@ -103,3 +103,9 @@ Each entry: context, decision, consequences. Add new ones at the bottom; never r
 - **Decision**. Gate the remote client on an explicitly configured IPv4 and verify the actual route and NetBird peer list. The gateway checks its local NetBird address and peers, then captures the approved pair's Ollama and sink TCP headers on the RAW interface. The observed on-disk link type is 101.
 - **Firewall**. Scope the allow rule to the chosen peer, local NetBird IP, and adapter. Preserve the Ollama block for the complement of the peer and add blocks for other sources, local destinations and interfaces. Store the original remote-address setting before modifying it, then restore it before deleting demo rules.
 - **Evaluation**. Isolate the recording and derived tables under `test2-netbird` and preserve their source tags for copied CSVs. Training and calibration checks refuse this provenance. The demo model and session features are unchanged.
+
+## ADR: Stage M1 TCP ownership lifetimes
+
+- **Decision** — Keep a named owner's observed lifetime and prefer exact overlap on the TCP five-tuple. When there is no overlap, accept one distinct owner within two seconds on either side to account for capture drift and clock-offset error. Multiple exact device owners trigger packet-by-packet matching. A gap with multiple possible owners stays unattributed. Device reporting queues observations independently of polling and retries failed batches.
+- **Implementation** — The Windows snapshot reader uses the connected TCP table for IPv4 and IPv6, with a psutil fallback. The Linux device logger reads targeted `/proc/net/tcp[6]` rows, resolves new socket inodes, and retries unresolved owners up to three times with increasing delays. macOS retains psutil.
+- **Limits** — A connection that opens and closes between snapshots may never yield ownership. Legacy logs lack lifetime bounds. See [Stage M1 results](../results/m1/RESULTS.md) for measured coverage, CPU and verdict counts.

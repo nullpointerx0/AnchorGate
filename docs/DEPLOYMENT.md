@@ -228,7 +228,7 @@ The script also scopes TCP 8080 for logger API traffic. It requires exactly one 
 Use the running Ollama app with Expose to network enabled and context length 16384; ensure qwen3:4b is installed. In separate normal PowerShell windows at the project root start, in this order:
 
 ```powershell
-.\.venv\Scripts\anchorgate.exe proclog --out data/proclog --interval 0.25
+.\.venv\Scripts\anchorgate.exe proclog --out data/proclog
 .\.venv\Scripts\anchorgate.exe sink --demo
 .\.venv\Scripts\anchorgate.exe serve --db data/p5-home.sqlite --pcap-dir data/pcap --proclog data/proclog --demo --only-new
 .\scripts\win\capture.ps1 -NetworkInterface "Wi-Fi" -LoopbackInterface "Adapter for loopback traffic capture" -Demo

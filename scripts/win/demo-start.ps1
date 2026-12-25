@@ -90,7 +90,7 @@ try {
     }
     $db=Join-Path $runDir ('demo-'+(Get-Date -Format 'yyyyMMdd-HHmmss')+'.sqlite')
     if ($Test2RunId) { Save-Test2State }
-    Start-DemoJob 'proclog' $cli ($cliPrefix+@('proclog','--out',"`"$proclogDir`"",'--interval','0.25'))
+    Start-DemoJob 'proclog' $cli ($cliPrefix+@('proclog','--out',"`"$proclogDir`""))
     Start-DemoJob 'sink' $cli ($cliPrefix+@('sink','--demo'))
     $serveArgs=$cliPrefix+@('serve','--db',"`"$db`"",'--pcap-dir',"`"$pcapDir`"",'--proclog',"`"$proclogDir`"",'--demo','--only-new')
     if (-not $Solo) { $serveArgs+=@('--gateway-ip',$ip) }

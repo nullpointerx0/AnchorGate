@@ -120,7 +120,7 @@ Every request writes exactly one anchor line (`schemas.Anchor`). New lab program
 | `capture` | Capture an interface to rotating pcaps (Linux, needs CAP_NET_RAW) | `--iface`, `--out-dir`, `--rotate 60`, `--duration` |
 | `gateway` | Docker lab gateway: forwarding + NAT (+ DNAT), then capture | `--lab-ip`, `--wan-ip`, `--dnat-to`, `--out-dir`, `--rotate` |
 | `sink` | Run inert loopback upload sink | `--port 18080` |
-| `proclog` | Log newly observed TCP connections | `--out data/proclog`, `--interval 0.25` |
+| `proclog` | Log named TCP connection owners | `--out data/proclog`, optional fixed `--interval` in seconds |
 | `sanitize` | Sanitize closed raw Wi-Fi pcaps | `--in`, `--out`, `--watch`, `--closed` (only after capture stops) |
 | `verify-no-payload` | Verify loopback headers and network ClientHello-only retention; report failure types and examples | `--pcap-dir` |
 | `extract` | pcaps -> session CSV (and optional flow CSV) | `--pcap` (repeatable) or `--pcap-dir`, `--out`, `--flows-out`, `--window`, `--proclog` |
@@ -255,11 +255,11 @@ FastAPI default: `{"detail": "<message>"}` with the HTTP status code.
 
 The path carries the major version (`/api/v1`). Adding fields is allowed; removing or renaming fields needs `/api/v2`.
 
-`anchorgate proclog --out data/proclog --interval 0.25` polls at the given positive interval in seconds (default 0.25). `anchorgate proclog-coverage --flows data/flows.csv --proclog data/proclog` reports process-name coverage by flow count and bytes, split by loopback (local) and non-loopback (hosted) destinations. It matches the client port, remote address and remote port to the latest process record in [flow start - 3600 s, flow start + 2 s].
+`anchorgate proclog --out data/proclog` uses the Windows connected TCP table when available, with a psutil fallback. It sleeps 50 ms during endpoint activity and for one second afterward, and 100 ms while idle. Snapshot work and scheduling add to these delays. Pass `--interval <seconds>` for a fixed positive sleep. `anchorgate proclog-coverage --flows data/flows.csv --proclog data/proclog` reports process-name coverage by flow count and bytes, split by loopback and other destinations. Host and device attribution prefer exact overlap with one named owner on the same TCP five-tuple. With no exact overlap, they allow a gap of up to two seconds in either direction when there is only one distinct owner in that range. This preserves the historical two-second late allowance and accommodates capture timestamp drift and error in the device clock estimate. Historical records keep their one-hour lookback and two-second lookahead before the sensor's first bounded observation, outside that observation's tolerance.
 
 Host mode: set `ANCHORGATE_SESSION_KEY=process`; extract requires `--proclog` to attribute flows before grouping packets, then label with `--anchors`, `--proclog`, `--flows`, and `--source`. Label prints label/tool/endpoint-kind counts and unlabeled session share. Gateway mode defaults to `ip` and retains IP-based labeling.
 
-In process mode extract reports the count of unknown non-AI flows dropped. Label reports Gate 1 unlabeled count/share among local or mixed sessions and hosted sessions with known process, plus hosted unknown count/share among all sessions. `proclog-coverage` uses the same one-hour attribution window as extraction.
+In process mode extract reports the count of unknown non-AI flows dropped. Label reports Gate 1 unlabeled count/share among local or mixed sessions and hosted sessions with known process, plus hosted unknown count/share among all sessions. `proclog-coverage` uses the same attribution rules as extraction.
 
 ## Prompt 04 collection and dashboard
 
@@ -291,7 +291,7 @@ The dashboard polls every five seconds. Session responses include the provider, 
 
 For expected badges on remote emulator incidents, run the device logger with `--anchors <local-anchor-directory>`. It sends only run ID, role, PID and run times; matching uses device, PID and time. Markers do not affect sessions, features or classification. If a process has already exited, anchor timestamps bound the marker and can omit trailing quiet time. Ingest is unauthenticated and intended only for the trusted demo subnet.
 
-`anchorgate device-logger --gateway <gateway-ip> [--api-port 8080] [--interval 1]` polls connections directed to the gateway on 11434 or 18080, synchronizes its clock against `GET /api/v1/time`, and posts metadata to `POST /api/v1/devices/{device_id}/proclog`. The batch carries OS, source IP, clock offset and connection metadata; the gateway verifies source-IP consistency and corrects record timestamps before storing. `GET /api/v1/devices` returns gateway and registered devices. `anchorgate serve --demo --proclog data/proclog ...` groups by device and PID; `anchorgate sink --demo` listens on all available interfaces. Demo mode does not authenticate devices: restrict the API to the trusted demo subnet with the firewall scripts.
+`anchorgate device-logger --gateway <gateway-ip> [--api-port 8080] [--interval 1] [--poll-interval 0.025]` polls TCP connections directed to the gateway on 11434 or 18080. The default snapshot delay is 25 ms on Windows and Linux. macOS uses psutil and defaults to the POST interval. The logger checks its clock against `GET /api/v1/time` and independently posts up to 500 connection records and 500 run markers per request to `POST /api/v1/devices/{device_id}/proclog`. Failed batches remain queued in memory for retry while the logger runs. The batch carries OS, source IP, clock offset and connection metadata. The gateway verifies the source IP and applies the offset to both ends of an observed lifetime if the optional `seen_until` field is supplied. `GET /api/v1/devices` returns gateway and registered devices. `anchorgate serve --demo --proclog data/proclog ...` groups by device and PID. `anchorgate sink --demo` listens on all available interfaces. Restrict the demo API to the trusted subnet with the firewall scripts.
 
 `anchorgate lab-client --role A --target-host <gateway-ip>` uses the selected gateway for Ollama and sink. LAN demo targets use literal RFC1918 IPv4 addresses on a directly connected non-VPN subnet. Proxy and MCP settings are ignored or refused in explicit gateway modes. Anchors include hostname, PID and model.
 

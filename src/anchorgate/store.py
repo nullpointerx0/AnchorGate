@@ -32,7 +32,8 @@ CREATE TABLE IF NOT EXISTS devices (
 );
 CREATE TABLE IF NOT EXISTS device_connections (
   device_id TEXT NOT NULL, ts REAL NOT NULL, pid INTEGER NOT NULL, process_name TEXT NOT NULL,
-  laddr TEXT NOT NULL, lport INTEGER NOT NULL, raddr TEXT NOT NULL, rport INTEGER NOT NULL
+  laddr TEXT NOT NULL, lport INTEGER NOT NULL, raddr TEXT NOT NULL, rport INTEGER NOT NULL,
+  seen_until REAL
 );
 CREATE INDEX IF NOT EXISTS idx_device_connection_lookup ON device_connections(laddr,lport,rport,ts);
 CREATE INDEX IF NOT EXISTS idx_device_connection_ts ON device_connections(ts);
@@ -93,7 +94,7 @@ class Store:
         if wal:
             self.conn.execute('PRAGMA journal_mode=WAL')
         self.conn.executescript(SCHEMA)
-        for table, column, kind in [('sessions', 'process_name', 'TEXT'), ('sessions', 'pid', 'INTEGER'), ('sessions', 'device_id', 'TEXT'), ('sessions', 'provider', 'TEXT'), ('sessions', 'packet_timeline', 'TEXT'), ('sessions', 'explanation', 'TEXT'), ('sessions', 'iforest_threshold', 'REAL'), ('processed_files', 'duration_s', 'REAL')]:
+        for table, column, kind in [('sessions', 'process_name', 'TEXT'), ('sessions', 'pid', 'INTEGER'), ('sessions', 'device_id', 'TEXT'), ('sessions', 'provider', 'TEXT'), ('sessions', 'packet_timeline', 'TEXT'), ('sessions', 'explanation', 'TEXT'), ('sessions', 'iforest_threshold', 'REAL'), ('processed_files', 'duration_s', 'REAL'), ('device_connections', 'seen_until', 'REAL')]:
             existing = {r[1] for r in self.conn.execute(f'PRAGMA table_info({table})')}
             if column not in existing:
                 self.conn.execute(f'ALTER TABLE {table} ADD COLUMN {column} {kind}')
@@ -134,8 +135,18 @@ class Store:
         with self._lock:
             self.conn.execute('INSERT OR REPLACE INTO devices VALUES (?,?,?,?,?)',
                               (device_id, batch.os, batch.device_ip, now, batch.clock_offset))
-            self.conn.executemany('INSERT INTO device_connections VALUES (?,?,?,?,?,?,?,?)',
-                [(device_id, r.ts + batch.clock_offset, r.pid, r.process_name, r.laddr, r.lport, r.raddr, r.rport) for r in batch.records])
+            self.conn.executemany("""
+                INSERT INTO device_connections (device_id,ts,pid,process_name,laddr,lport,raddr,rport,seen_until)
+                SELECT :device_id,:ts,:pid,:process_name,:laddr,:lport,:raddr,:rport,:seen_until
+                WHERE NOT EXISTS (
+                    SELECT 1 FROM device_connections WHERE laddr=:laddr AND lport=:lport AND rport=:rport
+                      AND ts=:ts AND device_id=:device_id AND pid=:pid AND raddr=:raddr
+                      AND process_name=:process_name AND seen_until IS :seen_until
+                )""", [
+                dict(r.model_dump(), device_id=device_id, ts=r.ts + batch.clock_offset,
+                     seen_until=None if r.seen_until is None else r.seen_until + batch.clock_offset)
+                for r in batch.records
+            ])
             self.conn.executemany('INSERT OR REPLACE INTO device_runs VALUES (?,?,?,?,?,?)',
                 [(device_id, r.run_id, r.pid, r.role, r.start + batch.clock_offset, r.end + batch.clock_offset) for r in batch.runs])
             self.conn.commit()
