@@ -1,0 +1,14 @@
+item,paper_value,value_from_data,full_precision,source,status
+full model top-label macro-F1,0.904,0.904,0.9043092464930865,results/p6/item1-top-label.json: full_23_features.macro_f1; results/p4/stage2-metrics.json: baselines.full_top_macro_f1,confirmed
+"full model top-label F1, benign",0.987,0.987,0.9873417721518988,results/p6/item1-top-label.json: full_23_features.per_class.benign.f1,confirmed
+"full model top-label F1, A",0.885,0.885,0.8848484848484849,results/p6/item1-top-label.json: full_23_features.per_class.A.f1,confirmed
+"full model top-label F1, B",0.785,0.785,0.7850467289719626,results/p6/item1-top-label.json: full_23_features.per_class.B.f1,confirmed
+"full model top-label F1, C",0.960,0.960,0.96,results/p6/item1-top-label.json: full_23_features.per_class.C.f1,confirmed
+full model top-label benign false alarm,1.8%,0.7%,0.007272727272727273,results/p6/item1-top-label.json: full_23_features.benign_false_alarm_rate,corrected
+5-feature flow-statistics macro-F1,0.888,0.888,0.8875266428140934,results/p6/item1-top-label.json: flow_5_features.macro_f1; results/p4/stage2-metrics.json: baselines.simple_flow_stats_top_macro_f1,confirmed
+"undecided, without ai_bytes_frac",9.8%,9.8%,0.09777777777777778,results/p4/stage3-ablations.json: no_ai_bytes_frac.without.undecided_rate,confirmed
+"undecided, without run-window labels",13.2%,13.2%,0.13164556962025317,results/p4/stage3-ablations.json: run_window_ablation.without.undecided_rate,confirmed
+"undecided, without timeout-proxy rows",10.4%,10.4%,0.10430839002267574,results/p4/stage3-ablations.json: timeout_proxy_ablation.without.undecided_rate,confirmed
+"undecided, unseen settings",8.2%,8.2%,0.08238636363636363,results/p4/stage3-ablations.json: unseen_settings.evaluation.metrics.undecided_rate,confirmed
+"undecided, LightGBM",10.4%,10.4%,0.10444444444444445,results/p4/lightgbm-comparison.json: metrics.undecided_rate,confirmed
+"undecided, Claude hosted",39.4%,39.4%,0.3944805194805195,results/p4/stage2-metrics.json: hosted.claude.rates.undecided,confirmed

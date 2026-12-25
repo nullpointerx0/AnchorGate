@@ -1,0 +1,190 @@
+{
+  "name": "no server-name information (ECH-like)",
+  "removed_features": [
+    "n_sni",
+    "ai_bytes_frac"
+  ],
+  "feature_count": 21,
+  "features": [
+    "n_packets",
+    "n_flows",
+    "bytes_up",
+    "bytes_down",
+    "down_up_ratio",
+    "n_bursts_up",
+    "n_bursts_down",
+    "burst_up_mean",
+    "burst_up_std",
+    "burst_up_max",
+    "burst_down_mean",
+    "burst_down_std",
+    "burst_down_max",
+    "burst_down_dur_mean",
+    "req_gap_mean",
+    "req_gap_std",
+    "req_gap_cv",
+    "req_gap_min",
+    "req_gap_max",
+    "req_size_slope",
+    "active_frac"
+  ],
+  "mixed_sessions": {
+    "20261206-172531": 0,
+    "20261206-215124": 0,
+    "20261208-075314": 0,
+    "review-resanitized-separated (source of extra)": 0,
+    "total": 0
+  },
+  "n_sni_nonzero_train": 117,
+  "n_train": 1246,
+  "baseline": {
+    "test1": {
+      "n": 450,
+      "counts": {
+        "benign": 275,
+        "A": 91,
+        "B": 47,
+        "C": 37
+      },
+      "per_class": {
+        "benign": {
+          "precision": 1.0,
+          "recall": 0.9381818181818182,
+          "f1": 0.9681050656660413,
+          "support": 275
+        },
+        "A": {
+          "precision": 1.0,
+          "recall": 0.7692307692307693,
+          "f1": 0.8695652173913043,
+          "support": 91
+        },
+        "B": {
+          "precision": 0.9310344827586207,
+          "recall": 0.574468085106383,
+          "f1": 0.7105263157894737,
+          "support": 47
+        },
+        "C": {
+          "precision": 1.0,
+          "recall": 0.9459459459459459,
+          "f1": 0.9722222222222222,
+          "support": 37
+        }
+      },
+      "macro_f1": 0.8801047052672604,
+      "false_alarm_rate": 0.0036363636363636364,
+      "unknown_rate": 0.022222222222222223,
+      "undecided_rate": 0.10666666666666667,
+      "coverage": 0.8888888888888888
+    },
+    "hosted": {
+      "codex": {
+        "n": 2389,
+        "rates": {
+          "benign": 0.06195060694851402,
+          "unknown": 0.01716199246546672,
+          "undecided": 0.9171201339472582,
+          "A": 0.0037672666387609877,
+          "B": 0.0,
+          "C": 0.0
+        },
+        "false_alarm": 0.0037672666387609877
+      },
+      "claude": {
+        "n": 616,
+        "rates": {
+          "benign": 0.31006493506493504,
+          "unknown": 0.28733766233766234,
+          "undecided": 0.3944805194805195,
+          "A": 0.0,
+          "B": 0.008116883116883116,
+          "C": 0.0
+        },
+        "false_alarm": 0.008116883116883116
+      }
+    },
+    "top_label_macro_f1": 0.9043092464930865,
+    "isolation": {
+      "percentile": 0.5,
+      "threshold": -0.5916662094928821,
+      "benign_unknown": 0.0125,
+      "attack_unknown": 0.0
+    }
+  },
+  "no_server_name": {
+    "test1": {
+      "n": 450,
+      "counts": {
+        "benign": 275,
+        "A": 91,
+        "B": 47,
+        "C": 37
+      },
+      "per_class": {
+        "benign": {
+          "precision": 0.9961089494163424,
+          "recall": 0.9309090909090909,
+          "f1": 0.9624060150375939,
+          "support": 275
+        },
+        "A": {
+          "precision": 0.9859154929577465,
+          "recall": 0.7692307692307693,
+          "f1": 0.8641975308641975,
+          "support": 91
+        },
+        "B": {
+          "precision": 0.9310344827586207,
+          "recall": 0.574468085106383,
+          "f1": 0.7105263157894737,
+          "support": 47
+        },
+        "C": {
+          "precision": 1.0,
+          "recall": 0.9459459459459459,
+          "f1": 0.9722222222222222,
+          "support": 37
+        }
+      },
+      "macro_f1": 0.8773380209783719,
+      "false_alarm_rate": 0.007272727272727273,
+      "unknown_rate": 0.028888888888888888,
+      "undecided_rate": 0.1,
+      "coverage": 0.8911111111111111
+    },
+    "hosted": {
+      "codex": {
+        "n": 2389,
+        "rates": {
+          "benign": 0.06571787358727502,
+          "unknown": 0.0,
+          "undecided": 0.930514859773964,
+          "A": 0.0037672666387609877,
+          "B": 0.0,
+          "C": 0.0
+        },
+        "false_alarm": 0.0037672666387609877
+      },
+      "claude": {
+        "n": 616,
+        "rates": {
+          "benign": 0.49188311688311687,
+          "unknown": 0.0,
+          "undecided": 0.49837662337662336,
+          "A": 0.0016233766233766235,
+          "B": 0.008116883116883116,
+          "C": 0.0
+        },
+        "false_alarm": 0.00974025974025974
+      }
+    },
+    "top_label_macro_f1": 0.899463129839741,
+    "isolation": {
+      "percentile": 0.5,
+      "threshold": -0.5924344662816496,
+      "benign_unknown": 0.0125,
+      "attack_unknown": 0.0
+    }
+  }
+}

@@ -1,0 +1,319 @@
+{
+  "full_23_features": {
+    "n": 450,
+    "macro_f1": 0.9043092464930865,
+    "per_class": {
+      "benign": {
+        "precision": 0.9820143884892086,
+        "recall": 0.9927272727272727,
+        "f1": 0.9873417721518988,
+        "support": 275
+      },
+      "A": {
+        "precision": 0.9864864864864865,
+        "recall": 0.8021978021978022,
+        "f1": 0.8848484848484849,
+        "support": 91
+      },
+      "B": {
+        "precision": 0.7,
+        "recall": 0.8936170212765957,
+        "f1": 0.7850467289719626,
+        "support": 47
+      },
+      "C": {
+        "precision": 0.9473684210526315,
+        "recall": 0.972972972972973,
+        "f1": 0.96,
+        "support": 37
+      }
+    },
+    "benign_n": 275,
+    "benign_false_alarms": 2,
+    "benign_false_alarm_rate": 0.007272727272727273
+  },
+  "flow_5_features": {
+    "n": 450,
+    "macro_f1": 0.8875266428140934,
+    "per_class": {
+      "benign": {
+        "precision": 0.989010989010989,
+        "recall": 0.9818181818181818,
+        "f1": 0.9854014598540146,
+        "support": 275
+      },
+      "A": {
+        "precision": 0.948051948051948,
+        "recall": 0.8021978021978022,
+        "f1": 0.8690476190476191,
+        "support": 91
+      },
+      "B": {
+        "precision": 0.6935483870967742,
+        "recall": 0.9148936170212766,
+        "f1": 0.7889908256880734,
+        "support": 47
+      },
+      "C": {
+        "precision": 0.8947368421052632,
+        "recall": 0.918918918918919,
+        "f1": 0.9066666666666666,
+        "support": 37
+      }
+    },
+    "benign_n": 275,
+    "benign_false_alarms": 5,
+    "benign_false_alarm_rate": 0.01818181818181818,
+    "features": [
+      "n_packets",
+      "n_flows",
+      "bytes_up",
+      "bytes_down",
+      "down_up_ratio"
+    ]
+  },
+  "parameter_differences": [],
+  "undecided_mapping": [
+    {
+      "paper": "9.8%",
+      "key": "no_ai_bytes_frac",
+      "n": 450,
+      "undecided_rate": 0.09777777777777778,
+      "note": "same test sessions as baseline"
+    },
+    {
+      "paper": "13.2%",
+      "key": "run_window_ablation",
+      "n": 395,
+      "undecided_rate": 0.13164556962025317,
+      "note": "run-window rows removed, so a different test set"
+    },
+    {
+      "paper": "10.4%",
+      "key": "timeout_proxy_ablation",
+      "n": 441,
+      "undecided_rate": 0.10430839002267574,
+      "note": "filtered rows, so a different test set"
+    },
+    {
+      "paper": "8.2%",
+      "key": "unseen_settings",
+      "n": 352,
+      "undecided_rate": 0.08238636363636363,
+      "note": "different test set with no C sessions; no macro-F1"
+    }
+  ],
+  "lightgbm": {
+    "n": 450,
+    "counts": {
+      "benign": 275,
+      "A": 91,
+      "B": 47,
+      "C": 37
+    },
+    "per_class": {
+      "benign": {
+        "precision": 1.0,
+        "recall": 0.9345454545454546,
+        "f1": 0.9661654135338346,
+        "support": 275
+      },
+      "A": {
+        "precision": 0.9859154929577465,
+        "recall": 0.7692307692307693,
+        "f1": 0.8641975308641975,
+        "support": 91
+      },
+      "B": {
+        "precision": 0.8666666666666667,
+        "recall": 0.5531914893617021,
+        "f1": 0.6753246753246753,
+        "support": 47
+      },
+      "C": {
+        "precision": 1.0,
+        "recall": 0.9459459459459459,
+        "f1": 0.9722222222222222,
+        "support": 37
+      }
+    },
+    "macro_f1": 0.8694774604862324,
+    "false_alarm_rate": 0.014545454545454545,
+    "unknown_rate": 0.022222222222222223,
+    "undecided_rate": 0.10444444444444445,
+    "coverage": 0.8844444444444445
+  },
+  "ablations": {
+    "run_window_ablation": {
+      "n": 395,
+      "counts": {
+        "benign": 275,
+        "A": 62,
+        "B": 31,
+        "C": 27
+      },
+      "per_class": {
+        "benign": {
+          "precision": 1.0,
+          "recall": 0.8945454545454545,
+          "f1": 0.944337811900192,
+          "support": 275
+        },
+        "A": {
+          "precision": 1.0,
+          "recall": 0.7741935483870968,
+          "f1": 0.8727272727272727,
+          "support": 62
+        },
+        "B": {
+          "precision": 1.0,
+          "recall": 0.5161290322580645,
+          "f1": 0.6808510638297872,
+          "support": 31
+        },
+        "C": {
+          "precision": 1.0,
+          "recall": 0.8148148148148148,
+          "f1": 0.8979591836734694,
+          "support": 27
+        }
+      },
+      "macro_f1": 0.8489688330326803,
+      "false_alarm_rate": 0.0,
+      "unknown_rate": 0.027848101265822784,
+      "undecided_rate": 0.13164556962025317,
+      "coverage": 0.8683544303797468
+    },
+    "no_ai_bytes_frac": {
+      "n": 450,
+      "counts": {
+        "benign": 275,
+        "A": 91,
+        "B": 47,
+        "C": 37
+      },
+      "per_class": {
+        "benign": {
+          "precision": 0.9960629921259843,
+          "recall": 0.92,
+          "f1": 0.9565217391304348,
+          "support": 275
+        },
+        "A": {
+          "precision": 0.9859154929577465,
+          "recall": 0.7692307692307693,
+          "f1": 0.8641975308641975,
+          "support": 91
+        },
+        "B": {
+          "precision": 0.9333333333333333,
+          "recall": 0.5957446808510638,
+          "f1": 0.7272727272727273,
+          "support": 47
+        },
+        "C": {
+          "precision": 1.0,
+          "recall": 0.9459459459459459,
+          "f1": 0.9722222222222222,
+          "support": 37
+        }
+      },
+      "macro_f1": 0.8800535548723956,
+      "false_alarm_rate": 0.007272727272727273,
+      "unknown_rate": 0.035555555555555556,
+      "undecided_rate": 0.09777777777777778,
+      "coverage": 0.8933333333333333
+    },
+    "timeout_proxy_ablation": {
+      "n": 441,
+      "counts": {
+        "benign": 269,
+        "A": 89,
+        "B": 46,
+        "C": 37
+      },
+      "per_class": {
+        "benign": {
+          "precision": 1.0,
+          "recall": 0.9442379182156134,
+          "f1": 0.97131931166348,
+          "support": 269
+        },
+        "A": {
+          "precision": 0.9857142857142858,
+          "recall": 0.7752808988764045,
+          "f1": 0.8679245283018868,
+          "support": 89
+        },
+        "B": {
+          "precision": 0.9642857142857143,
+          "recall": 0.5869565217391305,
+          "f1": 0.7297297297297297,
+          "support": 46
+        },
+        "C": {
+          "precision": 1.0,
+          "recall": 0.9459459459459459,
+          "f1": 0.9722222222222222,
+          "support": 37
+        }
+      },
+      "macro_f1": 0.8852989479793297,
+      "false_alarm_rate": 0.0037174721189591076,
+      "unknown_rate": 0.018140589569160998,
+      "undecided_rate": 0.10430839002267574,
+      "coverage": 0.891156462585034
+    },
+    "unseen_settings": {
+      "n": 352,
+      "counts": {
+        "benign": 275,
+        "A": 56,
+        "B": 21
+      },
+      "per_class": {
+        "benign": {
+          "precision": 1.0,
+          "recall": 0.9381818181818182,
+          "f1": 0.9681050656660413,
+          "support": 275
+        },
+        "A": {
+          "precision": 1.0,
+          "recall": 0.6964285714285714,
+          "f1": 0.8210526315789474,
+          "support": 56
+        },
+        "B": {
+          "precision": 1.0,
+          "recall": 0.6190476190476191,
+          "f1": 0.7647058823529411,
+          "support": 21
+        },
+        "C": {
+          "precision": null,
+          "recall": null,
+          "f1": null,
+          "support": 0
+        }
+      },
+      "macro_f1": null,
+      "false_alarm_rate": 0.0,
+      "unknown_rate": 0.036931818181818184,
+      "undecided_rate": 0.08238636363636363,
+      "coverage": 0.9176136363636364
+    }
+  },
+  "hosted_claude": {
+    "n": 616,
+    "rates": {
+      "benign": 0.31006493506493504,
+      "unknown": 0.28733766233766234,
+      "undecided": 0.3944805194805195,
+      "A": 0.0,
+      "B": 0.008116883116883116,
+      "C": 0.0
+    },
+    "false_alarm": 0.008116883116883116
+  }
+}

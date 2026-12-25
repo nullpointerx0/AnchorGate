@@ -1,0 +1,37 @@
+{
+  "stage1_test_benign_by_collection": {
+    "20261206-172531": 4,
+    "20261206-215124": 149,
+    "20261208-075314": 121
+  },
+  "stage2_test_benign_by_collection": {
+    "20261206-172531": 4,
+    "20261206-215124": 149,
+    "20261208-075314": 121,
+    "extra": 1
+  },
+  "stage1_test_benign_total": 274,
+  "stage2_test_benign_total": 275,
+  "stage1_train_benign_by_collection": {
+    "20261206-172531": 9,
+    "20261206-215124": 351,
+    "20261208-075314": 274
+  },
+  "pool_test_benign_rows": 275,
+  "outside_collection_windows_benign": 34,
+  "extra_collection_benign_by_split": {
+    "train": 33,
+    "test": 1
+  },
+  "added_test_rows": [
+    {
+      "pool_row_index": 2033,
+      "collection": "extra",
+      "split": "test",
+      "label": "benign",
+      "label_source": "process_name",
+      "process_name": "opencode.exe",
+      "pid": 44028
+    }
+  ]
+}

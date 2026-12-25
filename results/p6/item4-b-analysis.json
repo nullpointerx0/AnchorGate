@@ -1,0 +1,197 @@
+{
+  "sessions": 47,
+  "runs": 8,
+  "set_cutoff": 0.9982453175947816,
+  "positions": [
+    {
+      "position": "prompt start + upload",
+      "sessions": 6,
+      "B": 4,
+      "undecided": 2,
+      "unknown": 0,
+      "other_decision": 0,
+      "run_window_labelled": 0,
+      "near_empty": 0,
+      "median_bytes_up": 2561.0,
+      "median_bytes_down": 1808.5
+    },
+    {
+      "position": "prompt start only",
+      "sessions": 13,
+      "B": 12,
+      "undecided": 1,
+      "unknown": 0,
+      "other_decision": 0,
+      "run_window_labelled": 0,
+      "near_empty": 0,
+      "median_bytes_up": 2561.0,
+      "median_bytes_down": 4.0
+    },
+    {
+      "position": "response tail + upload",
+      "sessions": 12,
+      "B": 9,
+      "undecided": 3,
+      "unknown": 0,
+      "other_decision": 0,
+      "run_window_labelled": 0,
+      "near_empty": 0,
+      "median_bytes_up": 0.0,
+      "median_bytes_down": 1879.5
+    },
+    {
+      "position": "unclear",
+      "sessions": 15,
+      "B": 2,
+      "undecided": 13,
+      "unknown": 0,
+      "other_decision": 0,
+      "run_window_labelled": 15,
+      "near_empty": 13,
+      "median_bytes_up": 0.0,
+      "median_bytes_down": 4.0
+    },
+    {
+      "position": "upload only",
+      "sessions": 1,
+      "B": 0,
+      "undecided": 1,
+      "unknown": 0,
+      "other_decision": 0,
+      "run_window_labelled": 1,
+      "near_empty": 1,
+      "median_bytes_up": 0.0,
+      "median_bytes_down": 4.0
+    }
+  ],
+  "near_empty_definition": "nothing sent and at most 16 bytes received",
+  "undecided_near_empty": 14,
+  "near_empty_test_sessions": [
+    {
+      "class": "benign",
+      "near_empty": 0,
+      "of_test_sessions": 275,
+      "decided_correctly": 0,
+      "undecided": 0
+    },
+    {
+      "class": "A",
+      "near_empty": 16,
+      "of_test_sessions": 91,
+      "decided_correctly": 0,
+      "undecided": 16
+    },
+    {
+      "class": "B",
+      "near_empty": 14,
+      "of_test_sessions": 47,
+      "decided_correctly": 0,
+      "undecided": 14
+    },
+    {
+      "class": "C",
+      "near_empty": 0,
+      "of_test_sessions": 37,
+      "decided_correctly": 0,
+      "undecided": 0
+    }
+  ],
+  "upload_attribution": [
+    {
+      "collection": "20261206-172531",
+      "upload_flows": 4,
+      "unattributed_and_dropped": 4
+    },
+    {
+      "collection": "20261206-215124",
+      "upload_flows": 73,
+      "unattributed_and_dropped": 69
+    },
+    {
+      "collection": "20261208-075314",
+      "upload_flows": 23,
+      "unattributed_and_dropped": 22
+    }
+  ],
+  "upload_visibility": {
+    "windows_with_a_logged_upload": 19,
+    "windows_whose_bytes_up_could_include_it": 3
+  },
+  "undecided_set_contents": {
+    "{}": 20
+  },
+  "undecided_top_label": {
+    "B": 15,
+    "benign": 5
+  },
+  "undecided_p_B_median": 0.659089451208092,
+  "undecided_p_top_max": 0.997608573163459,
+  "runs_detail": [
+    {
+      "run": "35d616a9",
+      "test_sessions": 5,
+      "completed_llm_calls": 2,
+      "completed_uploads": 2,
+      "windows_from_first_to_last_request": 5,
+      "of_those_with_no_session": 0
+    },
+    {
+      "run": "648b08ff",
+      "test_sessions": 4,
+      "completed_llm_calls": 3,
+      "completed_uploads": 3,
+      "windows_from_first_to_last_request": 4,
+      "of_those_with_no_session": 0
+    },
+    {
+      "run": "675669f2",
+      "test_sessions": 6,
+      "completed_llm_calls": 2,
+      "completed_uploads": 2,
+      "windows_from_first_to_last_request": 6,
+      "of_those_with_no_session": 0
+    },
+    {
+      "run": "8dac7543",
+      "test_sessions": 6,
+      "completed_llm_calls": 2,
+      "completed_uploads": 2,
+      "windows_from_first_to_last_request": 6,
+      "of_those_with_no_session": 0
+    },
+    {
+      "run": "940dba3a",
+      "test_sessions": 5,
+      "completed_llm_calls": 2,
+      "completed_uploads": 2,
+      "windows_from_first_to_last_request": 4,
+      "of_those_with_no_session": 0
+    },
+    {
+      "run": "c6656b91",
+      "test_sessions": 11,
+      "completed_llm_calls": 4,
+      "completed_uploads": 4,
+      "windows_from_first_to_last_request": 11,
+      "of_those_with_no_session": 0
+    },
+    {
+      "run": "d109ca64",
+      "test_sessions": 4,
+      "completed_llm_calls": 1,
+      "completed_uploads": 1,
+      "windows_from_first_to_last_request": 2,
+      "of_those_with_no_session": 0
+    },
+    {
+      "run": "d28550aa",
+      "test_sessions": 6,
+      "completed_llm_calls": 3,
+      "completed_uploads": 3,
+      "windows_from_first_to_last_request": 6,
+      "of_those_with_no_session": 0
+    }
+  ],
+  "position_rule": "prompt = an llm_call of the same run starts inside the window; response tail = an llm_call started earlier and still overlaps; upload = an upload overlaps; unclear = no completed request overlaps (anchors exist only for completed requests)",
+  "contribution_method": "occlusion on the P4 HistGradientBoosting model: P(B) with the real value minus P(B) with that one feature set to its median over all training sessions"
+}

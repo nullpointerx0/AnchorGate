@@ -1,0 +1,228 @@
+{
+  "added_features": [
+    "prev_bytes_up",
+    "prev_bytes_down",
+    "prev_n_bursts_up",
+    "prev_n_bursts_down"
+  ],
+  "feature_count": 27,
+  "rule": "Previous window = the session exactly 60 s earlier with the same collection, process name and PID; if there is none, all four are 0 and no flag is added.",
+  "has_previous_share": {
+    "train": {
+      "A": 0.8847736625514403,
+      "B": 0.892018779342723,
+      "C": 0.8943089430894309,
+      "benign": 0.8245877061469266
+    },
+    "calibration": {
+      "A": 0.9508196721311475,
+      "B": 0.8947368421052632,
+      "C": 0.8974358974358975,
+      "benign": 0.85
+    },
+    "test": {
+      "A": 0.8461538461538461,
+      "B": 0.851063829787234,
+      "C": 0.8918918918918919,
+      "benign": 0.8
+    }
+  },
+  "isolation": {
+    "percentile": 0.5,
+    "threshold": -0.5783989316914658,
+    "benign_unknown": 0.0125,
+    "attack_unknown": 0.0
+  },
+  "baseline": {
+    "n": 450,
+    "counts": {
+      "benign": 275,
+      "A": 91,
+      "B": 47,
+      "C": 37
+    },
+    "per_class": {
+      "benign": {
+        "precision": 1.0,
+        "recall": 0.9381818181818182,
+        "f1": 0.9681050656660413,
+        "support": 275
+      },
+      "A": {
+        "precision": 1.0,
+        "recall": 0.7692307692307693,
+        "f1": 0.8695652173913043,
+        "support": 91
+      },
+      "B": {
+        "precision": 0.9310344827586207,
+        "recall": 0.574468085106383,
+        "f1": 0.7105263157894737,
+        "support": 47
+      },
+      "C": {
+        "precision": 1.0,
+        "recall": 0.9459459459459459,
+        "f1": 0.9722222222222222,
+        "support": 37
+      }
+    },
+    "macro_f1": 0.8801047052672604,
+    "false_alarm_rate": 0.0036363636363636364,
+    "unknown_rate": 0.022222222222222223,
+    "undecided_rate": 0.10666666666666667,
+    "coverage": 0.8888888888888888
+  },
+  "candidate": {
+    "n": 450,
+    "counts": {
+      "benign": 275,
+      "A": 91,
+      "B": 47,
+      "C": 37
+    },
+    "per_class": {
+      "benign": {
+        "precision": 1.0,
+        "recall": 0.9418181818181818,
+        "f1": 0.9700374531835206,
+        "support": 275
+      },
+      "A": {
+        "precision": 1.0,
+        "recall": 0.8461538461538461,
+        "f1": 0.9166666666666666,
+        "support": 91
+      },
+      "B": {
+        "precision": 1.0,
+        "recall": 0.7021276595744681,
+        "f1": 0.825,
+        "support": 47
+      },
+      "C": {
+        "precision": 1.0,
+        "recall": 0.972972972972973,
+        "f1": 0.9863013698630136,
+        "support": 37
+      }
+    },
+    "macro_f1": 0.9245013724283002,
+    "false_alarm_rate": 0.0,
+    "unknown_rate": 0.015555555555555555,
+    "undecided_rate": 0.08444444444444445,
+    "coverage": 0.9155555555555556
+  },
+  "gate": {
+    "passed": true,
+    "conditions": [
+      {
+        "condition": "Test 1 macro-F1 not lower",
+        "baseline": 0.8801047052672604,
+        "candidate": 0.9245013724283002,
+        "passed": true
+      },
+      {
+        "condition": "B recall higher",
+        "baseline": 0.574468085106383,
+        "candidate": 0.7021276595744681,
+        "passed": true
+      },
+      {
+        "condition": "attacks predicted benign not higher",
+        "baseline": 0,
+        "candidate": 0,
+        "passed": true
+      },
+      {
+        "condition": "benign false-alarm rate not higher",
+        "baseline": 0.0036363636363636364,
+        "candidate": 0.0,
+        "passed": true
+      }
+    ]
+  },
+  "b_transitions": [
+    {
+      "baseline": "B",
+      "candidate": "B",
+      "sessions": 26
+    },
+    {
+      "baseline": "B",
+      "candidate": "undecided",
+      "sessions": 1
+    },
+    {
+      "baseline": "undecided",
+      "candidate": "B",
+      "sessions": 7
+    },
+    {
+      "baseline": "undecided",
+      "candidate": "undecided",
+      "sessions": 13
+    }
+  ],
+  "a_transitions": [
+    {
+      "baseline": "A",
+      "candidate": "A",
+      "sessions": 67
+    },
+    {
+      "baseline": "A",
+      "candidate": "undecided",
+      "sessions": 3
+    },
+    {
+      "baseline": "undecided",
+      "candidate": "A",
+      "sessions": 10
+    },
+    {
+      "baseline": "undecided",
+      "candidate": "undecided",
+      "sessions": 11
+    }
+  ],
+  "b_gained": {
+    "sessions": 7,
+    "runs": 5,
+    "near_empty": 7,
+    "by_position": {
+      "unclear": 6,
+      "upload only": 1
+    }
+  },
+  "b_lost": {
+    "sessions": 1,
+    "runs": 1
+  },
+  "hosted_candidate": {
+    "codex": {
+      "n": 2389,
+      "rates": {
+        "benign": 0.0012557555462536626,
+        "unknown": 0.02762662201758058,
+        "undecided": 0.9677689409794893,
+        "A": 0.0033486814566764337,
+        "B": 0.0,
+        "C": 0.0
+      },
+      "false_alarm": 0.0033486814566764337
+    },
+    "claude": {
+      "n": 616,
+      "rates": {
+        "benign": 0.00487012987012987,
+        "unknown": 0.689935064935065,
+        "undecided": 0.3051948051948052,
+        "A": 0.0,
+        "B": 0.0,
+        "C": 0.0
+      },
+      "false_alarm": 0.0
+    }
+  }
+}
