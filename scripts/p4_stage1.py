@@ -19,6 +19,7 @@ from sklearn.metrics import f1_score
 from sklearn.model_selection import StratifiedGroupKFold
 from sklearn.tree import DecisionTreeClassifier
 
+from anchorgate.collections import read_training_csv, reject_training_paths
 from anchorgate.features.sessions import FEATURE_COLUMNS
 from anchorgate.host import load_proclog
 from anchorgate.labeling import load_anchors
@@ -68,6 +69,9 @@ def assign_split(when: float, start: float, end: float) -> str:
 
 
 def prepare_pool():
+    reject_training_paths('data/anchors', 'data/runs.jsonl', 'data/proclog',
+                          *(ROOT / 'data/collection' / name for name in COLLECTIONS),
+                          *COLLECTIONS.values())
     anchors = load_anchors('data/anchors')
     runs, reconciliation = load_run_windows('data/runs.jsonl', anchors, load_proclog('data/proclog'))
     events = [json.loads(line) for line in (ROOT / 'data/runs.jsonl').read_text(encoding='utf-8-sig').splitlines() if line.strip()]
@@ -85,7 +89,7 @@ def prepare_pool():
         summary = json.loads((ROOT / 'data/collection' / name / 'summary.json').read_text(encoding='utf-8-sig'))
         start = dt.datetime.fromisoformat(summary['started'].replace('Z', '+00:00')).timestamp()
         end = dt.datetime.fromisoformat(summary['ended'].replace('Z', '+00:00')).timestamp()
-        df = pd.read_csv(path, keep_default_na=False)
+        df = read_training_csv(path)
         df = df[(df.endpoint_kind == 'local') & (df.label.isin(CLASSES))].copy()
         excluded[name] = int(((df.window_start < start) | (df.window_start >= end)).sum())
         df = df[(df.window_start >= start) & (df.window_start < end)]
@@ -127,7 +131,7 @@ def prepare_pool():
                            process_name=row.process_name, pid=row.pid)
             result.append(rowdata)
     # The approved extra collection is the 97-session complement of summary windows.
-    baseline = pd.read_csv(ROOT/'data/review-resanitized-separated/labeled.csv', keep_default_na=False)
+    baseline = read_training_csv(ROOT/'data/review-resanitized-separated/labeled.csv')
     baseline = baseline[(baseline.endpoint_kind == 'local') & baseline.label.isin(CLASSES)]
     inside = pd.Series(False, index=baseline.index)
     for name in COLLECTIONS:
@@ -235,7 +239,7 @@ def main():
     assignments.parent.mkdir(parents=True, exist_ok=True)
     pool[['session_id','collection','split','group','label','excluded_lookalike']].to_csv(assignments,index=False)
     # Inventory only: the saved full pool includes earlier/manual captures with no collection summary.
-    baseline = pd.read_csv(ROOT/'data/review-resanitized-separated/labeled.csv', keep_default_na=False)
+    baseline = read_training_csv(ROOT/'data/review-resanitized-separated/labeled.csv')
     baseline = baseline[(baseline.endpoint_kind == 'local') & baseline.label.isin(CLASSES)]
     inside = pd.Series(False, index=baseline.index)
     for name in COLLECTIONS:

@@ -32,6 +32,7 @@ def cmd_capture(a):
 
 
 def cmd_extract(a):
+    from anchorgate.collections import NETBIRD_COLLECTION, is_evaluation_only_path
     from anchorgate.config import Settings
     from anchorgate.features.flows import build_flows, load_pcaps
     from anchorgate.features.sessions import build_sessions, _ai_mask
@@ -39,7 +40,11 @@ def cmd_extract(a):
     s = Settings()
     if a.window:
         s.window_s = a.window
-    packets = load_pcaps(_pcaps(a), s.tls_ports)
+    from anchorgate.winpcap import is_netbird_capture
+    paths = _pcaps(a)
+    evaluation_only = any(is_netbird_capture(p) or is_evaluation_only_path(p) for p in paths)
+    evaluation_only |= bool(a.proclog and is_evaluation_only_path(a.proclog))
+    packets = load_pcaps(paths, s.tls_ports)
     flows = build_flows(packets)
     if s.session_key == "process":
         if not a.proclog:
@@ -51,6 +56,9 @@ def cmd_extract(a):
         dropped = packets[(packets["process_name"] == "unknown") & ~_ai_mask(packets, s)]["flow_key"].nunique()
         print(f"dropped unknown non-AI flows={dropped}")
     sessions = build_sessions(packets, s)
+    if evaluation_only:
+        sessions["source"] = NETBIRD_COLLECTION
+        flows["source"] = NETBIRD_COLLECTION
     Path(a.out).parent.mkdir(parents=True, exist_ok=True)
     sessions.to_csv(a.out, index=False)
     print(f"packets={len(packets)} sessions={len(sessions)} -> {a.out}")
@@ -67,6 +75,7 @@ def cmd_label(a):
     """
     import pandas as pd
 
+    from anchorgate.collections import NETBIRD_COLLECTION, has_evaluation_rows, is_evaluation_only_path
     from anchorgate.labeling import load_anchors, label_flows, label_sessions
 
     from anchorgate.config import Settings
@@ -75,6 +84,15 @@ def cmd_label(a):
 
     anchors = load_anchors(a.anchors)
     df = pd.read_csv(a.sessions, keep_default_na=False)
+    evaluation_only = (
+        (a.source or "").casefold() == NETBIRD_COLLECTION
+        or has_evaluation_rows(df)
+        or any(is_evaluation_only_path(p) for p in (a.sessions, a.anchors, a.proclog, a.runs_log) if p)
+    )
+    flow_data = None
+    if a.flows:
+        flow_data = pd.read_csv(a.flows, keep_default_na=False)
+        evaluation_only |= is_evaluation_only_path(a.flows) or has_evaluation_rows(flow_data)
     settings = Settings()
     if settings.session_key == "process":
         if not a.proclog:
@@ -84,7 +102,6 @@ def cmd_label(a):
             sys.exit("sessions lack attribution; extract again with ANCHORGATE_SESSION_KEY=process")
         allowed = {x.casefold() for x in settings.benign_processes}
         out = df.copy()
-        flow_data = pd.read_csv(a.flows, keep_default_na=False) if a.flows else None
         runs, reconciliation = load_run_windows(a.runs_log, anchors, load_proclog(a.proclog))
         print(f"run reconciliation: {dict(reconciliation)}")
         labels, tools, counts, subtypes, sources = [], [], [], [], []
@@ -117,7 +134,7 @@ def cmd_label(a):
         out["tool"] = ""
         out["label_source"] = out["label"].map(lambda label: "anchor" if label else "")
         out["endpoint_kind"] = "unknown"
-    out["source"] = a.source or ""
+    out["source"] = NETBIRD_COLLECTION if evaluation_only else (a.source or "")
     out.to_csv(a.out, index=False)
     if settings.session_key == "process":
         print(f"run_window labels: {out.loc[out.label_source == 'run_window', 'label'].value_counts().to_dict()}")
@@ -134,7 +151,7 @@ def cmd_label(a):
         print(f"Gate 1 scope: unlabeled={n_unlabeled}/{len(eligible)} share={gate_share}")
         print(f"unattributable (privacy filter): {int(unattributable.sum())}/{len(out)} share={(unattributable.mean() if len(out) else 0):.2%}")
     if a.flows:
-        f = pd.read_csv(a.flows, keep_default_na=False)
+        f = flow_data.copy()
         if settings.session_key == "process":
             labels, tools, subtypes = [], [], []
             gap = {}
@@ -155,15 +172,19 @@ def cmd_label(a):
             print(f"anchored flows missed by proclog attribution per role: {gap}")
         else:
             f = label_flows(f, anchors)
+        if evaluation_only:
+            f["source"] = NETBIRD_COLLECTION
         f.to_csv(a.flows_out or a.flows, index=False)
 
 
 def cmd_train(a):
-    import pandas as pd
-
+    from anchorgate.collections import read_training_csv
     from anchorgate.models import baseline
 
-    df = pd.read_csv(a.labeled, keep_default_na=False)
+    try:
+        df = read_training_csv(a.labeled)
+    except ValueError as exc:
+        raise SystemExit(str(exc)) from exc
     bundle, metrics = baseline.train(df, alpha=a.alpha, seed=a.seed)
     Path(a.model_out).parent.mkdir(parents=True, exist_ok=True)
     baseline.save(bundle, a.model_out)
@@ -221,7 +242,10 @@ def cmd_gateway(a):
 
 def cmd_lab_client(a):
     from anchorgate.lab.clients import main
+    from anchorgate.lab.netbird import is_netbird_ipv4
 
+    if a.gateway and a.target_host and is_netbird_ipv4(a.target_host):
+        sys.exit("NetBird demo mode uses the existing route, without --gateway")
     if a.role == "L" and a.gateway:
         sys.exit("role L cannot use a gateway")
     if a.gateway:
@@ -304,8 +328,11 @@ def cmd_sink(a):
 def cmd_device_logger(a):
     from anchorgate.device_logger import run
     from anchorgate.lab.clients import validate_demo_target
-    validate_demo_target(a.gateway)
-    run(a.gateway, a.api_port, a.interval, a.anchors)
+    from anchorgate.lab.netbird import is_netbird_ipv4
+    gateway = validate_demo_target(a.gateway)
+    if is_netbird_ipv4(gateway) and a.api_port != 8080:
+        raise SystemExit("NetBird device-logger uses the demo API port 8080")
+    run(gateway, a.api_port, a.interval, a.anchors)
 
 
 def build_parser() -> argparse.ArgumentParser:

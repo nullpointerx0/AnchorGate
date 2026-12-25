@@ -1,9 +1,24 @@
+[CmdletBinding(DefaultParameterSetName='Subnet')]
 param(
-    [Parameter(Mandatory=$true)][string]$Subnet,
-    [Parameter(Mandatory=$true)][string]$InterfaceAlias,
-    [string[]]$BlockedInterfaceAlias = @('Ethernet','Ethernet 2')
+    [Parameter(Mandatory=$true,ParameterSetName='Subnet')][string]$Subnet,
+    [Parameter(Mandatory=$true,ParameterSetName='NetBird')][string]$PeerIP,
+    [Parameter(Mandatory=$true,ParameterSetName='Subnet')]
+    [Parameter(ParameterSetName='NetBird')][string]$InterfaceAlias,
+    [Parameter(ParameterSetName='Subnet')][string[]]$BlockedInterfaceAlias = @('Ethernet','Ethernet 2')
 )
 $ErrorActionPreference = 'Stop'
+if ($PSCmdlet.ParameterSetName -eq 'NetBird') {
+    . "$PSScriptRoot/netbird-demo.ps1"
+    . "$PSScriptRoot/netbird-firewall.ps1"
+    $peer=$PeerIP -replace '/32$',''
+    $netbird=Find-NetBirdDemoAdapter $peer $InterfaceAlias
+    Enable-NetBirdFirewall $netbird
+    Write-Host "PASS NetBird firewall enabled for $peer/32 on $($netbird.Name); TCP 11434,18080,8080."
+    return
+}
+if (Test-Path -LiteralPath (Join-Path $PSScriptRoot '../../data/demo-active/netbird-firewall.json')) {
+    throw 'Restore the NetBird firewall with demo-firewall-off.ps1 -NetBird before enabling subnet mode.'
+}
 $parts = $Subnet.Split('/')
 if ($parts.Count -ne 2) { throw 'Subnet must be an IPv4 CIDR, e.g. 192.168.1.0/24.' }
 $address = [System.Net.IPAddress]::Parse($parts[0]); $prefix = 0

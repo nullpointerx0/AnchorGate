@@ -97,3 +97,9 @@ Each entry: context, decision, consequences. Add new ones at the bottom; never r
 - **Context:** a live demo can lose its network or model server.
 - **Decision:** package sanitized pcaps, process metadata, existing labels, extracted features, the replay database and a copy of the previously trained model. Verify hashes and re-extract features, then run the model before opening the saved replay. The dashboard is labeled Replay.
 - **Consequences:** missing required roles, process attribution or provider SNI prevents a full-demo package. A recovery watcher is best effort: power loss stops it and another active capture blocks cleanup. SHA-256 checks integrity, not authenticity. Packet and model data remain git-ignored.
+
+## Stage M2: One NetBird peer for Test 2
+
+- **Decision**. Gate the remote client on an explicitly configured IPv4 and verify the actual route and NetBird peer list. The gateway checks its local NetBird address and peers, then captures the approved pair's Ollama and sink TCP headers on the RAW interface. The observed on-disk link type is 101.
+- **Firewall**. Scope the allow rule to the chosen peer, local NetBird IP, and adapter. Preserve the Ollama block for the complement of the peer and add blocks for other sources, local destinations and interfaces. Store the original remote-address setting before modifying it, then restore it before deleting demo rules.
+- **Evaluation**. Isolate the recording and derived tables under `test2-netbird` and preserve their source tags for copied CSVs. Training and calibration checks refuse this provenance. The demo model and session features are unchanged.

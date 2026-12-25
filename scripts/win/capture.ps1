@@ -4,9 +4,45 @@ param(
     [string]$Dumpcap = 'C:\Program Files\Wireshark\dumpcap.exe',
     [string]$StopFile,
     [string]$UplinkInterface,
-    [switch]$Demo
+    [switch]$Demo,
+    [string]$PeerIP,
+    [string]$RunDirectory
 )
 $ErrorActionPreference = 'Stop'
+if ($PSBoundParameters.ContainsKey('PeerIP')) {
+    if (-not $Demo -or $UplinkInterface -or $LoopbackInterface -or -not $StopFile -or -not $RunDirectory) {
+        throw 'Peer capture requires -Demo, -RunDirectory and -StopFile, without loopback or uplink capture.'
+    }
+    . "$PSScriptRoot/netbird-demo.ps1"
+    $netbird=Find-NetBirdDemoAdapter $PeerIP $(if ($NetworkInterface -ne 'auto') { $NetworkInterface })
+    $summary=Get-Content -LiteralPath (Join-Path $RunDirectory 'summary.json') -Raw | ConvertFrom-Json
+    if ($summary.collection -ne 'test2-netbird' -or $summary.never_train -ne $true -or $summary.peer_ip -ne $netbird.Peer) {
+        throw 'NetBird capture requires the matching test2-netbird collection summary.'
+    }
+    $links=& $Dumpcap -i $netbird.Name -L 2>&1 | Out-String
+    if ($LASTEXITCODE -ne 0 -or $links -notmatch '(?im)^\s*RAW\s') {
+        throw "NetBird demo capture requires RAW (Raw IP); no capture started. Inspect dumpcap -L output:`n$links"
+    }
+    $pcapDir=Join-Path $RunDirectory 'pcap'
+    New-Item -ItemType Directory -Force $pcapDir | Out-Null
+    $output=Join-Path $pcapDir 'demo-netbird-ipv4.pcap'
+    # The only permitted peer is IPv4. The IPv4/TCP minimum headers total 40 bytes.
+    $filter="ip and host $($netbird.Peer) and host $($netbird.Address) and (tcp port 11434 or tcp port 18080) and (ip[0] & 15 >= 5) and (tcp[12] & 240 >= 80) and (ip[2:2] = 0 or ip[2:2] >= ((ip[0] & 15) * 4 + 20))"
+    Write-Host "[capture] NetBird $($netbird.Name); RAW IPv4 headers for peer $($netbird.Peer) on TCP 11434 and 18080."
+    $job=Start-Process $Dumpcap -WindowStyle Hidden -PassThru -ArgumentList @(
+        '-i', "`"$($netbird.Name)`"", '-y', 'RAW', '-f', "`"$filter`"", '-s', '40',
+        '-F', 'pcap', '-b', 'duration:60', '-w', "`"$output`"")
+    try {
+        while (-not (Test-Path -LiteralPath $StopFile)) {
+            if ($job.HasExited) { throw "NetBird capture exited with code $($job.ExitCode)." }
+            Start-Sleep -Seconds 1
+        }
+    } finally {
+        if (-not $job.HasExited) { Stop-Process -Id $job.Id; $job.WaitForExit() }
+    }
+    return
+}
+if ($RunDirectory) { throw '-RunDirectory requires an explicit NetBird -PeerIP.' }
 if (-not $LoopbackInterface) {
     & $Dumpcap -D
     Write-Host 'Supply -LoopbackInterface by name.'

@@ -12,6 +12,7 @@ from pathlib import Path
 from types import SimpleNamespace
 
 from anchorgate.cli import cmd_extract, cmd_label
+from anchorgate.collections import reject_training_paths
 
 RUNS = ('20261206-172531', '20261206-215124', '20261208-075314')
 
@@ -19,6 +20,8 @@ RUNS = ('20261206-172531', '20261206-215124', '20261208-075314')
 def main():
     os.environ['ANCHORGATE_SESSION_KEY'] = 'process'
     for run in RUNS:
+        reject_training_paths(Path('data/collection') / run, 'data/pcap', 'data/proclog',
+                              'data/anchors', 'data/runs.jsonl')
         summary = json.loads((Path('data/collection')/run/'summary.json').read_text(encoding='utf-8-sig'))
         start = dt.datetime.fromisoformat(summary['started'].replace('Z','+00:00')).timestamp() - 10
         end = dt.datetime.fromisoformat(summary['ended'].replace('Z','+00:00')).timestamp()
@@ -26,6 +29,7 @@ def main():
                  if start <= dt.datetime.strptime(p.stem.rsplit('_',1)[-1], '%Y%m%d%H%M%S').timestamp() <= end]
         if not paths:
             raise ValueError(f'no pcap files for {run}')
+        reject_training_paths(*paths)
         out = Path('data/p4-inputs') / run
         out.mkdir(parents=True, exist_ok=True)
         cmd_extract(SimpleNamespace(pcap=[str(p) for p in paths], pcap_dir=None, window=None,

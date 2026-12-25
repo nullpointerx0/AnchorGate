@@ -48,5 +48,13 @@ if any(Path(str(path) + suffix).exists() for suffix in ('-wal', '-shm')):
 } catch {
     Write-Warning "[demo] Could not finalize recording $db. $($_.Exception.Message) Keep the .sqlite, -wal and -shm files together. Do not copy the .sqlite alone."
 }
+if ($state.peer_ip) {
+    $summaryPath=Join-Path $state.run_dir 'summary.json'
+    $summary=Get-Content -LiteralPath $summaryPath -Raw | ConvertFrom-Json
+    $summary.ended=[DateTime]::UtcNow.ToString('o')
+    $summary | ConvertTo-Json | Set-Content -LiteralPath $summaryPath -Encoding UTF8
+    Write-Host "[demo] Stopped NetBird capture. Recording and logs: $($state.run_dir)"
+} else {
+    Write-Host '[demo] Stopped. Inspect data/demo-active/capture.out.log and capture.err.log for final sanitization. Firewall rules were not changed.'
+}
 Remove-Item -LiteralPath $statePath
-Write-Host '[demo] Stopped. Inspect data/demo-active/capture.out.log and capture.err.log for final sanitization. Firewall rules were not changed.'
