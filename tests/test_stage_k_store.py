@@ -2,17 +2,25 @@
 
 from __future__ import annotations
 
+import json
 import os
+import shutil
 import sqlite3
+import subprocess
+import sys
 import time
 from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
 from threading import Barrier
 from unittest.mock import Mock
 
+import pytest
 from fastapi.testclient import TestClient
 
 from anchorgate import api
 from anchorgate.store import Store
+
+ROOT = Path(__file__).resolve().parents[1]
 
 
 def add_record(store, i):
@@ -158,3 +166,96 @@ def test_alerts_reads_run_log_once(tmp_path, monkeypatch):
         alerts = client.get('/api/v1/alerts').json()
         assert len(alerts) == 5 and all(a['expected'] for a in alerts)
         assert calls == [log]
+
+
+@pytest.fixture
+def interrupted_recording(tmp_path):
+    db = tmp_path / 'stopped demo.sqlite'
+    writer = """
+import os, sys
+from anchorgate.store import Store
+store = Store(sys.argv[1], wal=True)
+for i in range(8):
+    store.upsert_session(dict(session_id=str(i), client_ip='127.0.0.1',
+        window_start=i, window_end=i+60, decision='benign', top_label='benign',
+        probabilities={'benign': 1}, prediction_set=['benign'], outlier_score=0,
+        model_version='test'))
+os._exit(0)
+"""
+    subprocess.run([sys.executable, '-c', writer, str(db)], cwd=tmp_path, check=True,
+                   env=dict(os.environ, PYTHONPATH=str(ROOT/'src')), timeout=15)
+    assert Path(f'{db}-wal').stat().st_size > 0
+    assert Path(f'{db}-shm').is_file()
+    return db
+
+
+@pytest.mark.parametrize('include_shm', [True, False])
+def test_replay_interrupted_recording(interrupted_recording, include_shm):
+    source = interrupted_recording
+    copy = source.parent / 'snapshot'
+    copy.mkdir()
+    for suffix in (['', '-wal', '-shm'] if include_shm else ['', '-wal']):
+        shutil.copyfile(f'{source}{suffix}', copy / (source.name + suffix))
+
+    def snapshot():
+        return {p.name: p.read_bytes() for p in copy.iterdir()}
+
+    before = snapshot()
+    store = Store(copy/source.name, readonly=True)
+    try:
+        assert {s['session_id'] for s in store.sessions()} == {str(i) for i in range(8)}
+        with pytest.raises(sqlite3.OperationalError, match='readonly'):
+            store.conn.execute('DELETE FROM sessions')
+        assert snapshot() == before
+    finally:
+        store.conn.close()
+    assert snapshot() == before
+
+
+def run_demo_stop(db):
+    ps = shutil.which('powershell') or shutil.which('pwsh')
+    if not ps:
+        pytest.skip('PowerShell unavailable')
+    root = db.parent / 'temporary gateway'
+    script = root / 'scripts/win/demo-stop.ps1'
+    script.parent.mkdir(parents=True)
+    shutil.copyfile(ROOT/'scripts/win/demo-stop.ps1', script)
+    state = root / 'data/demo-active/state.json'
+    state.parent.mkdir(parents=True)
+    state.write_text(json.dumps(dict(database=str(db), jobs=[], stop_file=str(root/'capture.stop'))))
+    result = subprocess.run([ps, '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass',
+                             '-File', str(script), '-Python', sys.executable], cwd=root,
+                            capture_output=True, text=True, timeout=30)
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert not state.exists() and '[demo] Stopped.' in result.stdout
+    return result.stdout
+
+
+def test_demo_stop_finalizes_interrupted_recording(interrupted_recording):
+    db = interrupted_recording
+    output = run_demo_stop(db)
+    assert 'Recording ready to copy' in output, output
+    assert not Path(f'{db}-wal').exists() and not Path(f'{db}-shm').exists()
+    copy = db.parent/'standalone.sqlite'
+    shutil.copyfile(db, copy)
+    store = Store(copy, readonly=True)
+    try:
+        assert store.counts()['sessions_total'] == 8
+    finally:
+        store.conn.close()
+
+
+def test_demo_stop_does_not_create_missing_database(tmp_path):
+    db = tmp_path/'missing.sqlite'
+    output = run_demo_stop(db)
+    assert not db.exists()
+    assert 'Recording database not found' in output
+    assert 'Keep the .sqlite, -wal and -shm files together' in output
+
+
+def test_demo_stop_continues_on_sqlite_error(tmp_path):
+    db = tmp_path/'invalid.sqlite'
+    db.write_bytes(b'invalid database')
+    output = run_demo_stop(db)
+    assert 'Keep the .sqlite, -wal and -shm files together' in output
+    assert 'Recording ready to copy' not in output

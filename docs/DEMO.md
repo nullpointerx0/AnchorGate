@@ -36,6 +36,8 @@ Say: “Each row groups one program on one device over a 60-second window. Ancho
 
 ## Stop and fallback
 
+Wait for `Recording ready to copy` before copying the single `.sqlite` file. If finalization fails, keep the `.sqlite`, `-wal` and `-shm` files together and replay only a stopped recording.
+
 Stop the device scripts with Ctrl+C. On the gateway run `./scripts/win/demo-stop.ps1`; it stops capture with final sanitization and then the other demo processes. In elevated PowerShell run `./scripts/win/demo-firewall-off.ps1`. The Ollama app can remain running. The dashboard also supports the gateway alone: `./scripts/win/demo-solo.ps1 -Subnet '192.168.1.0/24' -InterfaceAlias 'Wi-Fi'` runs a local OpenCode task and A, B and L2 using the loopback path. If the hotspot is unavailable, use a trusted Ethernet LAN or test on the gateway alone. Remote expected badges require the device logger to run with `--anchors`.
 
 ## Home LAN shift check (1 hour)

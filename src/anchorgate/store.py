@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 import sqlite3
 import threading
 import time
@@ -43,18 +44,48 @@ CREATE TABLE IF NOT EXISTS device_runs (
 """
 
 
+def _open_replay(path: Path) -> sqlite3.Connection:
+    """Open a stopped recording without creating or updating its sidecars."""
+    uri = path.as_uri() + '?mode=ro'
+    wal = Path(f'{path}-wal')
+    try:
+        pending = wal.stat().st_size > 0
+    except FileNotFoundError:
+        pending = False
+    if not pending:
+        return sqlite3.connect(uri + '&immutable=1', uri=True, check_same_thread=False)
+
+    # Immutable SQLite ignores the WAL. Even mode=ro alone can rewrite -shm.
+    # For a static snapshot, use a private WAL index in memory. The no-lock
+    # VFS lets SQLite enter exclusive mode with a read-only file handle.
+    vfs = 'win32-none' if os.name == 'nt' else 'unix-none'
+    conn = None
+    try:
+        conn = sqlite3.connect(uri + '&vfs=' + vfs, uri=True, check_same_thread=False)
+        if conn.execute('PRAGMA locking_mode=EXCLUSIVE').fetchone() != ('exclusive',):
+            raise sqlite3.OperationalError('private WAL index unavailable')
+        if conn.execute('PRAGMA journal_mode').fetchone() != ('wal',):
+            raise sqlite3.OperationalError('database is not in WAL mode')
+        conn.execute('SELECT count(*) FROM sqlite_schema').fetchone()
+        return conn
+    except sqlite3.Error as exc:
+        if conn is not None:
+            conn.close()
+        missing = f'Missing {path}-shm. ' if not Path(f'{path}-shm').exists() else ''
+        raise sqlite3.OperationalError(
+            f'{missing}Cannot replay {wal} read-only ({exc}). Keep the .sqlite, -wal and -shm '
+            'files together and run demo-stop.ps1 on the original gateway before copying.'
+        ) from exc
+
+
 class Store:
     def __init__(self, path: str | Path, readonly: bool = False, *, wal: bool = False):
         if not readonly:
             Path(path).parent.mkdir(parents=True, exist_ok=True)
         self._lock = threading.Lock()
         self._last_counts: dict | None = None
-        # Finalized replay snapshots must not acquire WAL sidecars. If a live
-        # WAL pair exists, let SQLite read its outstanding transactions too.
-        uri = Path(path).resolve().as_uri() + '?mode=ro'
-        if readonly and not all(Path(str(path) + suffix).exists() for suffix in ('-wal', '-shm')):
-            uri += '&immutable=1'
-        self.conn = sqlite3.connect(uri if readonly else str(path), uri=readonly, check_same_thread=False)
+        self.conn = (_open_replay(Path(path).resolve()) if readonly else
+                     sqlite3.connect(str(path), check_same_thread=False))
         self.conn.row_factory = sqlite3.Row
         if readonly:
             self.conn.execute('PRAGMA query_only=ON')
