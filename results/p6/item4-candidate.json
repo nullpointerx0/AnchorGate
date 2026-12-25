@@ -199,6 +199,26 @@
     "sessions": 1,
     "runs": 1
   },
+  "a_gained": {
+    "sessions": 10,
+    "runs": 8,
+    "near_empty": 8
+  },
+  "gate_counts": {
+    "baseline": {
+      "b_correct": 27,
+      "b_sessions": 47,
+      "false_alarms": 1,
+      "benign_sessions": 275
+    },
+    "candidate": {
+      "b_correct": 33,
+      "b_sessions": 47,
+      "false_alarms": 0,
+      "benign_sessions": 275
+    },
+    "b_runs": 8
+  },
   "hosted_candidate": {
     "codex": {
       "n": 2389,

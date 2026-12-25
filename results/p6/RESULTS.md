@@ -60,11 +60,11 @@ Stage 1 (`split-counts.csv`) used only windows inside the three collection summa
 
 **Removed:** the features `n_sni` (number of distinct server names) and `ai_bytes_frac` (share of bytes to AI destinations, which matches server names as well as IP:port). 21 features remain. The classifier and the isolation forest were refitted and conformal thresholds recalibrated on the same split.
 
-**Kept, and needed:** IP:port endpoint configuration (`127.0.0.1:11434`, `::1:11434`) to decide which local traffic forms a session, and the service-port list. Labels never used server names.
+**Kept, and needed:** IP:port endpoint configuration (`127.0.0.1:11434`, `::1:11434`) to decide which local traffic forms a session, and the service-port list. No label came from a server name: benign labels on hosted sessions come from the process name.
 
 **Checked on the real captures:** all 2035 evaluated sessions were rebuilt with every server name blanked (2035 found). Features that changed: `n_sni` (182 rows). `n_sni` is one of the removed features; the 21 kept features are identical on every row. `ai_bytes_frac` did not change on these local sessions, but it is removed anyway because it reads server names. Of the 3005 hosted sessions, 0 are still built without server names.
 
-**Limits:** the hosted cohorts below were selected, and their ground truth assigned, using server names. A sensor that really has none would need IP:port configuration for hosted providers to see those sessions at all. Sessions marked `mixed` (local endpoint plus hosted server name), which would turn into `local` without server names: 0. So these numbers measure the model without server-name features, not a full ECH deployment.
+**Limits:** which sessions are in the hosted cohorts below (and whether they become sessions at all) was decided using server names; their benign label comes from the process name. A sensor that really has none would need IP:port configuration for hosted providers to see those sessions at all. Sessions marked `mixed` (local endpoint plus hosted server name), which would turn into `local` without server names: 0. So these numbers measure the model without server-name features, not a full ECH deployment.
 
 | Test 1 (n=450), final decisions | macro-F1 | F1 benign | F1 A | F1 B | F1 C | false alarm | unknown | undecided | coverage |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
@@ -82,7 +82,7 @@ codex: unknown 1.7% to 0.0%, undecided 91.7% to 93.1%, benign 6.2% to 6.6%.
 
 claude: unknown 28.7% to 0.0%, undecided 39.4% to 49.8%, benign 31.0% to 49.2%.
 
-The unknown flags on hosted traffic disappear once the outlier check no longer sees the two server-name features. That is not an improvement in itself: those sessions are now called benign or undecided by a model that was trained only on local traffic.
+The unknown flags on hosted traffic disappear once the outlier check no longer sees the two server-name features. That is not an improvement in itself: those sessions are now mostly called benign or undecided by a model that was trained only on local traffic.
 
 Top-label macro-F1: baseline 0.904, ECH-like 0.899. `n_sni` was not constant in training (117 of 1246 sessions had one or more server names). Differences on Test 1 rest on a few sessions from a small number of attack runs.
 
@@ -152,6 +152,16 @@ Even the all-sessions coverage is slightly under target at alpha 0.05 (93.8% aga
 | upload only | 1 | 0 | 1 | 0 | 0 | 1 | 1 | 0 | 4 |
 
 **Most undecided B windows are near-empty.** 14 of the 20 undecided sessions have nothing sent and at most 16 bytes received: B appears to be idle between cycles and only a few bytes cross the open connection (this looks like keep-alive traffic; the packets were not inspected). A has the same kind of window, so a single window cannot tell the classes apart (the byte limit was chosen after looking at these sessions; it only describes them):
+
+| near-empty sessions by split | benign | A | B | C |
+| --- | --- | --- | --- | --- |
+| train | 0 | 35 | 67 | 1 |
+| calibration | 0 | 6 | 10 | 1 |
+| test | 0 | 16 | 14 | 0 |
+
+**Possible lab artefact:** no ordinary benign session in any split is near-empty; in this data only emulators produce them. A model can therefore learn "near-empty means attack" at no cost to the false-alarm rate measured here.
+
+Near-empty sessions in Test 1:
 
 | class | near-empty test sessions | of test sessions | decided correctly | undecided |
 | --- | --- | --- | --- | --- |
@@ -226,6 +236,8 @@ Added features: `prev_bytes_up`, `prev_bytes_down`, `prev_n_bursts_up`, `prev_n_
 | benign false-alarm rate not higher | 0.4% | 0.0% | pass |
 
 **Gate: PASS.** Nothing was switched either way.
+
+Read it with these limits. **Small sample:** correct B sessions go from 27/47 to 33/47, over only 8 runs, and false alarms from 1/275 to 0/275. **Near-empty windows:** 7 of the 7 gained B sessions and 8 of the 10 gained A sessions are near-empty. No benign session here looks like that (see the analysis above), so the false-alarm condition cannot test these decisions. **Hosted traffic:** benign decisions fall sharply (table below).
 
 B sessions, baseline decision to candidate decision: B to B: 26; B to undecided: 1; undecided to B: 7; undecided to undecided: 13.
 

@@ -117,6 +117,29 @@
     "windows_with_a_logged_upload": 19,
     "windows_whose_bytes_up_could_include_it": 3
   },
+  "near_empty_all_splits": [
+    {
+      "split": "train",
+      "benign": 0,
+      "A": 35,
+      "B": 67,
+      "C": 1
+    },
+    {
+      "split": "calibration",
+      "benign": 0,
+      "A": 6,
+      "B": 10,
+      "C": 1
+    },
+    {
+      "split": "test",
+      "benign": 0,
+      "A": 16,
+      "B": 14,
+      "C": 0
+    }
+  ],
   "undecided_set_contents": {
     "{}": 20
   },

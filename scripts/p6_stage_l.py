@@ -392,6 +392,9 @@ def b_analysis(data: Path, e, bundle, train, test, pool) -> tuple[dict, pd.DataF
         'undecided_near_empty': int(undecided.near_empty.sum()),
         'near_empty_test_sessions': near_empty_outcomes(e.predict(bundle, test), test),
         'upload_attribution': upload_attribution(data), 'upload_visibility': upload_visibility(anchors, rows),
+        'near_empty_all_splits': [
+            {'split': split, **{c: int(near_empty(pool[(pool.split == split) & (pool.label == c)]).sum()) for c in CLASSES}}
+            for split in ['train', 'calibration', 'test']],
         'undecided_set_contents': undecided.prediction_set.value_counts().to_dict(),
         'undecided_top_label': undecided.top_label.value_counts().to_dict(),
         'undecided_p_B_median': float(undecided.p_B.median()) if len(undecided) else None,
@@ -530,7 +533,8 @@ def render(out: Path) -> str:
         f"to AI destinations, which matches server names as well as IP:port). {two['feature_count']} features remain. "
         'The classifier and the isolation forest were refitted and conformal thresholds recalibrated on the same split.\n')
     add('**Kept, and needed:** IP:port endpoint configuration (`127.0.0.1:11434`, `::1:11434`) to decide which local '
-        'traffic forms a session, and the service-port list. Labels never used server names.\n')
+        'traffic forms a session, and the service-port list. No label came from a server name: benign labels on '
+        'hosted sessions come from the process name.\n')
     add(f"**Checked on the real captures:** all {total['pool_rows']} evaluated sessions were rebuilt with every server "
         f"name blanked ({total['rebuilt_rows_found']} found). Features that changed: "
         + (', '.join(f'`{k}` ({v} rows)' for k, v in changed.items()) or 'none')
@@ -540,7 +544,8 @@ def render(out: Path) -> str:
            'removed anyway because it reads server names. ')
         + f"Of the {total['hosted_cohort_rows']} hosted sessions, "
         f"{total['hosted_cohort_rows_still_built']} are still built without server names.\n")
-    add(f"**Limits:** the hosted cohorts below were selected, and their ground truth assigned, using server names. "
+    add(f"**Limits:** which sessions are in the hosted cohorts below (and whether they become sessions at all) was "
+        "decided using server names; their benign label comes from the process name. "
         'A sensor that really has none would need IP:port configuration for hosted providers to see those sessions '
         f"at all. Sessions marked `mixed` (local endpoint plus hosted server name), which would turn into `local` "
         f"without server names: {two['mixed_sessions']['total']}. So these numbers measure the model without "
@@ -565,7 +570,7 @@ def render(out: Path) -> str:
             f"{pct(before['undecided'])} to {pct(after['undecided'])}, benign {pct(before['benign'])} to "
             f"{pct(after['benign'])}.")
     add('\nThe unknown flags on hosted traffic disappear once the outlier check no longer sees the two server-name '
-        'features. That is not an improvement in itself: those sessions are now called benign or undecided by a '
+        'features. That is not an improvement in itself: those sessions are now mostly called benign or undecided by a '
         'model that was trained only on local traffic.')
     add(f"\nTop-label macro-F1: baseline {num(base['top_label_macro_f1'])}, ECH-like {num(ech['top_label_macro_f1'])}. "
         f"`n_sni` was not constant in training ({two['n_sni_nonzero_train']} of {two['n_train']} sessions had one or more server "
@@ -633,6 +638,14 @@ def render(out: Path) -> str:
         + ', '.join(r['class'] for r in four['near_empty_test_sessions'] if r['near_empty'] and r['class'] != 'B')
         + ' has the same kind of window, so a single window cannot tell the classes apart (the byte limit was chosen '
         'after looking at these sessions; it only describes them):\n')
+    add(table(['near-empty sessions by split'] + CLASSES,
+              [[r['split']] + [r[c] for c in CLASSES] for r in four['near_empty_all_splits']]))
+    totals = {c: sum(r[c] for r in four['near_empty_all_splits']) for c in CLASSES}
+    if not totals['benign']:
+        add('\n**Possible lab artefact:** no ordinary benign session in any split is near-empty; in this data only '
+            'emulators produce them. A model can therefore learn "near-empty means attack" at no cost to the '
+            'false-alarm rate measured here.\n')
+    add('Near-empty sessions in Test 1:\n')
     add(table(['class', 'near-empty test sessions', 'of test sessions', 'decided correctly', 'undecided'],
               [[r['class'], r['near_empty'], r['of_test_sessions'], r['decided_correctly'], r['undecided']]
                for r in four['near_empty_test_sessions']]))
@@ -699,6 +712,15 @@ def render(out: Path) -> str:
               [[c['condition'], show(c, 'baseline'), show(c, 'candidate'), 'pass' if c['passed'] else 'FAIL']
                for c in verdict['conditions']]))
     add(f"\n**Gate: {'PASS' if verdict['passed'] else 'FAIL'}.** Nothing was switched either way.\n")
+    old_n, new_n = candidate['gate_counts']['baseline'], candidate['gate_counts']['candidate']
+    add(f"Read it with these limits. **Small sample:** correct B sessions go from {old_n['b_correct']}/"
+        f"{old_n['b_sessions']} to {new_n['b_correct']}/{new_n['b_sessions']}, over only "
+        f"{candidate['gate_counts']['b_runs']} runs, and false alarms from {old_n['false_alarms']}/"
+        f"{old_n['benign_sessions']} to {new_n['false_alarms']}/{new_n['benign_sessions']}. **Near-empty windows:** "
+        f"{candidate['b_gained']['near_empty']} of the {candidate['b_gained']['sessions']} gained B sessions and "
+        f"{candidate['a_gained']['near_empty']} of the {candidate['a_gained']['sessions']} gained A sessions are "
+        'near-empty. No benign session here looks like that (see the analysis above), so the false-alarm condition '
+        'cannot test these decisions. **Hosted traffic:** benign decisions fall sharply (table below).\n')
     for label, key in [('B', 'b_transitions'), ('A', 'a_transitions')]:
         add(f'{label} sessions, baseline decision to candidate decision: '
             + '; '.join(f"{t['baseline']} to {t['candidate']}: {t['sessions']}" for t in candidate[key]) + '.\n')
@@ -901,6 +923,12 @@ def main() -> None:
     gained = moves[(moves.truth == 'B') & (moves.baseline != 'B') & (moves.candidate == 'B')]
     lost = moves[(moves.truth == 'B') & (moves.baseline == 'B') & (moves.candidate != 'B')]
     positions = sessions.set_index('pool_row_index').position
+    gained_a = moves[(moves.truth == 'A') & (moves.baseline != 'A') & (moves.candidate == 'A')]
+
+    def gate_counts(p):
+        is_b, is_benign = p.truth == 'B', p.truth == 'benign'
+        return {'b_correct': int((is_b & (p.decision == 'B')).sum()), 'b_sessions': int(is_b.sum()),
+                'false_alarms': int((is_benign & p.decision.isin(ATTACK)).sum()), 'benign_sessions': int(is_benign.sum())}
     write_json(out / 'item4-candidate.json', {
         'added_features': PREVIOUS_FEATURES, 'feature_count': len(CANDIDATE_FEATURES),
         'rule': ('Previous window = the session exactly 60 s earlier with the same collection, process name and PID; '
@@ -914,6 +942,10 @@ def main() -> None:
                      'near_empty': int(gained.near_empty.sum()),
                      'by_position': positions.loc[gained.pool_row_index].value_counts().to_dict()},
         'b_lost': {'sessions': int(len(lost)), 'runs': int(lost.run.nunique())},
+        'a_gained': {'sessions': int(len(gained_a)), 'runs': int(gained_a.run.nunique()),
+                     'near_empty': int(gained_a.near_empty.sum())},
+        'gate_counts': {'baseline': gate_counts(pred), 'candidate': gate_counts(new_pred),
+                        'b_runs': int(test[test.label == 'B'].group.nunique())},
         'hosted_candidate': hosted_rates(e, new, hosted_extended)})
     print('[p6] item 4 done', flush=True)
 
