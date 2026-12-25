@@ -231,11 +231,6 @@ function netbird {
 
 def test_netbird_firewall_windows_cmdlet_plan_restore_and_rollback(tmp_path):
     commands = _ROUTE_MOCKS + r"""
-function Get-NetIPInterface {
-    [pscustomobject]@{InterfaceIndex=7;InterfaceAlias='wt0'}
-    [pscustomobject]@{InterfaceIndex=8;InterfaceAlias='Wi-Fi'}
-    [pscustomobject]@{InterfaceIndex=9;InterfaceAlias='Tailscale'}
-}
 $original=[pscustomobject]@{Name='Block-Ollama-LAN';DisplayName='Block-Ollama-LAN';
     Enabled='True';Direction='Inbound';Action='Block';Profile='Any';Protocol='TCP';
     LocalAddress='Any';RemoteAddress=@('Any');LocalPort=@('11434');InterfaceAlias='Any'}
@@ -290,9 +285,7 @@ $expected='0.0.0.0-100.100.10.1,100.100.10.3-255.255.255.255,::/0'
 if (($outside.RemoteAddress -join ',') -ne $expected -or ($original.RemoteAddress -join ',') -ne $expected) {
     throw 'Incorrect IPv4 or IPv6 block complement'
 }
-if (($global:mockFirewallRules['AnchorGate-NetBird-OtherInterfaces'].InterfaceAlias -join ',') -ne 'Wi-Fi,Tailscale') {
-    throw 'Peer remains open on another interface'
-}
+if ($global:mockFirewallRules.Count -ne 4) { throw 'Unexpected firewall rule set' }
 $wrongDestination=$global:mockFirewallRules['AnchorGate-NetBird-WrongDestination']
 if (($wrongDestination.LocalAddress -join ',') -ne '0.0.0.0-100.100.10.2,100.100.10.4-255.255.255.255,::/0') {
     throw 'Peer remains open on another destination'

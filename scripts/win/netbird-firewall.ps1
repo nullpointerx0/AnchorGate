@@ -2,7 +2,7 @@
 $netbirdFirewallState=Join-Path $PSScriptRoot '../../data/demo-active/netbird-firewall.json'
 $netbirdPorts=@('11434','18080','8080')
 $netbirdRuleNames=@('AnchorGate-NetBird-Outside','AnchorGate-NetBird-WrongDestination',
-                    'AnchorGate-NetBird-OtherInterfaces','AnchorGate-NetBird-Allow')
+                    'AnchorGate-NetBird-Allow')
 
 function Get-AddressComplement([string]$Address) {
     $bytes=([System.Net.IPAddress]::Parse($Address)).GetAddressBytes()
@@ -17,25 +17,18 @@ function Get-AddressComplement([string]$Address) {
     @("0.0.0.0-$($ranges[0])","$($ranges[1])-255.255.255.255",'::/0')
 }
 
-function Get-OtherDemoInterfaces($Adapter) {
-    @(Get-NetIPInterface | Where-Object { $_.InterfaceIndex -ne $Adapter.Index } |
-        Select-Object -ExpandProperty InterfaceAlias -Unique)
-}
-
 function Get-NetBirdFirewallPlan($Adapter) {
     $remote=Get-AddressComplement $Adapter.Peer
     $local=Get-AddressComplement $Adapter.Address
     $peer="$($Adapter.Peer)/32"
     $here="$($Adapter.Address)/32"
-    $others=Get-OtherDemoInterfaces $Adapter
+    # Blocking every other local address also covers the other adapters. Listing adapters
+    # by alias is unsafe: Windows names such as 'Local Area Connection* 10' parse as wildcards.
     $rules=@(
         @{Name=$netbirdRuleNames[0]; DisplayName='AnchorGate NetBird Block Outside'; Action='Block'; RemoteAddress=$remote},
         @{Name=$netbirdRuleNames[1]; DisplayName='AnchorGate NetBird Block Wrong Destination'; Action='Block'; LocalAddress=$local; RemoteAddress=$peer}
     )
-    if ($others.Count) {
-        $rules+=@{Name=$netbirdRuleNames[2]; DisplayName='AnchorGate NetBird Block Other Interfaces'; Action='Block'; InterfaceAlias=$others; RemoteAddress=$peer}
-    }
-    $rules+=@{Name=$netbirdRuleNames[3]; DisplayName='AnchorGate Demo Allow'; Action='Allow'; InterfaceAlias=$Adapter.Name; LocalAddress=$here; RemoteAddress=$peer}
+    $rules+=@{Name=$netbirdRuleNames[2]; DisplayName='AnchorGate Demo Allow'; Action='Allow'; InterfaceAlias=$Adapter.Name; LocalAddress=$here; RemoteAddress=$peer}
     return $rules
 }
 
