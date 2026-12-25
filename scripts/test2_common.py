@@ -1,4 +1,7 @@
-"""Time windows, reporting and direct HTTP for the Test 2 scripts."""
+"""Time windows, recording settings, reachability events and direct HTTP for Test 2.
+
+Both machines import this file, so it uses the standard library only.
+"""
 from __future__ import annotations
 
 from dataclasses import dataclass
@@ -9,6 +12,7 @@ import os
 from pathlib import Path
 import re
 import tempfile
+import time
 from urllib.request import ProxyHandler, Request, build_opener
 
 UTC = timezone.utc
@@ -16,10 +20,17 @@ MODEL = 'qwen3:4b'
 COLLECTION = Path('data/collection/test2-netbird')
 ISO = re.compile(r'\d{4}-\d\d-\d\dT\d\d:\d\d(?::\d\d(?:\.\d{1,6})?)?(?:Z|[+-]\d\d:\d\d)')
 
+# Recording settings: the one place per side that changes what is recorded.
+# Laptop: 'env' reaches every gateway job; 'proclog' and 'serve' add command flags.
+LAPTOP_RECORDING: dict = {'env': {}, 'proclog': [], 'serve': []}
+# Nebula: 'env' reaches the logger and workloads; 'device-logger' adds command flags.
+# 50 ms polling and 2 s posting keep the logger to a few percent of one core.
+DEVICE_RECORDING: dict = {'env': {}, 'device-logger': ['--poll-interval', '0.05', '--interval', '2']}
+
 
 def timestamp(epoch: float | None = None) -> str:
-    time = datetime.now(UTC) if epoch is None else datetime.fromtimestamp(epoch, UTC)
-    return time.isoformat(timespec='seconds')
+    time_ = datetime.now(UTC) if epoch is None else datetime.fromtimestamp(epoch, UTC)
+    return time_.isoformat(timespec='seconds')
 
 
 def parse_start(value: str, now: datetime | None = None, *, local_time: bool = False) -> datetime:
@@ -58,12 +69,49 @@ class Window:
         if not math.isfinite(hours) or not 0.15 <= hours <= 24:
             raise ValueError('Hours must be between 0.15 and 24.')
         duration = timedelta(hours=hours)
-        lead, tail = (30, 20) if duration < timedelta(minutes=20) else (240, 180)
+        # The gateway needs up to about a minute to start; the tail collects late device reports.
+        lead, tail = (90, 20) if duration < timedelta(minutes=20) else (240, 180)
         return cls(start, start + duration, start + timedelta(seconds=lead),
                    start + duration - timedelta(seconds=tail))
 
     def report(self) -> dict:
         return {f'{key}_utc': value.isoformat() for key, value in vars(self).items()}
+
+
+def window_stamp(window: Window) -> str:
+    return window.start.strftime('%Y%m%dT%H%M%SZ')
+
+
+def window_id(window: Window, hours: float, gateway: str, peer: str) -> str:
+    """The same value on both machines for the same scheduled run."""
+    return f'{window_stamp(window)}_{hours:g}h_{gateway}_{peer}'
+
+
+class Outage:
+    """Turn reachable and unreachable samples into "unreachable from X to Y" events."""
+
+    def __init__(self, what: str, emit) -> None:
+        self.what, self.emit = what, emit
+        self.since: float | None = None
+        self.periods: list[tuple[float, float]] = []
+
+    def down(self, since: float, detail: str = '') -> None:
+        if self.since is None:
+            self.since = since
+            self.emit(f'{self.what} unreachable from {timestamp(since)}{detail}')
+
+    def up(self, at: float, detail: str = '') -> None:
+        if self.since is not None:
+            self.periods.append((self.since, at))
+            self.emit(f'{self.what} unreachable from {timestamp(self.since)} to {timestamp(at)}{detail}')
+            self.since = None
+
+    def close(self, at: float, note: str) -> None:
+        self.up(max(at, self.since or at), f' ({note})')
+
+    def describe(self) -> list[str]:
+        done = [f'{timestamp(a)} to {timestamp(b)}' for a, b in self.periods]
+        return done + ([f'{timestamp(self.since)} until now'] if self.since is not None else [])
 
 
 def atomic_write(path: Path, content: str) -> None:
@@ -72,7 +120,15 @@ def atomic_write(path: Path, content: str) -> None:
                                      encoding='utf-8', newline='\n', delete=False) as file:
         file.write(content)
     try:
-        os.replace(file.name, path)
+        for attempt in range(10):
+            try:
+                os.replace(file.name, path)
+                return
+            except PermissionError:
+                # Windows refuses the swap while a file viewer has the target open.
+                if attempt == 9:
+                    raise
+                time.sleep(0.3)
     finally:
         Path(file.name).unlink(missing_ok=True)
 

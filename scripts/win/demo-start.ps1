@@ -91,13 +91,20 @@ try {
     }
     $db=Join-Path $runDir ('demo-'+(Get-Date -Format 'yyyyMMdd-HHmmss')+'.sqlite')
     if ($Test2RunId) { Save-Test2State }
-    Start-DemoJob 'proclog' $cli ($cliPrefix+@('proclog','--out',"`"$proclogDir`""))
+    # The Test 2 supervisor sets its recording flags in one place (scripts/test2_common.py).
+    $proclogExtra=@()
+    $serveExtra=@()
+    if ($Test2RunId) {
+        $proclogExtra=@("$env:ANCHORGATE_TEST2_PROCLOG_ARGS".Split(' ',[StringSplitOptions]::RemoveEmptyEntries))
+        $serveExtra=@("$env:ANCHORGATE_TEST2_SERVE_ARGS".Split(' ',[StringSplitOptions]::RemoveEmptyEntries))
+    }
+    Start-DemoJob 'proclog' $cli ($cliPrefix+@('proclog','--out',"`"$proclogDir`"")+$proclogExtra)
     Start-DemoJob 'sink' $cli ($cliPrefix+@('sink','--demo'))
     $serveArgs=$cliPrefix+@('serve','--db',"`"$db`"",'--pcap-dir',"`"$pcapDir`"",'--proclog',"`"$proclogDir`"",'--demo','--only-new')
     if (-not $Solo) { $serveArgs+=@('--gateway-ip',$ip) }
     if ($netbirdMode) { $serveArgs+=@('--runs-log',"`"$(Join-Path $runDir 'runs.jsonl')`"") }
     # An unattended Test 2 run only collects. Sessions are built once, after capture stops.
-    if ($Test2RunId) { $serveArgs+='--no-watch' }
+    if ($Test2RunId) { $serveArgs+=@('--no-watch')+$serveExtra }
     Start-DemoJob 'serve' $cli $serveArgs
     $ready=$false
     for ($i=0; $i -lt 30; $i++) { try { $null=Invoke-WebRequest 'http://127.0.0.1:8080/' -UseBasicParsing -TimeoutSec 2 -Proxy $null; $ready=$true; break } catch { Start-Sleep -Seconds 1 } }
