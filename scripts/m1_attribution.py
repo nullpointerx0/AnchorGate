@@ -240,7 +240,7 @@ def collect(out, mode, seconds):
                     proc.wait(timeout=10)
 
 
-def score(out):
+def score(out, *, save=True):
     import dpkt
     import pandas as pd
     from anchorgate.config import Settings
@@ -323,7 +323,8 @@ def score(out):
                 windows[f"{row.pid}@{row.window_start}"] = [role, row.decision]
             entry.update(verdicts=by_role, windows=windows)
         result["passes"][mode] = entry
-    write_json(out / "scores.json", result)
+    if save:
+        write_json(out / "scores.json", result)
     print(json.dumps(result, indent=2))
 
 
@@ -435,6 +436,7 @@ def main():
     parser.add_argument("action", choices=("before", "after", "poll", "lab", "score", "synthetic"))
     parser.add_argument("out", type=Path)
     parser.add_argument("extra", nargs="*")
+    parser.add_argument("--stdout-only", action="store_true", help="print scores without writing scores.json")
     args = parser.parse_args()
     out = args.out.resolve()
     if Path(anchorgate.__file__).resolve().parent != ROOT / "src" / "anchorgate":
@@ -444,7 +446,7 @@ def main():
     elif args.action == "lab":
         lab_worker(out, args.extra[0], int(args.extra[1]))
     elif args.action == "score":
-        score(out)
+        score(out, save=not args.stdout_only)
     elif args.action == "synthetic":
         synthetic(out, int(args.extra[0]) if args.extra else 50)
     else:

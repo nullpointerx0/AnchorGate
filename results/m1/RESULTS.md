@@ -1,8 +1,8 @@
 # Stage M1 — Short-connection attribution
 
-**The 90% gate failed.** The old logger attributed 0 of 7 B uploads in the BEFORE run. In the AFTER run, the old logger attributed 1 of 6 and the burst logger attributed 3 of 6. Both AFTER passes had zero observed wrong owners. The burst logger used 64.63% of one core.
+**The 90% gate failed.** The old logger attributed 0 of 7 B uploads in the BEFORE run. In the AFTER run, the old logger attributed 1 of 6. Offline re-scoring with the two-second tolerance attributed 4 of 6 from the burst logger's saved observations, up from 3 of 6 with exact overlap alone. Both re-scored AFTER passes had zero observed wrong owners. The burst logger used 64.63% of one core.
 
-**Class B regressed on the same capture.** With the existing demo model, one B window moved from `B` to `benign`. The other roles had identical verdicts.
+**Class B regressed on the same capture.** With the existing demo model, two B windows moved from `B` to `benign` compared with the old join, including one additional change when the tolerance was applied. The other roles had identical verdicts.
 
 ## Windows loopback results
 
@@ -12,11 +12,11 @@ Attributed counts include any wrong owners, which are listed separately. The sha
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
 | A | 11434 | 15 | 15 | 0 | 0 | 100% | 15 | 15 | 0 | 0 | 100% |
 | B | 11434 | 7 | 7 | 0 | 0 | 100% | 6 | 6 | 0 | 0 | 100% |
-| B | 18080 | 7 | 0 | 0 | 7 | 0% | 6 | 3 | 0 | 3 | 50% |
+| B | 18080 | 7 | 0 | 0 | 7 | 0% | 6 | 4 | 0 | 2 | 66.7% |
 | C | 11434 | 23 | 23 | 0 | 0 | 100% | 20 | 20 | 0 | 0 | 100% |
 | L2 | 11434 | 14 | 14 | 0 | 0 | 100% | 13 | 13 | 0 | 0 | 100% |
 | OpenCode | 11434 | 2 | 2 | 0 | 0 | 100% | 2 | 2 | 0 | 0 | 100% |
-| **Total** | | **68** | **61** | **0** | **7** | **89.7%** | **62** | **59** | **0** | **3** | **95.2%** |
+| **Total** | | **68** | **61** | **0** | **7** | **89.7%** | **62** | **60** | **0** | **2** | **96.8%** |
 
 The old logger running beside the burst logger on the AFTER capture attributed 1 of 6 B uploads (16.7%), missed 5, and attributed all 56 Ollama flows. It had zero wrong owners. All 130 flows across the two captures had verified ground truth.
 
@@ -30,12 +30,12 @@ The Windows snapshot timing includes both address families and row filtering. Fu
 
 ## Model impact on the AFTER capture
 
-Both passes use the same capture and run the same session builder with `stage-i-hosted-candidate.joblib` (bundle `stage-i-hosted-1796921491`). The table counts final verdicts. The new attribution changed one of B's 11 windows from `B` to `benign`, reducing correct B verdicts from 5 to 4 and increasing B windows called benign from 1 to 2.
+Both passes use the same capture and run the same session builder with `stage-i-hosted-candidate.joblib` (bundle `stage-i-hosted-1796921491`). The table counts final verdicts. The re-scored attribution changed two of B's 11 windows from `B` to `benign`, reducing correct B verdicts from 5 to 3 and increasing B windows called benign from 1 to 3.
 
 | Role | Old observer and join | Burst observer and lifetime join |
 |---|---|---|
 | A | 2 A, 9 undecided | 2 A, 9 undecided |
-| B | 5 B, 5 undecided, 1 benign | 4 B, 5 undecided, 2 benign |
+| B | 5 B, 5 undecided, 1 benign | 3 B, 5 undecided, 3 benign |
 | C | 9 C, 2 undecided | 9 C, 2 undecided |
 | L2 | 11 benign | 11 benign |
 | OpenCode | 7 benign | 7 benign |
@@ -75,14 +75,17 @@ $M1Python = 'C:\My_projects_1\AIML_Proj\.venv\Scripts\python.exe'
 & $M1Python -m pytest -q
 ```
 
+For the offline re-score, run only the two `score` commands and append `--stdout-only` to each. This uses the saved captures, logger snapshots and model bundle, and leaves the original score files untouched.
+
 Each mix used a 600-second capture window with A, B, C, L2 and one OpenCode task against local `qwen3:4b`. The scorer builds payload-bearing TCP flows from header lengths and timestamps. Capture is restricted to loopback TCP 11434 and 18080, at 38-byte IPv4 and 58-byte IPv6 snap lengths. Both runs report `anchorgate.__file__` as `C:\Users\PV\.t3\worktrees\AIML_Proj\t3-a547afcd-95a639a378b64ee8\src\anchorgate\__init__.py`.
 
 The lab client PIDs and source ports come from connects observed inside the actual client Python process. Anchor ports independently corroborate completed requests. OpenCode owners come from its process tree's TCP endpoints. That independent observer also polls, so a short OpenCode connection can lack ground truth. The scorer reports flows without a verified owner separately. Ground truth is used only to score coverage and summarize verdicts by role.
 
 ## Implementation and verification scope
 
-- `src/anchorgate/proclog.py` and `tcp_observation.py` implement adaptive Windows TCP snapshots and bounded observed lifetimes. `host.py` and `proclog_coverage.py` use those lifetimes for the join. Captures with legacy lifetime-free logs continue to have the original time-window limitation. The existing packet parser aggregates by tuple, so reuse entirely missed by the logger inside one aggregate cannot be assessed from ownership records alone.
-- `device_logger.py` samples independently of posting. It retains closed sightings until acknowledged and retries failed batches in memory. `linux_tcp.py` filters the Linux tables before resolving newly seen socket inodes. `schemas.py` and `store.py` accept and persist optional lifetime evidence. Linux was verified with fake `/proc` unit tests. Live Linux, macOS and a second device on a LAN were outside this measurement.
+- `src/anchorgate/proclog.py` and `tcp_observation.py` implement adaptive Windows TCP snapshots and bounded observed lifetimes. `host.py` and `proclog_coverage.py` prefer exact overlap and allow a gap of up to two seconds on either side when there is one distinct owner. The tolerance accounts for capture drift and device clock-offset error. The existing packet parser aggregates by tuple, so reuse entirely missed by the logger inside one aggregate cannot be assessed from ownership records alone.
+- `device_logger.py` samples independently of posting. It retains closed sightings until acknowledged and retries failed batches in memory. `linux_tcp.py` filters the Linux tables before resolving newly seen socket inodes and retries unresolved owners with increasing delays. `schemas.py` and `store.py` accept and persist optional lifetime evidence. Linux was verified with fake `/proc` unit tests. Live Linux, macOS and a second device on a LAN were outside this measurement.
+- Both loggers record eligible connections already open at startup when the first snapshot resolves their owners. The lifetime begins at the first sighting. Earlier packets can match through overlap of their flow with a sighting, or through the two-second tolerance. The original socket open time is unavailable from a snapshot.
 - CLI defaults and callers are updated in `cli.py`, `scripts/win/collect.ps1`, `demo-start.ps1` and `record-break-glass.ps1`. The interface, lifetime field and design decision are documented in `docs/API.md`, `DATA_SPEC.md`, `DEPLOYMENT.md` and `DECISIONS.md`.
 
-The full suite reported `165 passed, 1 warning in 29.64s`. The warning is Starlette's existing TestClient deprecation. The process check found zero remaining measurement PIDs and zero loopback sink listeners. The pre-existing Ollama listener remained running.
+After the ownership tolerance and Linux retry changes, the full suite reported `180 passed, 1 warning in 27.62s`. The warning is Starlette's existing TestClient deprecation. The original live measurement left zero measurement PIDs and zero loopback sink listeners. The follow-up used only the saved capture and model.

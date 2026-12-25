@@ -5,8 +5,12 @@ import ipaddress
 import os
 from pathlib import Path
 import sys
+import time
 
 from anchorgate.tcp_observation import Address, Connection, process_name
+
+
+OWNER_RETRY_DELAYS_S = (0.025, 0.1, 0.25)
 
 
 def _address(encoded: str, version: int) -> Address:
@@ -39,6 +43,7 @@ class LinuxTcpOwners:
         self.proc = proc
         self.version = ipaddress.ip_address(gateway).version
         self.cached: dict[tuple, tuple[int, str] | None] = {}
+        self.retries: dict[tuple, tuple[int, float]] = {}
 
     def _find_owners(self, inodes: set[int]) -> dict[int, set[int]]:
         sockets = {f"socket:[{inode}]": inode for inode in inodes}
@@ -69,10 +74,14 @@ class LinuxTcpOwners:
                 pass
             else:
                 rows.update(matching_sockets(mapped, 6, self.gateway, self.ports))
-        new_keys = rows.keys() - self.cached.keys()
-        if new_keys:
-            owners = self._find_owners({key[0] for key in new_keys})
-            for key in new_keys:
+        now = time.monotonic()
+        due = {key for key, (_, retry_at) in self.retries.items() if key in rows and now >= retry_at}
+        lookups = (rows.keys() - self.cached.keys()) | due
+        if lookups:
+            owners = self._find_owners({key[0] for key in lookups})
+            looked_up_at = time.monotonic()
+            for key in lookups:
+                attempt, _ = self.retries.pop(key, (0, 0.0))
                 pids = owners.get(key[0], set())
                 if len(pids) == 1:
                     pid = next(iter(pids))
@@ -80,7 +89,10 @@ class LinuxTcpOwners:
                     self.cached[key] = (pid, name) if name else None
                 else:
                     self.cached[key] = None
+                if self.cached[key] is None and attempt < len(OWNER_RETRY_DELAYS_S):
+                    self.retries[key] = (attempt + 1, looked_up_at + OWNER_RETRY_DELAYS_S[attempt])
         self.cached = {key: self.cached[key] for key in rows}
+        self.retries = {key: retry for key, retry in self.retries.items() if key in rows}
         for (inode, local, remote), state in rows.items():
             owner = self.cached[(inode, local, remote)]
             if owner is not None:

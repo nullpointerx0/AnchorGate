@@ -14,6 +14,11 @@ import pandas as pd
 from anchorgate.tcp_observation import is_named
 
 
+# Keep the historical two-second late allowance and apply it in both directions
+# for capture clock drift and error in the device's midpoint offset estimate.
+OWNERSHIP_TIME_TOLERANCE_S = 2.0
+
+
 def load_proclog(path: str | Path) -> list[dict]:
     """Load observations that can identify owners of captured connections."""
     records = []
@@ -25,9 +30,10 @@ def load_proclog(path: str | Path) -> list[dict]:
     return records
 
 
-def _index(records: list[dict]) -> dict:
+def _index(records: list[dict]) -> tuple[dict, dict]:
     legacy = defaultdict(list)
     bounded = defaultdict(dict)
+    bounded_since = {}
     for record in records:
         if not is_named(record.get("pid"), record.get("process_name")):
             continue
@@ -35,31 +41,49 @@ def _index(records: list[dict]) -> dict:
         if record.get("seen_until") is None:
             legacy[key].append(record)
         else:
-            identity = (record.get("device_id"), record["ts"], record["pid"], record["process_name"])
+            device, ts = record.get("device_id"), record["ts"]
+            bounded_since[device] = min(ts, bounded_since.get(device, ts))
+            identity = (device, ts, record["pid"], record["process_name"])
             previous = bounded[key].get(identity)
             if previous is None or record["seen_until"] > previous["seen_until"]:
                 bounded[key][identity] = record
-    return {key: (list(bounded[key].values()), sorted(legacy[key], key=lambda r: r["ts"]))
-            for key in legacy.keys() | bounded.keys()}
+    index = {key: (list(bounded[key].values()), sorted(legacy[key], key=lambda r: r["ts"]))
+             for key in legacy.keys() | bounded.keys()}
+    return index, bounded_since
 
 
-def _owners(records: list[dict], start: float, end: float) -> dict:
-    return {(r.get("device_id"), r.get("pid"), r["process_name"]): r for r in records
-            if r["ts"] <= end and r["seen_until"] >= start}
+def _owners(records: list[dict], start: float, end: float) -> tuple[dict, bool]:
+    exact, nearby = {}, {}
+    for record in records:
+        distance = max(record["ts"] - end, start - record["seen_until"], 0)
+        if distance > OWNERSHIP_TIME_TOLERANCE_S:
+            continue
+        owner = (record.get("device_id"), record["pid"], record["process_name"])
+        if distance == 0:
+            exact[owner] = record
+        elif owner not in nearby or distance < nearby[owner][0]:
+            nearby[owner] = (distance, record)
+    if exact:
+        return exact, True
+    return {owner: record for owner, (_, record) in nearby.items()}, False
 
 
-def _legacy_match(records: list[dict], ts: float) -> dict:
-    i = bisect_right(records, ts + 2, key=lambda r: r["ts"]) - 1
-    return records[i] if i >= 0 and records[i]["ts"] >= ts - 3600 else {}
+def _legacy_match(records: list[dict], start: float, end: float, bounded_since: dict) -> dict:
+    latest = bisect_right(records, start + OWNERSHIP_TIME_TOLERANCE_S, key=lambda r: r["ts"])
+    for i in range(latest - 1, -1, -1):
+        record = records[i]
+        if record["ts"] < start - 3600:
+            break
+        cutoff = bounded_since.get(record.get("device_id"), float("inf"))
+        if end + OWNERSHIP_TIME_TOLERANCE_S < cutoff:
+            return record
+    return {}
 
 
 def attribute_flows(flows: pd.DataFrame, anchors: pd.DataFrame, records: list[dict]) -> pd.DataFrame:
-    """Use a named TCP owner observed during the flow, without consulting anchors.
-
-    Legacy logs lack lifetime bounds and keep their historical time lookup.
-    """
+    """Match a unique named TCP owner, preferring exact lifetime overlap."""
     out = flows.copy()
-    index = _index(records)
+    index, bounded_since = _index(records)
     rows = []
     for flow in flows.to_dict('records'):
         port = flow['client_port']
@@ -68,14 +92,14 @@ def attribute_flows(flows: pd.DataFrame, anchors: pd.DataFrame, records: list[di
         if port not in (11434, 18080):
             current, legacy = index.get((flow.get('client_ip'), *suffix), ([], []))
             start, end = flow['start_ts'], flow.get('end_ts', flow['start_ts'])
-            if current:
-                owners = _owners(current, start, end)
-                if len(owners) == 1:
-                    match = next(iter(owners.values()))
-            if not current or end < min(r['ts'] for r in current):
-                match = _legacy_match(legacy, start)
+            owners, _ = _owners(current, start, end)
+            if len(owners) == 1:
+                match = next(iter(owners.values()))
+            elif not owners:
+                match = _legacy_match(legacy, start, end, bounded_since)
                 if flow.get('client_ip') is not None:
-                    missing_ip = _legacy_match(index.get((None, *suffix), ([], []))[1], start)
+                    missing_ip = _legacy_match(index.get((None, *suffix), ([], []))[1],
+                                               start, end, bounded_since)
                     if missing_ip and (not match or missing_ip['ts'] > match['ts']):
                         match = missing_ip
         rows.append((int(match.get('pid') or 0), match.get('process_name') or 'unknown', '', '', 0))
@@ -87,11 +111,11 @@ def attribute_flows(flows: pd.DataFrame, anchors: pd.DataFrame, records: list[di
 def attribute_device_packets(packets: pd.DataFrame, records: list[dict], devices: list[dict], gateway_id: str) -> pd.DataFrame:
     """Attribute packets from clock-corrected device observations.
 
-    When two owners overlap an aggregate flow, only packets within a single
-    observed lifetime receive a device owner. Local packets keep host attribution.
+    When multiple owners overlap an aggregate flow, match each packet by time.
+    Local packets keep host attribution.
     """
     out = packets.copy()
-    index = _index(records)
+    index, bounded_since = _index(records)
     device_by_ip = {}
     for device in devices:
         device_by_ip.setdefault(device['ip'], set()).add(device['device_id'])
@@ -112,23 +136,22 @@ def attribute_device_packets(packets: pd.DataFrame, records: list[dict], devices
             device_records[key] = ([r for r in current if r['device_id'] in ids],
                                    [r for r in legacy if r['device_id'] in ids])
         current, legacy = device_records[key]
+        flow_key = getattr(row, 'flow_key', None)
+        bounds = flow_times.get(flow_key, (row.ts, row.ts))
+        if flow_key is not None and current:
+            if flow_key not in flow_matches:
+                flow_matches[flow_key] = _owners(current, *bounds)
+            owners, exact = flow_matches[flow_key]
+        else:
+            owners, exact = _owners(current, *bounds)
         match = {}
-        before_current = not current
-        if current:
-            flow_key = getattr(row, 'flow_key', None)
-            bounds = flow_times.get(flow_key, (row.ts, row.ts))
-            if flow_key is not None:
-                if flow_key not in flow_matches:
-                    flow_matches[flow_key] = _owners(current, *bounds)
-                owners = flow_matches[flow_key]
-            else:
-                owners = _owners(current, *bounds)
-            if len(owners) > 1:
-                owners = _owners(current, row.ts, row.ts)
-            match = next(iter(owners.values())) if len(owners) == 1 else {}
-            before_current = bounds[1] < min(r['ts'] for r in current)
-        if before_current:
-            match = _legacy_match(legacy, row.ts)
+        if owners:
+            if exact and len(owners) > 1:
+                owners, _ = _owners(current, row.ts, row.ts)
+            if len(owners) == 1:
+                match = next(iter(owners.values()))
+        else:
+            match = _legacy_match(legacy, row.ts, bounds[1], bounded_since)
         if match:
             identities.append((match['device_id'], match['pid'], match['process_name']))
         else:

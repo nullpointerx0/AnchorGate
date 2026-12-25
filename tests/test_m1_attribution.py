@@ -27,6 +27,52 @@ def flow(start, end, ip='127.0.0.1'):
                 start_ts=start, end_ts=end)
 
 
+def device_pids(records, timestamps):
+    packets = pd.DataFrame([dict(flow(timestamps[0], timestamps[-1]), pid=0, process_name='unknown',
+                                 flow_key='same-tuple', ts=ts) for ts in timestamps])
+    device_records = [dict(record, device_id='client') for record in records]
+    devices = [dict(ip='127.0.0.1', device_id='client')]
+    return attribute_device_packets(packets, device_records, devices, 'gateway').pid.tolist()
+
+
+@pytest.mark.parametrize('skew', [-3, -1.5, -.5, -.05, -.02, .02, .05, .5, 1.5, 3])
+def test_lifetime_matches_bounded_clock_skew(skew):
+    records = [observation(100 + skew, seen_until=100.03 + skew)]
+    expected = 10 if abs(skew) <= 2 else 0
+    result = attribute_flows(pd.DataFrame([flow(100, 100.05)]), pd.DataFrame(), records)
+    assert result.pid.tolist() == [expected]
+    assert device_pids(records, [100 + i / 100 for i in range(6)]) == [expected] * 6
+
+
+def test_exact_overlap_beats_nearby_owner_even_with_newer_start():
+    records = [observation(96, seen_until=100.001),
+               observation(100.051, 20, seen_until=100.1)]
+    result = attribute_flows(pd.DataFrame([flow(100, 100.05)]), pd.DataFrame(), records)
+    assert result.pid.tolist() == [10]
+    assert device_pids(records, [100, 100.025, 100.05]) == [10, 10, 10]
+
+
+def test_two_nearby_distinct_owners_remain_unattributed_with_legacy_evidence():
+    records = [observation(99, seen_until=99.03), observation(101, 20, seen_until=101.03),
+               observation(99.96, 30)]
+    result = attribute_flows(pd.DataFrame([flow(100, 100.05)]), pd.DataFrame(), records)
+    assert result.pid.tolist() == [0]
+    assert device_pids(records, [100, 100.025, 100.05]) == [0, 0, 0]
+
+
+def test_legacy_lookup_ends_at_bounded_rollout_for_the_sensor():
+    records = [observation(50), dict(observation(100, seen_until=101), lport=52100)]
+    result = attribute_flows(pd.DataFrame([flow(60, 61), flow(110, 111)]), pd.DataFrame(), records)
+    assert result.pid.tolist() == [10, 0]
+    assert device_pids(records, [60, 61]) == [10, 10]
+    assert device_pids(records, [110, 111]) == [0, 0]
+
+
+def test_reused_tuple_applies_overlap_and_tolerance_per_packet():
+    records = [observation(100, seen_until=100.03), observation(102.24, 20, seen_until=102.28)]
+    assert device_pids(records, [100.02, 100.055, 101.3, 102.23, 102.26]) == [10, 10, 0, 20, 20]
+
+
 def test_closed_owner_remains_matchable_without_claiming_reused_port():
     history = ConnectionHistory()
     first = history.update([observation(100)])
@@ -101,6 +147,37 @@ def test_linux_reads_matched_inodes_once_and_drops_closed_owners(tmp_path, monke
     tcp.write_text(header + unrelated, encoding='ascii')
     assert list(table.connections()) == []
     assert not table.cached
+
+
+def test_linux_retries_new_inode_owners_with_bounded_backoff(tmp_path, monkeypatch):
+    import anchorgate.linux_tcp as linux
+
+    net = tmp_path / 'net'
+    net.mkdir()
+    tcp = net / 'tcp'
+    header = 'sl local_address rem_address st tx_queue tr retrnsmt uid timeout inode\n'
+    row = ' 0: 0100007F:CB20 0100007F:46A0 01 00:00 00:00 00 1000 0 101\n'
+    hidden = row.replace('CB20', 'CB21').replace('101', '102')
+    tcp.write_text(header + row + hidden, encoding='ascii')
+    table = LinuxTcpOwners('127.0.0.1', {18080}, proc=tmp_path)
+    now = 0.0
+    calls = []
+
+    def find(inodes):
+        calls.append(inodes)
+        return {101: {os.getpid()}} if now >= .03 and 101 in inodes else {}
+
+    monkeypatch.setattr(linux.time, 'monotonic', lambda: now)
+    monkeypatch.setattr(table, '_find_owners', find)
+    assert list(table.connections()) == []
+    now = .01
+    assert list(table.connections()) == []
+    for now in (.03, .07, .14, .30, .40, 10.0):
+        assert [conn.pid for conn, _ in table.connections()] == [os.getpid()]
+    assert calls == [{101, 102}, {101, 102}, {102}, {102}]
+    tcp.write_text(header, encoding='ascii')
+    assert list(table.connections()) == []
+    assert not table.cached and not table.retries
 
 
 def test_retry_keeps_failed_batches_and_updates_arriving_during_post(monkeypatch):
