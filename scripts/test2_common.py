@@ -22,10 +22,13 @@ ISO = re.compile(r'\d{4}-\d\d-\d\dT\d\d:\d\d(?::\d\d(?:\.\d{1,6})?)?(?:Z|[+-]\d\
 
 # Recording settings: the one place per side that changes what is recorded.
 # Laptop: 'env' reaches every gateway job; 'proclog' and 'serve' add command flags.
-LAPTOP_RECORDING: dict = {'env': {}, 'proclog': [], 'serve': []}
+# "both" records what the legacy and the lifetime sampler see; the night is scored under each.
+LAPTOP_RECORDING: dict = {'env': {'ANCHORGATE_ATTRIBUTION': 'both'}, 'proclog': [], 'serve': []}
 # Nebula: 'env' reaches the logger and workloads; 'device-logger' adds command flags.
-# 50 ms polling and 2 s posting keep the logger to a few percent of one core.
-DEVICE_RECORDING: dict = {'env': {}, 'device-logger': ['--poll-interval', '0.025', '--interval', '2']}
+# In "both" mode the legacy sampler runs and posts every --interval seconds, and the
+# demo model was recorded at 1 s. The 25 ms poll is the lifetime sampler's default.
+DEVICE_RECORDING: dict = {'env': {'ANCHORGATE_ATTRIBUTION': 'both'},
+                          'device-logger': ['--poll-interval', '0.025', '--interval', '1']}
 
 
 def timestamp(epoch: float | None = None) -> str:

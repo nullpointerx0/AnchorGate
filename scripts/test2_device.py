@@ -35,6 +35,7 @@ MARGIN_S = 5
 FULL_WINDOWS = 3
 MIN_RUN_S = 45
 OVERRUN_S = 15
+FLUSH_S = 5  # after the window, for the logger's last records
 PROBE_S = 10
 SIGKILL = getattr(signal, 'SIGKILL', 9)
 
@@ -383,7 +384,8 @@ class DeviceRun:
         try:
             self.logger = self.launch(
                 [str(self.cli), 'device-logger', '--gateway', self.gateway, '--anchors', str(self.anchors),
-                 *DEVICE_RECORDING['device-logger']], self.run / 'logs/device-logger.log', self.root, self.env)
+                 '--spool-dir', str(self.run / 'device-log'), *DEVICE_RECORDING['device-logger']],
+                self.run / 'logs/device-logger.log', self.root, self.env)
             self.logger_starts += 1
         except OSError as exc:
             self.event(f'could not start the device logger: {exc}')
@@ -493,7 +495,9 @@ class DeviceRun:
                  f'- Gateway ever ready: {"yes" if self.ready else "no"}',
                  f'- Gateway unreachable: {"; ".join(self.outage.describe()) or "no period recorded"}',
                  f'- Clock offset (gateway minus device, s): {round(self.offset, 3) if self.last_clock else "no gateway time received"}',
-                 f'- Device logger starts: {self.logger_starts}']
+                 f'- Device logger starts: {self.logger_starts}',
+                 f'- Attribution recorded: {self.env.get("ANCHORGATE_ATTRIBUTION", "legacy")}; '
+                 'local copy of the records in device-log/']
         for role, counts in self.counts.items():
             if counts:
                 lines.append(f'- {role}: ' + ', '.join(f'{name} {n}' for name, n in sorted(counts.items())))
@@ -540,7 +544,7 @@ class DeviceRun:
         finally:
             self.finish_jobs(list(self.children), 'stopped-early' if self.stopped else 'window-ended')
             if not self.stopped:
-                self.wait_until(min(self.now() + 5, self.window.device_end.timestamp() + 30))
+                self.wait_until(min(self.now() + FLUSH_S, self.window.device_end.timestamp() + 30))
             self.stop_logger()
             self.outage.close(min(self.now(), self.window.device_end.timestamp()), 'still unreachable at the end')
             used, source = unit_cpu_seconds()

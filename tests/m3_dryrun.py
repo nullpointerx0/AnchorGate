@@ -58,18 +58,19 @@ FAKE_DUMPCAP = f"""
 import os, socket, struct, sys, time
 path = sys.argv[sys.argv.index('-w') + 1]
 path = path[:-5] + '_00001_' + time.strftime('%Y%m%d%H%M%S') + '.pcap'
-def frame(sport):
+def frame(sport, dport):
     ip = struct.pack('!BBHHHBBH4s4s', 0x45, 0, 540, 1, 0, 64, 6, 0,
                      socket.inet_aton('{PEER}'), socket.inet_aton('{GATEWAY}'))
-    return ip + struct.pack('!HHIIBBHHH', sport, 11434, 1, 1, 0x50, 0x18, 1000, 0, 0)
+    return ip + struct.pack('!HHIIBBHHH', sport, dport, 1, 1, 0x50, 0x18, 1000, 0, 0)
 with open(path, 'wb') as out:
     out.write(struct.pack('<IHHiIII', 0xa1b2c3d4, 2, 4, 0, 0, 40, 101))
     pending = b''
     while True:
         now = time.time()
-        record = struct.pack('<IIII', int(now), int(now % 1 * 1e6), 40, 554) + frame(50000)
-        out.write(pending + record[:20])
-        pending = record[20:]
+        head = struct.pack('<IIII', int(now), int(now % 1 * 1e6), 40, 554)
+        record = head + frame(50000, 11434) + head + frame(50001, 18080) + head + frame(50002, 11434)
+        out.write(pending + record[:-20])
+        pending = record[-20:]
         out.flush()
         time.sleep(0.2)
 """
@@ -80,7 +81,23 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 REAL = {str(REPO / 'src' / 'anchorgate')!r}
 command = sys.argv[1]
-if command in ('proclog', 'sink'):
+if command in ('proclog', 'sink', 'serve'):
+    with open(os.path.join(os.environ['FAKE_FLAGS'], 'env-' + command), 'a') as fh:
+        fh.write(os.environ.get('ANCHORGATE_ATTRIBUTION', 'unset') + '\\n')
+
+def both(row):
+    now = time.time()
+    return [dict(row, ts=now, observer='legacy'), dict(row, ts=now, seen_until=now + 1, observer='lifetime')]
+
+if command == 'proclog':
+    out = Path(sys.argv[sys.argv.index('--out') + 1].strip('"'))
+    while True:  # Ollama answering the device
+        with (out / '20261226T00.jsonl').open('a') as fh:
+            for row in both(dict(pid=900, process_name='ollama.exe', laddr='{GATEWAY}', lport=11434,
+                                 raddr='{PEER}', rport=50000)):
+                fh.write(json.dumps(row) + '\\n')
+        time.sleep(1)
+elif command == 'sink':
     time.sleep(3600)
 elif command == 'serve':
     from anchorgate.schemas import DeviceBatch
@@ -89,11 +106,24 @@ elif command == 'serve':
     assert '--no-watch' in sys.argv
     store = Store(db, wal=True)
     origin = float(os.environ['FAKE_ORIGIN'])
-    batch = DeviceBatch(os='Linux', device_ip='{PEER}', clock_offset=0.0,
-        records=[dict(ts=origin - 60, pid=4242, process_name='python', laddr='{PEER}', lport=50000,
-                      raddr='{GATEWAY}', rport=11434, seen_until=origin + 3600)],
-        runs=[dict(run_id='A-0123456789ab', pid=4242, role='A', start=origin - 60, end=origin + 600)])
-    store.add_device_batch('nebula', batch)
+    def post():
+        # The upload connection is too short for the legacy sampler, as it mostly is for real.
+        common = dict(process_name='python', laddr='{PEER}', raddr='{GATEWAY}')
+        model = both(dict(common, pid=4242, lport=50000, rport=11434))
+        asks = both(dict(common, pid=4343, lport=50002, rport=11434))  # B queries the model first
+        upload = asks + both(dict(common, pid=4343, lport=50001, rport=18080))[1:]
+        store.add_device_batch('nebula', DeviceBatch(
+            os='Linux', device_ip='{PEER}', clock_offset=0.0, records=model + upload,
+            runs=[dict(run_id='A-0123456789ab', pid=4242, role='A', start=origin - 60, end=origin + 600),
+                  dict(run_id='B-0123456789ab', pid=4343, role='B', start=origin - 60, end=origin + 600)]))
+
+    def keep_posting():
+        while True:
+            post()
+            time.sleep(1)
+
+    post()
+    threading.Thread(target=keep_posting, daemon=True).start()
     flags = Path(os.environ['FAKE_FLAGS'])
     last = [time.time()]
     class Handler(BaseHTTPRequestHandler):
@@ -138,7 +168,7 @@ def build_root(root: Path) -> None:
     (root / 'flags').mkdir()
 
 
-def run(root: Path, model: Path, shell: str, seconds: float = 45) -> tuple[int, dict]:
+def run(root: Path, model: Path, shell: str, seconds: float = 34) -> tuple[int, dict]:
     build_root(root)
     sys.path[:0] = [str(REPO / 'scripts'), str(REPO / 'src')]
     import psutil
@@ -190,10 +220,10 @@ def run(root: Path, model: Path, shell: str, seconds: float = 45) -> tuple[int, 
         while not gateway.parts and not gateway.stopped:
             time.sleep(0.2)
         began = time.time()
-        steps = [(3, 'kill serve', lambda: module.kill([module.process_for(gateway.parts['serve'].job)])),
-                 (8, 'kill capture', lambda: module.kill(gateway.capture_processes())),
-                 (15, 'silence peer', lambda: (flags / 'peer_silent').touch()),
-                 (23, 'peer back', lambda: (flags / 'peer_silent').unlink())]
+        steps = [(2, 'kill serve', lambda: module.kill([module.process_for(gateway.parts['serve'].job)])),
+                 (6, 'kill capture', lambda: module.kill(gateway.capture_processes())),
+                 (11, 'silence peer', lambda: (flags / 'peer_silent').touch()),
+                 (18, 'peer back', lambda: (flags / 'peer_silent').unlink())]
         for after, name, action in steps:
             time.sleep(max(0, began + after - time.time()))
             action()
@@ -204,6 +234,7 @@ def run(root: Path, model: Path, shell: str, seconds: float = 45) -> tuple[int, 
         code = gateway.execute()
     status = json.loads((gateway.collection / 'status.json').read_text(encoding='utf-8'))
     status['injected'] = injected
+    status['job_environment'] = {p.name[4:]: p.read_text().split() for p in (root / 'flags').glob('env-*')}
     return code, status
 
 
@@ -212,4 +243,5 @@ if __name__ == '__main__':
     code, status = run(target, model_path, shell_name)
     print((target / 'data/collection/test2-netbird/STATUS.md').read_text(encoding='utf-8'))
     print(f'exit {code}; injected {status["injected"]}')
+    print('environment ' + json.dumps(status['job_environment'], sort_keys=True))
     sys.exit(code)

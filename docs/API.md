@@ -121,7 +121,7 @@ Every request writes exactly one anchor line (`schemas.Anchor`). New lab program
 | `gateway` | Docker lab gateway: forwarding + NAT (+ DNAT), then capture | `--lab-ip`, `--wan-ip`, `--dnat-to`, `--out-dir`, `--rotate` |
 | `sink` | Run inert loopback upload sink | `--port 18080` |
 | `proclog` | Log named TCP connection owners | `--out data/proclog`, `--attribution legacy\|lifetime\|both`, optional fixed `--interval` in seconds |
-| `device-logger` | Send this device's connection owners to a demo gateway | `--gateway`, `--api-port 8080`, `--anchors`, `--attribution`, `--interval 1`, `--poll-interval` |
+| `device-logger` | Send this device's connection owners to a demo gateway | `--gateway`, `--api-port 8080`, `--anchors`, `--attribution`, `--interval 1`, `--poll-interval`, `--spool-dir` |
 | `rebuild` | Score a recorded run under `legacy` and `lifetime` | `--model`, `--out`, `--proclog`, `--recording`, `--pcap`, `--anchors`, `--device-log`, `--gateway-id`, `--allow-missing-streams` |
 | `sanitize` | Sanitize closed raw Wi-Fi pcaps | `--in`, `--out`, `--watch`, `--closed` (only after capture stops) |
 | `verify-no-payload` | Verify loopback headers and network ClientHello-only retention; report failure types and examples | `--pcap-dir` |
@@ -267,7 +267,7 @@ The path carries the major version (`/api/v1`). Adding fields is allowed; removi
 | `lifetime` | the TCP lifetime records of Stage M1, described below | exact overlap, then one owner within two seconds |
 | `both` | both of the above in one process, each record tagged `observer` | the live detector uses `legacy`; `rebuild` scores both |
 
-In `both` mode `--interval` sets the lifetime logger's fixed sleep for `proclog` (the legacy sampler keeps 0.25 s), and the legacy sampling and posting period for `device-logger`. The device logger also appends every record and clock offset to `data/device-log/<device>-<time>-<pid>.jsonl`, so a failed or unsent post loses nothing. Launchers pass no `--attribution`: set the variable in the shell before running them.
+In `both` mode `--interval` sets the lifetime logger's fixed sleep for `proclog` (the legacy sampler keeps 0.25 s), and the legacy sampling and posting period for `device-logger`. The device logger also appends every record and clock offset to `data/device-log/<device>-<time>-<pid>.jsonl` (`--spool-dir <folder>` changes the folder), so a failed or unsent post loses nothing. Launchers pass no `--attribution`: set the variable in the shell before running them.
 
 #### `anchorgate rebuild`
 
@@ -327,6 +327,7 @@ For expected badges on remote emulator incidents, run the device logger with `--
 - Overnight scripts (steps in `TEST2.md`):
   - `run-test2.ps1 -StartAt <HH:mm or ISO> -Hours <0.15-24> -PeerIP <ip> [-Python <path>] [-CheckOnly]`. Exit 0 `OK` or `OK WITH GAPS`, 1 failed, 2 no traffic, 3 payload check failed, 130 stopped early.
   - `sh scripts/test2-schedule.sh install --gateway <ip> --start <ISO> --hours <h> [--replace]`, `show`, `list`, `cancel`, `logs`. A one-time `systemd --user` timer on the device.
-  - `sh scripts/test2-device.sh --gateway <ip> --start <ISO> --hours <h> [--plan | --check [--offline-ok]]`.
+  - `sh scripts/test2-device.sh --gateway <ip> --start <ISO> --hours <h> [--plan | --check [--offline-ok]]`. The logger's local copy goes to `device-log/` in the run directory.
+  - The overnight scripts set `ANCHORGATE_ATTRIBUTION=both` for their own jobs only, and write one result per attribution to `<run>/rebuild/`.
   - `capture.ps1 ... -PeerIP <ip> -RunDirectory <run> [-Segment rNN]` writes `demo-netbird-ipv4_rNN*.pcap` after a restart.
 - `extract` and `label` carry `source=test2-netbird` for these recordings. `train` rejects evaluation-only paths, markers and tagged rows.

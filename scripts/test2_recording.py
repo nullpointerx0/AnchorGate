@@ -1,4 +1,4 @@
-"""Check a closed Test 2 recording and build its sessions database.
+"""Check a closed Test 2 recording and build its results under both attributions.
 
 Nothing here changes the raw material. The original pcaps, process log, device
 records and live database stay in the run directory, so a result can be rebuilt.
@@ -8,7 +8,7 @@ from __future__ import annotations
 from contextlib import closing
 import csv
 from pathlib import Path
-import os
+import socket
 import sqlite3
 import struct
 import subprocess
@@ -21,7 +21,8 @@ NO_PROGRAM_NAMES = ('', 'unknown', 'unattributed')
 NO_PROGRAM = "LOWER(TRIM(COALESCE(process_name, ''))) IN ('', 'unknown', 'unattributed')"
 # Record header plus the 40-byte snap length. A larger unreadable tail is corruption.
 MAX_PARTIAL_RECORD = 16 + 40
-DEVICE_TABLES = ('devices', 'device_connections', 'device_runs')
+# Test 2 records "both", and is always scored under each of these.
+ATTRIBUTIONS = ('legacy', 'lifetime')
 ROLES = ('A', 'B', 'C', 'L1', 'L2', 'L3', 'OpenCode')
 
 
@@ -131,17 +132,6 @@ def live_database(path: Path) -> sqlite3.Connection:
     return db
 
 
-def copy_table(source: sqlite3.Connection, target: sqlite3.Connection, table: str) -> None:
-    """Copy by column name, so added or reordered columns do not break the rebuild."""
-    have = [row[1] for row in source.execute(f'PRAGMA table_info({table})')]
-    want = {row[1] for row in target.execute(f'PRAGMA table_info({table})')}
-    names = ','.join(f'"{name}"' for name in have if name in want)
-    if names:
-        marks = ','.join('?' for name in have if name in want)
-        target.executemany(f'INSERT INTO {table} ({names}) VALUES ({marks})',
-                           source.execute(f'SELECT {names} FROM {table}'))
-
-
 def session_counts(db: sqlite3.Connection) -> dict:
     grouped = {}
     for key, column in [('device', 'device_id'), ('process', 'process_name'), ('verdict', 'decision')]:
@@ -170,19 +160,17 @@ def role_counts(db: sqlite3.Connection, runs: list[dict]) -> dict:
     return result
 
 
-def attributed_packets(sanitized: Path, settings, store, proclog: Path):
-    """Packets with program ownership, joined the same way the Detector joins them."""
+def attributed_packets(packets, proclog: Path, records: list[dict], devices: list[dict], attribution: str):
+    """Give each packet its program as the Detector does under one attribution."""
     import pandas as pd
-    from anchorgate.features.flows import build_flows, load_pcaps
+    from anchorgate.features.flows import build_flows
     from anchorgate.host import attribute_device_packets, attribute_flows, load_proclog
 
-    packets = load_pcaps(sorted(sanitized.glob('*.pcap')), settings.tls_ports)
     if packets.empty:
-        return packets, packets
-    flows = attribute_flows(build_flows(packets), pd.DataFrame(), load_proclog(proclog))
-    packets = packets.merge(flows[['flow_key', 'pid', 'process_name']], on='flow_key', validate='many_to_one')
-    packets = attribute_device_packets(packets, store.device_records(), store.devices(), '')
-    return packets, flows
+        return packets
+    flows = attribute_flows(build_flows(packets), pd.DataFrame(), load_proclog(proclog), attribution)
+    owned = packets.merge(flows[['flow_key', 'pid', 'process_name']], on='flow_key', validate='many_to_one')
+    return attribute_device_packets(owned, records, devices, socket.gethostname(), attribution)
 
 
 def write_flows(path: Path, packets) -> None:
@@ -190,14 +178,14 @@ def write_flows(path: Path, packets) -> None:
                'process_name']
     with path.open('w', encoding='utf-8', newline='') as fh:
         writer = csv.writer(fh)
-        writer.writerow(columns + ['first_ts', 'last_ts', 'packets'])
+        writer.writerow(columns + ['first_ts', 'last_ts', 'packets', 'source'])
         if packets.empty:
             return
         have = [c for c in columns if c in packets]
         for _, group in packets.groupby(['flow_key'] + [c for c in ('device_id', 'pid') if c in packets]):
             first = group.iloc[0]
             writer.writerow([first[c] if c in have else '' for c in columns]
-                            + [group['ts'].min(), group['ts'].max(), len(group)])
+                            + [group['ts'].min(), group['ts'].max(), len(group), 'test2-netbird'])
 
 
 def upload_flows(packets, runs: list[dict], peer: str) -> dict:
@@ -219,61 +207,88 @@ def upload_flows(packets, runs: list[dict], peer: str) -> dict:
     return result
 
 
-def configure_default(settings) -> None:
-    """Today's attribution and scoring: no change."""
+def mark_source(path: Path) -> None:
+    """Tag a CSV as Test 2 material, so that a copy moved elsewhere is still refused by training."""
+    with path.open(encoding='utf-8', newline='') as fh:
+        rows = list(csv.reader(fh))
+    if rows and 'source' not in rows[0]:
+        with path.open('w', encoding='utf-8', newline='') as fh:
+            csv.writer(fh).writerows([rows[0] + ['source']] + [row + ['test2-netbird'] for row in rows[1:]])
 
 
-# PLUG-IN POINT for a second way of scoring or attributing the same recording.
-# Add one entry, e.g. REBUILD_VARIANTS['old-rule'] = configure_old_rule, where the
-# function changes `settings` before the Detector runs. Each entry writes its own
-# sessions-<name>.sqlite and attributed-flows-<name>.csv; variants.json lists all.
-REBUILD_VARIANTS = {'default': configure_default}
+def sampler_records(proclog: Path, records: list[dict], packets) -> tuple[dict, list[str]]:
+    """How many records each sampler made while the captures ran, and which made none.
+
+    Few records in the laptop's process log are normal, since the traffic comes from
+    the device. A sampler with none at all did not run, or did not see this night.
+    """
+    from anchorgate.host import has_stream, load_proclog
+    from anchorgate.rebuild import RUNNING_MARGIN_S
+
+    start, end = packets['ts'].min() - RUNNING_MARGIN_S, packets['ts'].max() + RUNNING_MARGIN_S
+
+    def count(rows: list[dict], attribution: str) -> int:
+        return sum(has_stream([row], attribution) for row in rows
+                   if row.get('ts', 0) <= end and (row.get('seen_until') or row.get('ts', 0)) >= start)
+
+    sources = {'laptop process log': load_proclog(proclog), 'nebula device records': records}
+    counts = {name: {a: count(rows, a) for a in ATTRIBUTIONS} for name, rows in sources.items()}
+    missing = [f'no {attribution} records in the {name}' for name, found in counts.items()
+               for attribution, number in found.items() if not number]
+    return counts, missing
 
 
-def build_variant(name: str, configure, run: Path, live_path: Path, sanitized: Path, model: Path,
-                  gateway: str, peer: str) -> dict:
+def rebuild(run: Path, live_path: Path, sanitized: Path, model: Path, gateway: str, peer: str) -> dict:
+    """Score one "both" recording under legacy and lifetime, and summarise each.
+
+    anchorgate.rebuild does the scoring and writes <run>/rebuild/; this adds the
+    counts STATUS.md shows and one flow table per attribution.
+    """
     from anchorgate.config import Settings
-    from anchorgate.detect import Detector
+    from anchorgate.features.flows import load_pcaps
+    from anchorgate.rebuild import rebuild_both_attributions
     from anchorgate.store import Store
 
-    suffix = '' if name == 'default' else f'-{name}'
-    output = run / f'sessions{suffix}.sqlite'
-    pending = run / f'sessions{suffix}-building.sqlite'
-    pending.unlink(missing_ok=True)
-    with closing(live_database(live_path)) as live:
-        store = Store(pending)
-        with closing(store.conn) as db:
-            for table in DEVICE_TABLES:
-                copy_table(live, db, table)
-            db.commit()
-            settings = Settings()
-            settings.session_key = 'process'
-            settings.ai_endpoints = [f'{gateway}:11434']
-            configure(settings)
-            if any(sanitized.glob('*.pcap')):
-                detector = Detector(model, store, settings, str(run / 'proclog'), demo_mode=True)
-                configure(detector.settings)
-                detector.process_new(sanitized)
-            integrity(db, pending)
-            summary = session_counts(db)
-            devices = [device for device in store.devices() if device['ip'] == peer]
-            ids = {device['device_id'] for device in devices}
-            runs = [row for row in store.device_runs() if row['device_id'] in ids]
-            packets, _ = attributed_packets(sanitized, settings, store, run / 'proclog')
-            write_flows(run / f'attributed-flows{suffix}.csv', packets)
-            last_seen = max((device['last_seen'] for device in devices), default=None)
-            summary.update(database=str(output), by_role=role_counts(db, runs),
-                           run_ids=sorted(row['run_id'] for row in runs),
-                           peer_last_seen=timestamp(last_seen) if last_seen is not None else None,
-                           **upload_flows(packets, runs, peer))
-    os.replace(pending, output)
-    return summary
+    with closing(live_database(live_path)):
+        pass
+    source = Store(live_path, readonly=True)
+    try:
+        devices, records, runs = source.devices(), source.device_records(), source.device_runs()
+    finally:
+        source.conn.close()
+    peers = [device for device in devices if device['ip'] == peer]
+    ids = {device['device_id'] for device in peers}
+    runs = [row for row in runs if row['device_id'] in ids]
+    last_seen = max((device['last_seen'] for device in peers), default=None)
 
+    settings = Settings()
+    settings.ai_endpoints = [f'{gateway}:11434']
+    paths = sorted(sanitized.glob('*.pcap'))
+    packets = load_pcaps(paths, settings.tls_ports)
+    out = run / 'rebuild'
+    report = {'run_ids': sorted(row['run_id'] for row in runs), 'rebuild_directory': str(out),
+              'peer_last_seen': timestamp(last_seen) if last_seen is not None else None,
+              'records': {}, 'missing_streams': [], 'attributions': {}}
+    if packets.empty:
+        out.mkdir(exist_ok=True)
+    else:
+        rebuild_both_attributions(model, out, proclog=run / 'proclog', recording=live_path, pcaps=paths,
+                                  settings=settings, attributions=ATTRIBUTIONS, allow_missing_streams=True)
+        report['records'], report['missing_streams'] = sampler_records(
+            run / 'proclog', [r for r in records if r['device_id'] in ids], packets)
+        mark_source(out / 'comparison.csv')
 
-def rebuild(run: Path, live_path: Path, sanitized: Path, model: Path, gateway: str, peer: str,
-            variants: dict | None = None) -> dict:
-    """Build every variant from one recording and write one summary of them."""
-    results = {name: build_variant(name, configure, run, live_path, sanitized, model, gateway, peer)
-               for name, configure in (variants or REBUILD_VARIANTS).items()}
-    write_json(run / 'variants.json', results)
-    return dict(next(iter(results.values())), variants=list(results), final_db='PASS')
+    for attribution in ATTRIBUTIONS:
+        owned = attributed_packets(packets, run / 'proclog', records, devices, attribution)
+        write_flows(out / f'attributed-flows-{attribution}.csv', owned)
+        summary = {'sessions': 0, 'without_program': 0, 'by_device': {}, 'by_process': {}, 'by_verdict': {},
+                   'by_role': {}, **upload_flows(owned, runs, peer)}
+        if not packets.empty:
+            database = out / f'{attribution}.sqlite'
+            with closing(sqlite3.connect(database.resolve().as_uri() + '?mode=ro', uri=True)) as db:
+                integrity(db, database)
+                summary.update(session_counts(db), by_role=role_counts(db, runs), database=str(database))
+            mark_source(out / f'{attribution}.csv')
+        report['attributions'][attribution] = summary
+    write_json(out / 'variants.json', report['attributions'])
+    return dict(report, final_db='PASS')

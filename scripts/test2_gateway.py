@@ -103,6 +103,34 @@ def outcome(errors: list, stopped: bool, payload_failed: bool, frames: int, seen
     return 'OK WITH GAPS' if gaps else 'OK'
 
 
+def comparison(results: dict) -> list[str]:
+    """The key counts under each attribution, side by side."""
+    names = list(results)
+
+    def row(label: str, values: list) -> str:
+        return f'| {label} | ' + ' | '.join(str(value) for value in values) + ' |'
+
+    lines = ['', '## Both attributions of the same recording', '', row('', names), '|---' * (len(names) + 1) + '|']
+    for label, key in [('Sessions', 'sessions'), ('Sessions without a program', 'without_program'),
+                       ('Upload flows (port 18080)', 'upload_flows'),
+                       ('Upload flows with a program', 'upload_flows_with_program'),
+                       ('B upload flows with a program', 'b_upload_flows_attributed')]:
+        lines.append(row(label, [results[name][key] for name in names]))
+    empty = {'runs': 0, 'sessions': 0, 'full_windows': 0}
+    for role in sorted({role for result in results.values() for role in result['by_role']}):
+        lines.append(row(f'{role}: runs / sessions / full',
+                         ['{runs} / {sessions} / {full_windows}'.format(**results[name]['by_role'].get(role, empty))
+                          for name in names]))
+    for verdict in sorted({v for result in results.values() for v in result['by_verdict']}):
+        lines.append(row(f'Verdict {verdict}', [results[name]['by_verdict'].get(verdict, 0) for name in names]))
+    lines += ['', 'The upload gate applies to lifetime; legacy may be 0. Verdict counts are information, not a gate.']
+    for title, key in [('device', 'by_device'), ('program', 'by_process')]:
+        for name in names:
+            counts = ', '.join(f'{label} {number}' for label, number in results[name][key].items())
+            lines.append(f'- Sessions by {title}, {name}: {counts or "no sessions"}')
+    return lines
+
+
 def read_json(path: Path) -> dict:
     return json.loads(path.read_text(encoding='utf-8-sig'))
 
@@ -242,7 +270,9 @@ class Gateway:
                       errors=[{'step': step, 'error': message} for step, message in self.errors],
                       events=self.events, peer_unreachable=self.peer.describe(), restarts=self.restarts)
         w = self.window
+        missing = result.get('missing_streams') or []
         lines = [f'# Test 2 · {status}', '', next_step, '',
+                 *[f'**MISSING STREAM:** {entry}' for entry in missing], *([''] if missing else []),
                  f'- Window (gateway local): {w.start.astimezone().isoformat()} to {w.end.astimezone().isoformat()}',
                  f'- Window (UTC): {w.start.isoformat()} to {w.end.isoformat()}',
                  f'- Window id: {result.get("window_id", "not known until the launch checks pass")}',
@@ -250,26 +280,21 @@ class Gateway:
                  f'- Nebula last seen (UTC): {result["peer_last_seen"] or "no device report yet"}',
                  f'- Nebula unreachable: {"; ".join(result["peer_unreachable"]) or "no period recorded"}',
                  f'- Component restarts: {self.restarts}']
-        for key, title in [('run_directory', 'Recording'), ('database', 'Final sessions DB'), ('variants', 'Variants built'),
+        for key, title in [('run_directory', 'Recording'), ('live_database', 'Live database (device records)'),
+                           ('rebuild_directory', 'Results under both attributions'),
                            ('capture_rotations', 'Capture rotations'), ('capture_bytes', 'Capture bytes'),
                            ('captured_frames', 'Captured frames'), ('partial_captures', 'Capture files cut off mid-record'),
-                           ('sessions', 'Sessions'), ('without_program', 'Sessions without a program'),
-                           ('upload_flows', 'Upload flows (port 18080)'),
-                           ('upload_flows_with_program', 'Upload flows with a program'),
-                           ('b_upload_flows_attributed', 'B upload flows with a program'), ('raw_empty', 'Raw directory empty'),
+                           ('raw_empty', 'Raw directory empty'),
                            ('original_payload', 'Original payload check'), ('sanitized_payload', 'Sanitized payload check'),
                            ('live_db', 'Live DB integrity'), ('final_db', 'Final DB integrity'), ('clean_stop', 'Clean stop'),
                            ('processes_left', 'Run processes left')]:
             if result.get(key) is not None:
                 lines.append(f'- {title}: {result[key]}')
-        if 'by_role' in result:
-            roles = ', '.join(f'{role} {c["runs"]} runs/{c["sessions"]} sessions/{c["full_windows"]} full'
-                              for role, c in sorted(result['by_role'].items()))
-            lines.append(f'- By role: {roles or "no device runs reported"}')
-        for key, title in [('by_device', 'By device'), ('by_process', 'By process'), ('by_verdict', 'By verdict')]:
-            if key in result:
-                counts = ', '.join(f'{name} {count}' for name, count in result[key].items())
-                lines.append(f'- {title}: {counts or "no sessions"}')
+        for source, found in (result.get('records') or {}).items():
+            lines.append(f'- Records during the captures, {source}: ' +
+                         ', '.join(f'{name} {number}' for name, number in found.items()))
+        if result.get('attributions'):
+            lines += comparison(result['attributions'])
         if self.errors:
             lines += ['', '## Errors'] + [f'- {step}: {message}' for step, message in self.errors]
         if self.events:
@@ -686,6 +711,7 @@ class Gateway:
                 self.errors.append(('verify sanitized capture', 'Sanitized files failed verification or frame counts changed.'))
         except Exception as exc:
             self.errors.append(('sanitize and verify capture', str(exc)))
+        self.stats['live_database'] = state['database']
         try:
             fold_wal(Path(state['database']))
             with closing(live_database(Path(state['database']))):
@@ -699,8 +725,9 @@ class Gateway:
                                   state['gateway_ip'], self.args.peer)
                 summary['peer_last_seen'] = summary['peer_last_seen'] or self.stats['peer_last_seen']
                 self.stats.update(summary)
-                if self.frames and self.stats['peer_last_seen'] and not self.stats['sessions']:
-                    raise RuntimeError('Captured frames and device reports are present, but the final DB has no sessions.')
+                if (self.frames and self.stats['peer_last_seen']
+                        and not any(result['sessions'] for result in summary['attributions'].values())):
+                    raise RuntimeError('Captured frames and device reports are present, but no session was built.')
             except Exception as exc:
                 self.errors.append(('build sessions database', str(exc)))
 
@@ -770,13 +797,15 @@ class Gateway:
             finally:
                 if self.awake:
                     ctypes.windll.kernel32.SetThreadExecutionState(ES_CONTINUOUS)
-        gaps = bool(self.restarts or self.peer.periods or self.adapter_outage.periods)
+        missing = self.stats.get('missing_streams')
+        gaps = bool(self.restarts or self.peer.periods or self.adapter_outage.periods or missing)
         status = outcome(self.errors, self.stopped, self.payload_failed, self.frames,
                          self.stats['peer_last_seen'], gaps)
         key = 'FAILED' if status.startswith('FAILED at ') else status
         if self.attempted and self.run.is_dir() and self.events_file.is_file():
             shutil.copyfile(self.events_file, self.run / 'events.log')
-        self.write_status(status, NEXT[key])
+        self.write_status(status, 'A sampler recorded nothing, so that column is not a measurement. '
+                                  'See MISSING STREAM below.' if missing and key == 'OK WITH GAPS' else NEXT[key])
         print(f'[test2] {status}. {self.collection / "STATUS.md"}')
         return EXIT[key]
 

@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import argparse
 from collections import Counter
+from contextlib import closing
+import csv
 from datetime import datetime, timedelta, timezone
 import inspect
 import json
@@ -12,6 +14,7 @@ import os
 from pathlib import Path
 import shutil
 import socket
+import sqlite3
 import struct
 import subprocess
 import sys
@@ -363,13 +366,50 @@ def test_every_failure_path_finalizes_and_releases_keep_awake(tmp_path, monkeypa
 
 
 @windows_only
+@pytest.mark.parametrize('missing', [[], ['no legacy records in the nebula device records']])
+def test_a_missing_stream_is_listed_and_is_not_plain_ok(tmp_path, monkeypatch, missing):
+    run = Clocked(tmp_path, hours=0.2)
+    monkeypatch.setattr(gateway.ctypes, 'windll', SimpleNamespace(
+        kernel32=SimpleNamespace(SetThreadExecutionState=lambda flags: 1)), raising=False)
+    monkeypatch.setattr(run, 'preflight', lambda quick=False: run.stats.update(window_id='w'))
+
+    def start():
+        run.attempted = True
+        run.run.mkdir(parents=True)
+        return {'jobs': []}
+
+    counts = dict.fromkeys(('sessions', 'without_program', 'upload_flows', 'upload_flows_with_program',
+                            'b_upload_flows_attributed'), 3)
+    result = dict(counts, by_role={'B': {'runs': 1, 'sessions': 2, 'full_windows': 1}}, by_verdict={'B': 2},
+                  by_device={'nebula': 3}, by_process={'python': 3})
+
+    def finish():
+        run.frames = 10
+        run.stats.update(peer_last_seen='x', missing_streams=missing,
+                         records={'laptop process log': {'legacy': 1, 'lifetime': 40}},
+                         attributions={'legacy': result, 'lifetime': dict(result, b_upload_flows_attributed=5)})
+
+    monkeypatch.setattr(run, 'start', start)
+    monkeypatch.setattr(run, 'monitor', lambda state: setattr(run, 'clock', run.window.end.timestamp()))
+    monkeypatch.setattr(run, 'finish', finish)
+    assert run.execute() == 0
+    status = (run.collection / 'STATUS.md').read_text(encoding='utf-8')
+    assert status.startswith('# Test 2 · OK WITH GAPS\n' if missing else '# Test 2 · OK\n')
+    assert ('**MISSING STREAM:** no legacy records in the nebula device records' in status) == bool(missing)
+    assert '|  | legacy | lifetime |' in status and '| B upload flows with a program | 3 | 5 |' in status
+    assert '| B: runs / sessions / full | 1 / 2 / 1 | 1 / 2 / 1 |' in status and '| Verdict B | 2 | 2 |' in status
+    assert 'laptop process log: legacy 1, lifetime 40' in status
+
+
+@windows_only
 def test_a_restarted_capture_gets_new_names_and_the_state_is_updated(tmp_path):
     run = Clocked(tmp_path)
     run.run.mkdir(parents=True)
     run.active.parent.mkdir(parents=True)
     (run.run / 'capture.stop').touch()
     job = {'name': 'capture', 'pid': 999999, 'start': common.timestamp(0), 'exe': sys.executable,
-           'args': '-c "import pathlib,time; pathlib.Path(\'up\').touch(); time.sleep(30)" -Segment r02'}
+           'args': '-c "import os,pathlib,time; pathlib.Path(\'up\').write_text(os.environ[\'ANCHORGATE_ATTRIBUTION\']); '
+                   'time.sleep(30)" -Segment r02'}
     state = {'run_dir': str(run.run), 'peer_ip': PEER, 'jobs': [job]}
     for path in (run.active, run.run / 'startup-state.json'):
         path.write_text(json.dumps(state), encoding='utf-8')
@@ -377,6 +417,10 @@ def test_a_restarted_capture_gets_new_names_and_the_state_is_updated(tmp_path):
     try:
         gateway.Gateway.relaunch(run, 'capture', part)
         wait_for_file(tmp_path / 'up')
+        deadline = time.monotonic() + 10
+        while (tmp_path / 'up').read_text() != 'both':
+            assert time.monotonic() < deadline, 'a restarted component must record both attributions'
+            time.sleep(0.05)
         assert part.job['args'].endswith('time.sleep(30)" -Segment r03') and part.job['args'].count('-Segment') == 1
         assert gateway.process_for(part.job) is not None
         assert not (run.run / 'capture.stop').exists()
@@ -463,70 +507,167 @@ def tiny_model(tmp_path_factory):
     return path
 
 
-def live_recording(run, start, frames=True):
+def live_recording(run, start, frames=True, silent=()):
+    """A recording made with "both": the upload connection is too short for the legacy sampler.
+
+    ``silent`` names (side, attribution) pairs whose records are left out.
+    """
     from anchorgate.schemas import DeviceBatch
     from anchorgate.store import Store
 
     run.mkdir(parents=True)
     live = run / 'demo-live.sqlite'
+
+    def seen(observer, pid, port, dport):
+        row = dict(ts=start, pid=pid, process_name='python', laddr=PEER, lport=port, raddr=GATEWAY,
+                   rport=dport, observer=observer)
+        return dict(row, seen_until=start + 120) if observer == 'lifetime' else row
+
+    # B asks the model, then uploads: sessions start from model traffic.
+    records = [seen('legacy', 7, 50000, 11434), seen('lifetime', 7, 50000, 11434),
+               seen('legacy', 8, 50002, 11434), seen('lifetime', 8, 50002, 11434), seen('lifetime', 8, 50001, 18080)]
     store = Store(live, wal=True)
     store.add_device_batch('nebula', DeviceBatch(
         os='Linux', device_ip=PEER, clock_offset=0.0,
-        records=[dict(ts=start, pid=7, process_name='python', laddr=PEER, lport=port, raddr=GATEWAY,
-                      rport=dport, seen_until=start + 120) for port, dport in ((50000, 11434), (50001, 18080))],
+        records=[r for r in records if ('nebula', r['observer']) not in silent],
         runs=[dict(run_id='L3-abc', pid=7, role='L', start=start - 1, end=start + 200),
               dict(run_id='B-def', pid=8, role='B', start=start - 1, end=start + 200)]))
     store.conn.close()
+    # The laptop's own process log: Ollama answering the device. Sparse, as on a real night.
+    (run / 'proclog').mkdir()
+    server = dict(ts=start, pid=900, process_name='ollama.exe', laddr=GATEWAY, lport=11434, raddr=PEER, rport=50000)
+    rows = [dict(server, observer='legacy'), dict(server, observer='lifetime', seen_until=start + 120)]
+    (run / 'proclog/20261226T18.jsonl').write_text(
+        ''.join(json.dumps(r) + '\n' for r in rows if ('laptop', r['observer']) not in silent), encoding='utf-8')
     clean = run / 'sanitized'
     clean.mkdir()
     if frames:
-        rows = [(start + i, raw_frame(50000 + i % 2, 11434 if i % 2 == 0 else 18080)) for i in range(40)]
+        flows = [(50000, 11434), (50001, 18080), (50002, 11434)]
+        rows = [(start + i, raw_frame(*flows[i % 3])) for i in range(60)]
         raw_pcap(clean / 'demo-netbird-ipv4_00001_a.pcap', rows)
+    recording.fold_wal(live)
     return live, clean
 
 
-def test_rebuild_copies_by_column_and_writes_one_summary_for_two_variants(tmp_path, tiny_model):
-    live, clean = live_recording(tmp_path / 'run', 6000.0)
-    recording.fold_wal(live)
+def scored(database):
+    with closing(sqlite3.connect(database)) as db:
+        return sorted(db.execute('SELECT session_id, decision FROM sessions').fetchall())
+
+
+def flow_owners(path):
+    with path.open(encoding='utf-8', newline='') as fh:
+        return {(row['server_port'], row['process_name'], row['pid']) for row in csv.DictReader(fh)}
+
+
+def test_one_recording_is_scored_under_both_attributions_as_rebuild_does(tmp_path, tiny_model, monkeypatch):
+    monkeypatch.delenv('ANCHORGATE_ATTRIBUTION', raising=False)
+    from anchorgate.rebuild import rebuild_both_attributions
+
+    run = tmp_path / 'run'
+    live, clean = live_recording(run, 6000.0)
     before = live.read_bytes()
-    seen = []
-
-    def other(settings):
-        seen.append(settings.session_key)
-
-    result = recording.rebuild(tmp_path / 'run', live, clean, tiny_model, GATEWAY, PEER,
-                               {'default': recording.configure_default, 'other': other})
-    assert result['variants'] == ['default', 'other'] and seen and result['final_db'] == 'PASS'
-    assert result['sessions'] == 1 and result['by_role']['L3'] == {'runs': 1, 'sessions': 1, 'full_windows': 1}
-    assert result['upload_flows'] == 1 and result['upload_flows_with_program'] == 1
-    assert result['b_upload_flows_attributed'] == 0 and result['run_ids'] == ['B-def', 'L3-abc']
-    for name in ('sessions.sqlite', 'sessions-other.sqlite', 'attributed-flows.csv', 'attributed-flows-other.csv'):
-        assert (tmp_path / 'run' / name).is_file()
-    assert set(json.loads((tmp_path / 'run/variants.json').read_text())) == {'default', 'other'}
-    import sqlite3
-    from contextlib import closing
-
-    with closing(sqlite3.connect(tmp_path / 'run/sessions.sqlite')) as db:
-        assert db.execute('SELECT COUNT(seen_until) FROM device_connections').fetchone()[0] == 2
+    result = recording.rebuild(run, live, clean, tiny_model, GATEWAY, PEER)
+    rebuild_both_attributions(tiny_model, tmp_path / 'direct', proclog=run / 'proclog', recording=live,
+                              pcaps=sorted(clean.glob('*.pcap')))
+    legacy, lifetime = result['attributions']['legacy'], result['attributions']['lifetime']
+    for name in ('legacy', 'lifetime'):
+        assert scored(run / f'rebuild/{name}.sqlite') == scored(tmp_path / f'direct/{name}.sqlite') != []
+    assert (legacy['sessions'], lifetime['sessions']) == (2, 2)
+    assert (legacy['upload_flows'], legacy['upload_flows_with_program'], legacy['b_upload_flows_attributed']) == (1, 0, 0)
+    assert (lifetime['upload_flows'], lifetime['upload_flows_with_program'],
+            lifetime['b_upload_flows_attributed']) == (1, 1, 1)
+    assert legacy['by_role']['B']['sessions'] == lifetime['by_role']['B']['sessions'] == 1
+    assert lifetime['by_role']['L3'] == {'runs': 1, 'sessions': 1, 'full_windows': 1}
+    # The flow tables are joined the same way as the sessions of their variant.
+    assert ('18080', 'unknown', '0') in flow_owners(run / 'rebuild/attributed-flows-legacy.csv')
+    assert ('18080', 'python', '8') in flow_owners(run / 'rebuild/attributed-flows-lifetime.csv')
+    assert set(json.loads((run / 'rebuild/variants.json').read_text())) == {'legacy', 'lifetime'}
+    assert result['missing_streams'] == [] and result['run_ids'] == ['B-def', 'L3-abc']
+    assert result['records'] == {'laptop process log': {'legacy': 1, 'lifetime': 1},
+                                 'nebula device records': {'legacy': 2, 'lifetime': 3}}
+    assert 'MISSING STREAM' not in (run / 'rebuild/summary.md').read_text(encoding='utf-8')
     assert live.read_bytes() == before  # the raw records stay as they were
+
+
+@pytest.mark.parametrize('silent, expected', [
+    (('nebula', 'legacy'), 'no legacy records in the nebula device records'),
+    (('nebula', 'lifetime'), 'no lifetime records in the nebula device records'),
+    (('laptop', 'legacy'), 'no legacy records in the laptop process log'),
+    (('laptop', 'lifetime'), 'no lifetime records in the laptop process log')])
+def test_a_sampler_that_recorded_nothing_is_named(tmp_path, tiny_model, silent, expected):
+    live, clean = live_recording(tmp_path / 'run', 6000.0, silent={silent})
+    result = recording.rebuild(tmp_path / 'run', live, clean, tiny_model, GATEWAY, PEER)
+    assert result['missing_streams'] == [expected] and set(result['attributions']) == {'legacy', 'lifetime'}
+
+
+def test_a_recording_with_columns_in_another_order_rebuilds_the_same(tmp_path, tiny_model):
+    live, clean = live_recording(tmp_path / 'run', 6000.0)
+    with closing(sqlite3.connect(live)) as db:
+        columns = [row[1] for row in db.execute('PRAGMA table_info(device_connections)')]
+        db.execute(f'CREATE TABLE reordered AS SELECT {",".join(reversed(columns))} FROM device_connections')
+        db.execute('DROP TABLE device_connections')
+        db.execute('ALTER TABLE reordered RENAME TO device_connections')
+        db.commit()
+    result = recording.rebuild(tmp_path / 'run', live, clean, tiny_model, GATEWAY, PEER)
+    assert result['attributions']['lifetime']['b_upload_flows_attributed'] == 1
+    with closing(sqlite3.connect(tmp_path / 'run/rebuild/lifetime.sqlite')) as db:
+        assert db.execute('SELECT COUNT(seen_until), COUNT(observer) FROM device_connections').fetchone() == (3, 5)
 
 
 def test_rebuild_of_a_night_where_nothing_connected(tmp_path, tiny_model):
     live, clean = live_recording(tmp_path / 'run', 6000.0, frames=False)
-    recording.fold_wal(live)
     result = recording.rebuild(tmp_path / 'run', live, clean, tiny_model, GATEWAY, PEER)
-    assert result['sessions'] == 0 and result['upload_flows'] == 0
+    assert [r['sessions'] for r in result['attributions'].values()] == [0, 0]
+    assert all(r['upload_flows'] == 0 for r in result['attributions'].values())
 
 
-def test_columns_added_in_another_order_are_still_copied():
-    import sqlite3
+def test_training_refuses_every_output_of_both_variants(tmp_path, tiny_model):
+    from anchorgate.collections import read_training_csv, reject_training_paths
 
-    source, target = sqlite3.connect(':memory:'), sqlite3.connect(':memory:')
-    source.execute('CREATE TABLE t (a, extra, b, c)')
-    source.execute('INSERT INTO t VALUES (1, 9, 2, 3)')
-    target.execute('CREATE TABLE t (c, b, a, later)')
-    recording.copy_table(source, target, 't')
-    assert target.execute('SELECT a, b, c, later FROM t').fetchall() == [(1, 2, 3, None)]
+    run = tmp_path / 'data/collection/test2-netbird/20261226-233000-0123abcd'
+    live, clean = live_recording(run, 6000.0)
+    recording.rebuild(run, live, clean, tiny_model, GATEWAY, PEER)
+    outputs = [p for p in (run / 'rebuild').iterdir() if p.is_file()]
+    names = {p.name for p in outputs}
+    assert {'legacy.sqlite', 'lifetime.sqlite', 'legacy.csv', 'lifetime.csv', 'comparison.csv',
+            'attributed-flows-legacy.csv', 'attributed-flows-lifetime.csv', 'variants.json'} <= names
+    for path in outputs:
+        with pytest.raises(ValueError, match='evaluation-only'):
+            reject_training_paths(path)
+        if path.suffix == '.csv':  # a copy taken out of the collection still says what it is
+            moved = tmp_path / 'moved' / path.name
+            moved.parent.mkdir(exist_ok=True)
+            shutil.copyfile(path, moved)
+            with pytest.raises(ValueError, match='evaluation-only'):
+                read_training_csv(moved)
+
+
+def test_recording_settings_of_both_sides():
+    assert common.LAPTOP_RECORDING == {'env': {'ANCHORGATE_ATTRIBUTION': 'both'}, 'proclog': [], 'serve': []}
+    assert common.DEVICE_RECORDING['env'] == {'ANCHORGATE_ATTRIBUTION': 'both'}
+    flags = common.DEVICE_RECORDING['device-logger']
+    # In "both" mode --interval is the legacy sampling period, and the model was recorded at 1 s.
+    assert flags[flags.index('--interval') + 1] == '1'
+    assert flags[flags.index('--poll-interval') + 1] == '0.025'
+    assert '--interval' not in common.LAPTOP_RECORDING['proclog']  # the legacy host sampler keeps 0.25 s
+    start = (ROOT / 'scripts/win/demo-start.ps1').read_text(encoding='utf-8')
+    proclog_line = next(line for line in start.splitlines() if "Start-DemoJob 'proclog'" in line)
+    assert '--interval' not in proclog_line
+
+
+def test_nothing_but_test2_records_both(monkeypatch):
+    from anchorgate.config import Settings
+
+    monkeypatch.delenv('ANCHORGATE_ATTRIBUTION', raising=False)
+    assert Settings().attribution == 'legacy'
+    ordinary = [p for p in (ROOT / 'scripts').rglob('*') if p.is_file() and p.suffix in ('.ps1', '.sh', '.cmd', '.py')
+                and 'test2' not in p.name and not p.name.startswith('m1_')]
+    assert any(p.name == 'demo-start.ps1' for p in ordinary) and any(p.name == 'demo-device.sh' for p in ordinary)
+    # p4_extract pins "legacy"; no ordinary script may ask for another mode.
+    lines = [(p.name, line) for p in ordinary for line in p.read_text(encoding='utf-8', errors='replace').splitlines()
+             if 'ANCHORGATE_ATTRIBUTION' in line]
+    assert [found for found in lines if 'both' in found[1] or 'lifetime' in found[1]] == []
+    assert not any(name.startswith('demo') for name, _ in lines)
 
 
 # --- the nebula plan ----------------------------------------------------------
@@ -639,15 +780,16 @@ class FakeDevice(device.DeviceRun):
         return super().launch(code, log, self.root, env)
 
 
-def fake_device(tmp_path, monkeypatch, reachable, seconds=10):
+def fake_device(tmp_path, monkeypatch, reachable, seconds=6):
     """A real runner over a few seconds, with fake workloads and a scripted gateway."""
     began = time.time()
     start, end = datetime.fromtimestamp(began, UTC), datetime.fromtimestamp(began + seconds, UTC)
     window = common.Window(start, end, start, end)
-    slots = [device.Slot(role, began + i, began + i + 6) for i, role in enumerate(['A', 'B', 'C'])]
+    slots = [device.Slot(role, began + i / 2, began + i / 2 + 4) for i, role in enumerate(['A', 'B', 'C'])]
     monkeypatch.setattr(device, 'plan', lambda *a: list(slots))
     monkeypatch.setattr(device, 'PROBE_S', 1)
     monkeypatch.setattr(device, 'MIN_RUN_S', 2)
+    monkeypatch.setattr(device, 'FLUSH_S', 0.5)
     monkeypatch.setattr(device, 'prepare_opencode', lambda *a: (None, device.STAND_INS))
     monkeypatch.setattr(device, 'local_address', lambda gateway_ip: PEER)
     monkeypatch.setattr(device, 'gateway_services', lambda gateway_ip: None)
@@ -684,6 +826,19 @@ def test_device_run_classifies_runs_and_flushes_the_logger_last(tmp_path, monkey
     assert (run.collection / 'STATUS.md').read_text(encoding='utf-8').startswith('# Test 2 device')
     logger_command = run.commands[0]
     assert logger_command[1] == 'device-logger' and '--poll-interval' in logger_command
+    assert logger_command[logger_command.index('--spool-dir') + 1] == str(run.run / 'device-log')
+    from anchorgate import cli, device_logger
+
+    calls = []
+    monkeypatch.setattr(device_logger, 'run', lambda *a, **k: calls.append((a, k)))
+    monkeypatch.setenv('ANCHORGATE_NETBIRD_GATEWAY', GATEWAY)
+    monkeypatch.setattr('anchorgate.lab.clients.validate_demo_target', lambda target: target)
+    monkeypatch.setenv('ANCHORGATE_ATTRIBUTION', run.env['ANCHORGATE_ATTRIBUTION'])
+    args = cli.build_parser().parse_args(logger_command[1:])
+    args.fn(args)
+    (positional, keywords), = calls
+    assert positional[2] == 1.0 and positional[4] == 0.025 and positional[5] == 'both'
+    assert keywords == {'spool_dir': str(run.run / 'device-log')}
     assert run.logger.poll() is not None and not run.children
     # The workloads end early; the logger stays up to the end of the window, or the laptop would see a gap.
     assert time.time() >= run.window.device_end.timestamp()
@@ -692,7 +847,7 @@ def test_device_run_classifies_runs_and_flushes_the_logger_last(tmp_path, monkey
 
 
 def test_device_logs_when_the_gateway_becomes_unreachable_and_returns(tmp_path, monkeypatch):
-    run = fake_device(tmp_path, monkeypatch, lambda elapsed: not 2 < elapsed < 6, seconds=11)
+    run = fake_device(tmp_path, monkeypatch, lambda elapsed: not 1.5 < elapsed < 5, seconds=8)
     run.execute()
     assert len(run.outage.periods) == 1
     line = next(e for e in run.events if 'unreachable from' in e and ' to ' in e)
@@ -700,7 +855,7 @@ def test_device_logs_when_the_gateway_becomes_unreachable_and_returns(tmp_path, 
 
 
 def test_device_stops_cleanly_when_the_laptop_never_appears(tmp_path, monkeypatch):
-    run = fake_device(tmp_path, monkeypatch, lambda elapsed: False, seconds=6)
+    run = fake_device(tmp_path, monkeypatch, lambda elapsed: False, seconds=4)
     assert run.execute() == 0
     assert [c for c in run.commands if 'lab-client' in c] == []
     assert run.counts['A'] == Counter({'gateway-unavailable': 1, 'requests': 0})
@@ -875,7 +1030,15 @@ def test_dry_run_through_real_start_stop_restarts_and_rebuild(tmp_path, tiny_mod
     assert status['outcome'] == 'OK WITH GAPS' and status['restarts'] == 2, status
     assert status['clean_stop'] == 'PASS' and status['processes_left'] == 0 and status['raw_empty'] == 'PASS'
     assert status['original_payload'] == status['sanitized_payload'] == status['final_db'] == 'PASS'
-    assert status['sessions'] >= 1 and status['by_role']['A']['runs'] == 1
-    assert len(status['peer_unreachable']) == 1
+    legacy, lifetime = status['attributions']['legacy'], status['attributions']['lifetime']
+    assert legacy['sessions'] >= 1 and legacy['by_role']['A']['runs'] == lifetime['by_role']['A']['runs'] == 1
+    assert legacy['b_upload_flows_attributed'] == 0 and lifetime['b_upload_flows_attributed'] >= 1
+    assert status['missing_streams'] == [] and len(status['peer_unreachable']) == 1
+    # Every gateway job records both, the restarted server included.
+    environment = result.stdout.split('environment ')[1].splitlines()[0]
+    assert json.loads(environment) == {'proclog': ['both'], 'sink': ['both'], 'serve': ['both', 'both']}
     run = Path(status['run_directory'])
+    state = json.loads((run / 'startup-state.json').read_text(encoding='utf-8-sig'))
+    assert '--interval' not in next(job['args'] for job in state['jobs'] if job['name'] == 'proclog')
+    assert (run / 'rebuild/legacy.sqlite').is_file() and (run / 'rebuild/lifetime.sqlite').is_file()
     assert any('_r02_' in p.name for p in (run / 'pcap').glob('*.pcap')) and (run / 'events.log').is_file()
