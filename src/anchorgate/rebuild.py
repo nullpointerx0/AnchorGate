@@ -7,6 +7,7 @@ the role of a session in the result tables.
 """
 from __future__ import annotations
 
+import ipaddress
 import json
 import socket
 from bisect import bisect_left
@@ -26,6 +27,10 @@ from anchorgate.store import Store
 
 # Two copies of one observation differ only by the clock offset in force when each was corrected.
 SAME_OBSERVATION_S = 0.25
+# A sampler counts as running only if it saw something this close to the captured packets.
+RUNNING_MARGIN_S = 5.0
+# A client of these gateway ports is a device that needs its own logger.
+DEVICE_PORTS = (11434, 18080)
 RECORD_FIELDS = ("device_id", "ts", "pid", "process_name", "laddr", "lport", "raddr", "rport",
                  "seen_until", "observer")
 SESSION_FIELDS = ["session_id", "device_id", "client_ip", "process_name", "pid", "window_start",
@@ -124,21 +129,42 @@ def _merge(stored: list[dict], local: list[dict]) -> tuple[list[dict], int]:
     return merged, added
 
 
+def _device_clients(packets: pd.DataFrame) -> set[str]:
+    """Addresses of other machines that used the gateway's model or sink ports."""
+    rows = packets[packets.server_port.isin(DEVICE_PORTS)]
+    return {client for client, server in zip(rows.client_ip, rows.server_ip)
+            if client != server and not ipaddress.ip_address(client).is_loopback}
+
+
 def _check_streams(attributions: Sequence[str], process_records: list[dict], device_records: list[dict],
-                   start: float, end: float, allow_missing: bool) -> list[str]:
+                   devices: list[dict], packets: pd.DataFrame, allow_missing: bool) -> list[str]:
     """Each attribution needs records its own sampler made while the captures ran."""
+    start = float(packets.ts.min()) - RUNNING_MARGIN_S
+    end = float(packets.ts.max()) + RUNNING_MARGIN_S
+
+    def in_run(record):
+        first = record.get("ts", 0)
+        return first <= end and (record.get("seen_until") or first) >= start
+
+    process_records = [r for r in process_records if in_run(r)]
+    by_device = defaultdict(list)
+    for record in filter(in_run, device_records):
+        by_device[record["device_id"]].append(record)
+    # A registered device that sent traffic must be checked even if it recorded nothing.
+    clients = set(packets.client_ip)
+    for device in devices:
+        if device["ip"] in clients:
+            by_device[device["device_id"]]
+    addresses = {d["ip"] for d in devices} | {r["laddr"] for records in by_device.values() for r in records}
+    unlogged = sorted(_device_clients(packets) - addresses)
     missing = []
     for attribution in attributions:
-        in_run = [r for r in process_records if start - 3600 <= r.get("ts", 0) <= end + 2]
-        if not has_stream(in_run, attribution):
+        if not has_stream(process_records, attribution):
             missing.append(f"no {attribution} process-log records during the captures")
-        by_device = defaultdict(list)
-        for record in device_records:
-            if start - 3600 <= record["ts"] <= end + 2:
-                by_device[record["device_id"]].append(record)
         for device, records in sorted(by_device.items()):
             if not has_stream(records, attribution):
                 missing.append(f"no {attribution} records from device {device}")
+        missing += [f"no {attribution} records from the client at {ip}" for ip in unlogged]
     if missing and not allow_missing:
         raise ValueError("; ".join(missing) + ". Record with ANCHORGATE_ATTRIBUTION=both, "
                          "or pass allow_missing_streams to score what is there.")
@@ -252,8 +278,8 @@ def rebuild_both_attributions(
     packets = load_pcaps(paths, settings.tls_ports)
     if packets.empty:
         raise ValueError("the captures hold no packets")
-    missing = _check_streams(attributions, load_proclog(proclog), records,
-                             float(packets.ts.min()), float(packets.ts.max()), allow_missing_streams)
+    missing = _check_streams(attributions, load_proclog(proclog), records, devices, packets,
+                             allow_missing_streams)
     notes += [f"MISSING STREAM: {m}" for m in missing]
     anchor_rows = _load_anchor_tree(anchors) if anchors else None
 
@@ -283,12 +309,18 @@ def rebuild_both_attributions(
 
         roles = (_role_windows(anchor_rows, offsets, detector.settings.window_s)
                  if anchor_rows is not None else {})
+        # A process whose anchors all name one role keeps it, marked, in windows without one.
+        of_process = defaultdict(set)
+        for (device, pid, _), role in roles.items():
+            of_process[(device, pid)].add(role)
         found, names = set(), []
         for row in sessions.itertuples(index=False):
             key = (row.device_id or gateway_id, int(row.pid or 0), float(row.window_start))
             if key in roles:
                 found.add(key)
                 names.append(roles[key])
+            elif key[1] and len(of_process.get(key[:2], ())) == 1:
+                names.append(f"{next(iter(of_process[key[:2]]))} (no anchor in window)")
             else:
                 names.append(f"no anchor: {row.process_name}")
         sessions["role"] = names

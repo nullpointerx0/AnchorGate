@@ -292,6 +292,60 @@ def test_rebuild_refuses_a_run_that_lacks_a_stream(tmp_path, recorded_run):
     assert "MISSING STREAM" in (tmp_path / "allowed" / "summary.md").read_text(encoding="utf-8")
 
 
+def test_rebuild_marks_a_window_of_an_anchored_process_without_an_anchor(tmp_path, recorded_run):
+    write_pcap(recorded_run["pcaps"][0], [
+        (start, _frame("127.0.0.1", "127.0.0.1", 50000, 11434, b"q" * 100)) for start in (6001.0, 6061.0)])
+    tables = rebuild_both_attributions(out=tmp_path / "out", **recorded_run)
+    assert list(tables["legacy"].role) == ["B", "B (no anchor in window)"]
+
+
+def test_rebuild_is_not_satisfied_by_an_earlier_runs_records(tmp_path, recorded_run):
+    log = recorded_run["proclog"] / "a.jsonl"
+    rows = [json.loads(line) for line in log.read_text().splitlines()]
+    for row in rows:
+        if row["observer"] == "lifetime":
+            row["ts"] -= 600
+            row["seen_until"] -= 600
+    log.write_text("".join(json.dumps(r) + "\n" for r in rows))
+    with pytest.raises(ValueError, match="no lifetime process-log records"):
+        rebuild_both_attributions(out=tmp_path / "out", **recorded_run)
+
+
+@pytest.mark.parametrize("registered", [True, False])
+def test_rebuild_reports_a_client_without_device_records(tmp_path, recorded_run, registered):
+    write_pcap(recorded_run["pcaps"][0], [
+        (6001.0, _frame("127.0.0.1", "127.0.0.1", 50000, 11434, b"q" * 100)),
+        (6002.0, _frame("192.168.1.2", "192.168.1.1", 51000, 11434, b"q" * 100))])
+    recording = tmp_path / "live.sqlite"
+    store = Store(recording)
+    if registered:
+        store.add_device_batch("nebula", DeviceBatch(os="Linux", device_ip="192.168.1.2", clock_offset=0,
+                                                     records=[]))
+    store.conn.close()
+    expected = "device nebula" if registered else "client at 192.168.1.2"
+    with pytest.raises(ValueError, match=f"no legacy records from (the )?{expected}"):
+        rebuild_both_attributions(out=tmp_path / "out", recording=recording, **recorded_run)
+
+
+def test_api_stores_each_samplers_record_with_its_tag(tmp_path):
+    from fastapi.testclient import TestClient
+
+    from anchorgate.api import create_app
+
+    database = tmp_path / "live.sqlite"
+    sample = record(5.0, 2, "python", 51000, 11434, "192.168.1.2", "192.168.1.1")
+    rows = [dict(sample, observer="legacy"), dict(sample, observer="lifetime", seen_until=6.0)]
+    app = create_app(str(database), "absent.joblib", str(tmp_path), watch=False)
+    with TestClient(app, client=("192.168.1.2", 50000)) as client:
+        response = client.post("/api/v1/devices/nebula/proclog",
+                               json=dict(os="Linux", device_ip="192.168.1.2", clock_offset=1.0, records=rows))
+        assert response.status_code == 200, response.text
+    store = Store(database, readonly=True)
+    assert [(r["observer"], r["ts"], r["seen_until"]) for r in store.device_records()] == [
+        ("legacy", 6.0, None), ("lifetime", 6.0, 7.0)]
+    store.conn.close()
+
+
 def test_rebuild_adds_device_observations_that_never_reached_the_gateway(tmp_path, recorded_run):
     start = 6000.0
     write_pcap(recorded_run["pcaps"][0], [

@@ -31,6 +31,8 @@ The measured alternative to this setting, scoring only flows to AI endpoints, wa
 
 These recordings predate `both` mode, so their `lifetime` tables apply the lifetime join to legacy samples and say nothing about lifetime recording.
 
+**Rebuild from real records of both loggers.** The AFTER capture below ran the old and the new logger side by side. `scripts/m1_rebuild_check.py --paired <copy of data/m1/after>` tags their 409 and 20,273 records as one `both` recording. All 51 windows are built under both attributions. Under `legacy` every verdict equals the one saved for the old logger. Under `lifetime` the roles give the published burst table (B: 3 B, 5 undecided, 3 benign; A, C, L2 and OpenCode as under `legacy`), with one window differing from the saved `scores.json`, which predates the two-second tolerance. The lifetime records here come from the burst experiment's 2 ms sampling, not the shipping 50/100 ms cadence.
+
 **Cost and short connections.** `scripts/m1_mode_cost.py` runs the two loggers for 60 s per mode against a loopback listener: one connection held open and 136 held for 50 ms. CPU is percent of one core, including the Python launcher process. "Seen" is how many of the 136 the sampler recorded with a named owner.
 
 | Mode | `proclog` CPU | device logger CPU | Host seen | Device seen | Device legacy sample gap, median / max |
@@ -63,7 +65,7 @@ The old logger running beside the burst logger on the AFTER capture attributed 1
 | AFTER old psutil | 2,220 | 7.64 | 273.04 | 257.97 | 331.02 | 22.23 | — |
 | AFTER Windows burst | 80,848 | 64.63 | 7.49 | 5.58 | 28.90 | 4.88 | 0.97 |
 
-The Windows snapshot timing includes both address families and row filtering. Full poll work also includes process lookup, lifetime bookkeeping and log writes. The burst experiment sleeps 2 ms while active and 25 ms while idle. Given its CPU cost, the CLI default uses 50 ms active and 100 ms idle. The burst experiment supplies the AFTER attribution and verdict tables. The shipping cadence is checked in the synthetic run below.
+The Windows snapshot timing includes both address families and row filtering. Full poll work also includes process lookup, lifetime bookkeeping and log writes. The burst experiment sleeps 2 ms while active and 25 ms while idle. Given its CPU cost, the lifetime logger uses 50 ms active and 100 ms idle. The burst experiment supplies the AFTER attribution and verdict tables. The shipping cadence is checked in the synthetic run below.
 
 ## Model impact on the AFTER capture
 
@@ -81,7 +83,7 @@ Both passes use the same capture and run the same session builder with `stage-i-
 
 A local TCP client made 50 connections per nominal duration to a loopback TCP listener on 18080. Both default samplers ran beside it. A catch means the sampler recorded the actual client PID and port. This measures TCP owner observation using synthetic connections. It does not exercise LAN transport, HTTP ingestion, or classification.
 
-| Nominal hold (ms) | Median hold (ms) | Device caught | Device wrong | Default host caught | Default host wrong |
+| Nominal hold (ms) | Median hold (ms) | Device caught | Device wrong | Lifetime host caught | Lifetime host wrong |
 |---:|---:|---:|---:|---:|---:|
 | 1 | 1.52 | 35/50 (70%) | 0 | 12/50 (24%) | 0 |
 | 5 | 5.54 | 39/50 (78%) | 0 | 19/50 (38%) | 0 |
@@ -89,7 +91,7 @@ A local TCP client made 50 connections per nominal duration to a loopback TCP li
 | 50 | 50.52 | 50/50 (100%) | 0 | 49/50 (98%) | 0 |
 | 100 | 100.56 | 50/50 (100%) | 0 | 50/50 (100%) | 0 |
 
-The device sampler used 2.56% of one core with a 30.93 ms median gap. The host default used 4.71% of one core with a 61.94 ms median gap. Total process CPU, including the test server and client, was 9.26% of one core.
+The device sampler used 2.56% of one core with a 30.93 ms median gap. The lifetime host logger used 4.71% of one core with a 61.94 ms median gap. Total process CPU, including the test server and client, was 9.26% of one core.
 
 ## Proposal only — Windows TCP events (ETW)
 
@@ -125,6 +127,6 @@ The lab client PIDs and source ports come from connects observed inside the actu
 - `src/anchorgate/proclog.py` and `tcp_observation.py` implement adaptive Windows TCP snapshots and bounded observed lifetimes. `host.py` and `proclog_coverage.py` prefer exact overlap and allow a gap of up to two seconds on either side when there is one distinct owner. The tolerance accounts for capture drift and device clock-offset error. The existing packet parser aggregates by tuple, so reuse entirely missed by the logger inside one aggregate cannot be assessed from ownership records alone.
 - `device_logger.py` samples independently of posting. It retains closed sightings until acknowledged and retries failed batches in memory. `linux_tcp.py` filters the Linux tables before resolving newly seen socket inodes and retries unresolved owners with increasing delays. `schemas.py` and `store.py` accept and persist optional lifetime evidence. Linux was verified with fake `/proc` unit tests. Live Linux, macOS and a second device on a LAN were outside this measurement.
 - Both loggers record eligible connections already open at startup when the first snapshot resolves their owners. The lifetime begins at the first sighting. Earlier packets can match through overlap of their flow with a sighting, or through the two-second tolerance. The original socket open time is unavailable from a snapshot.
-- CLI defaults and callers are updated in `cli.py`, `scripts/win/collect.ps1`, `demo-start.ps1` and `record-break-glass.ps1`. The interface, lifetime field and design decision are documented in `docs/API.md`, `DATA_SPEC.md`, `DEPLOYMENT.md` and `DECISIONS.md`.
+- `scripts/win/collect.ps1`, `demo-start.ps1` and `record-break-glass.ps1` no longer pass `--interval`, so each attribution mode uses its own cadence; in `legacy` that is the 0.25 s they passed before. The interface, lifetime field and design decision are documented in `docs/API.md`, `DATA_SPEC.md`, `DEPLOYMENT.md` and `DECISIONS.md`.
 
-After the ownership tolerance and Linux retry changes, the full suite reported `180 passed, 1 warning in 27.62s`. The warning is Starlette's existing TestClient deprecation. The original live measurement left zero measurement PIDs and zero loopback sink listeners. The follow-up used only the saved capture and model.
+At commit `3696f68`, after the ownership tolerance and Linux retry changes, the full suite reported `180 passed, 1 warning in 27.62s`. The warning is Starlette's existing TestClient deprecation. The original live measurement left zero measurement PIDs and zero loopback sink listeners. The follow-up used only the saved capture and model.

@@ -3,6 +3,9 @@
 Reads the data directory only; writes under --out. The 10 and 11 December
 recordings hold no lifetime records, so their lifetime tables are the lifetime
 join applied to legacy samples.
+
+--paired takes a copy of the Stage M1 AFTER capture instead, where the old and
+the new logger ran side by side, and rebuilds it from both loggers' real records.
 """
 from __future__ import annotations
 
@@ -20,12 +23,29 @@ RECORDINGS = {"demo-20261210-220847": "solo-anchors-20261210-220847",
               "demo-20261211-110633": None, "demo-20261211-140702": None}
 
 
+def paired(capture: Path, data: Path, out: Path) -> None:
+    """Tag the two loggers' records as one "both" recording and rebuild it."""
+    logs = out / "proclog"
+    logs.mkdir(parents=True)
+    for folder, observer in (("old", "legacy"), ("new", "lifetime")):
+        rows = [dict(json.loads(line), observer=observer) for file in sorted((capture / folder).glob("*.jsonl"))
+                for line in file.read_text(encoding="utf-8").splitlines() if line.strip()]
+        (logs / f"{observer}.jsonl").write_text("".join(json.dumps(r) + "\n" for r in rows), encoding="utf-8")
+        print(f"{observer}: {len(rows)} records")
+    rebuild_both_attributions(data / "models" / "stage-i-hosted-candidate.joblib", out / "tables", proclog=logs,
+                              pcaps=[capture / "ip.pcap", capture / "ip6.pcap"], anchors=[capture / "anchors"])
+    print((out / "tables" / "summary.md").read_text(encoding="utf-8"))
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--data-root", default=r"C:\My_projects_1\AIML_Proj\data")
     parser.add_argument("--out", required=True)
+    parser.add_argument("--paired", help="a copy of the Stage M1 AFTER capture folder")
     args = parser.parse_args()
     data, out = Path(args.data_root), Path(args.out)
+    if args.paired:
+        return paired(Path(args.paired), data, out)
     models = {joblib.load(path)["version"]: path for path in sorted((data / "models").glob("*.joblib"))}
     for name, anchors in RECORDINGS.items():
         source = data / "demo-active" / f"{name}.sqlite"
