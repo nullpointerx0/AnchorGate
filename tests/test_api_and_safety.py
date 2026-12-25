@@ -140,7 +140,7 @@ def test_proclog_coverage_counts_and_bytes(tmp_path, capsys):
         dict(client_ip='127.0.0.1', server_ip='127.0.0.1', client_port=42, server_port=11434, start_ts=100, bytes_up=30, bytes_down=70),
         dict(client_ip='10.0.0.1', server_ip='8.8.8.8', client_port=43, server_port=443, start_ts=100, bytes_up=10, bytes_down=20),
     ]).to_csv(flows, index=False)
-    (tmp_path / 'records.jsonl').write_text(json.dumps(dict(laddr='127.0.0.1', raddr='127.0.0.1', lport=42, rport=11434, ts=99, process_name='python')) + '\n')
+    (tmp_path / 'records.jsonl').write_text(json.dumps(dict(laddr='127.0.0.1', raddr='127.0.0.1', lport=42, rport=11434, ts=99, pid=123, process_name='python')) + '\n')
     report(str(flows), str(tmp_path))
     output = capsys.readouterr().out
     assert 'local: flows=1/1 (100.0%) bytes=100/100 (100.0%)' in output

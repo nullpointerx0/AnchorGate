@@ -29,7 +29,7 @@ function Next-Window {
 }
 function Log-Event($role,$start,$end) { @{role=$role;start=$start;end=$end} | ConvertTo-Json -Compress | Add-Content -Encoding UTF8 $eventLog }
 try {
-    $proclog=Start-Process $cli -ArgumentList @('proclog','--out',"`"$package/proclog`"",'--interval','0.25') -WorkingDirectory $root -WindowStyle Hidden -PassThru
+    $proclog=Start-Process $cli -ArgumentList @('proclog','--out',"`"$package/proclog`"") -WorkingDirectory $root -WindowStyle Hidden -PassThru
     $sink=Start-Process $cli -ArgumentList @('sink') -WorkingDirectory $root -WindowStyle Hidden -PassThru
     $capture=Start-Process 'powershell.exe' -ArgumentList @('-NoProfile','-ExecutionPolicy','Bypass','-File',"`"$PSScriptRoot/capture.ps1`"",'-NetworkInterface',"`"$InterfaceAlias`"",'-LoopbackInterface','"Adapter for loopback traffic capture"','-StopFile',"`"$stop`"") -WorkingDirectory $root -WindowStyle Hidden -PassThru
     Start-Sleep -Seconds 4

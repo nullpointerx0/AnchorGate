@@ -305,7 +305,7 @@ def cmd_device_logger(a):
     from anchorgate.device_logger import run
     from anchorgate.lab.clients import validate_demo_target
     validate_demo_target(a.gateway)
-    run(a.gateway, a.api_port, a.interval, a.anchors)
+    run(a.gateway, a.api_port, a.interval, a.anchors, a.poll_interval)
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -338,13 +338,14 @@ def build_parser() -> argparse.ArgumentParser:
     c = sub.add_parser('device-logger', help='send process connection metadata to a demo gateway')
     c.add_argument('--gateway', required=True, help='gateway IP address')
     c.add_argument('--api-port', type=int, default=8080)
-    c.add_argument('--interval', type=float, default=1.0)
+    c.add_argument('--interval', type=float, default=1.0, help='POST interval in seconds')
+    c.add_argument('--poll-interval', type=float, help='TCP snapshot interval in seconds')
     c.add_argument('--anchors', help='optional local demo anchors for expected-run badges only')
     c.set_defaults(fn=cmd_device_logger)
 
     c = sub.add_parser("proclog", help="log new TCP connections")
     c.add_argument("--out", default="data/proclog")
-    c.add_argument("--interval", type=float, default=0.25, help="poll interval in seconds")
+    c.add_argument("--interval", type=float, help="fixed delay in seconds (default: adaptive)")
     c.set_defaults(fn=cmd_proclog)
 
     c = sub.add_parser("proclog-coverage", help="report flow process-name coverage")

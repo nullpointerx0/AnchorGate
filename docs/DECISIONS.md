@@ -97,3 +97,9 @@ Each entry: context, decision, consequences. Add new ones at the bottom; never r
 - **Context:** a live demo can lose its network or model server.
 - **Decision:** package sanitized pcaps, process metadata, existing labels, extracted features, the replay database and a copy of the previously trained model. Verify hashes and re-extract features, then run the model before opening the saved replay. The dashboard is labeled Replay.
 - **Consequences:** missing required roles, process attribution or provider SNI prevents a full-demo package. A recovery watcher is best effort: power loss stops it and another active capture blocks cleanup. SHA-256 checks integrity, not authenticity. Packet and model data remain git-ignored.
+
+## ADR: Stage M1 TCP ownership lifetimes
+
+- **Decision** — Keep a named owner's observed lifetime and use the TCP tuple and time overlap for attribution. Conflicting owners leave the aggregate flow unknown. Device reporting queues observations independently of polling and retries failed batches.
+- **Implementation** — The Windows snapshot reader uses the connected TCP table for IPv4 and IPv6, with a psutil fallback. The Linux device logger reads targeted `/proc/net/tcp[6]` rows and resolves new socket inodes. macOS retains psutil.
+- **Limits** — A connection that opens and closes between snapshots may never yield ownership. Legacy logs lack lifetime bounds. See [Stage M1 results](../results/m1/RESULTS.md) for measured coverage, CPU and verdict counts.

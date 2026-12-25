@@ -2,30 +2,19 @@
 from __future__ import annotations
 
 import ipaddress
-import json
-from pathlib import Path
-
 import pandas as pd
+from anchorgate.host import attribute_flows, load_proclog
 
 
 def report(flows_path: str, proclog_path: str) -> None:
-    flows = pd.read_csv(flows_path)
-    records = []
-    for path in Path(proclog_path).glob("*.jsonl"):
-        with path.open(encoding="utf-8") as fh:
-            records.extend(json.loads(line) for line in fh if line.strip())
+    flows = attribute_flows(pd.read_csv(flows_path), pd.DataFrame(), load_proclog(proclog_path))
     totals = {kind: [0, 0, 0, 0] for kind in ("local", "hosted")}
     for flow in flows.to_dict("records"):
         try:
             kind = "local" if ipaddress.ip_address(flow["server_ip"]).is_loopback else "hosted"
         except ValueError:
             kind = "hosted"
-        matches = [r for r in records if r.get("lport") not in (11434, 18080)
-                   and r.get("raddr") == flow["server_ip"]
-                   and r.get("lport") == flow["client_port"] and r.get("rport") == flow["server_port"]
-                   and flow["start_ts"] - 3600 <= r.get("ts", 0) <= flow["start_ts"] + 2]
-        matched = max(matches, key=lambda r: r["ts"], default={})
-        named = bool(matched.get("process_name"))
+        named = flow["process_name"] != "unknown"
         size = int(flow["bytes_up"] + flow["bytes_down"])
         t = totals[kind]
         t[0] += 1
