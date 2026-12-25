@@ -12,6 +12,7 @@ import sys
 from pathlib import Path
 
 from anchorgate import __version__
+from anchorgate.config import ATTRIBUTIONS
 
 
 def _pcaps(args) -> list[Path]:
@@ -46,7 +47,8 @@ def cmd_extract(a):
             sys.exit("process extraction requires --proclog")
         from anchorgate.host import attribute_flows, load_proclog
         import pandas as pd
-        flows = attribute_flows(flows, pd.DataFrame(), load_proclog(a.proclog))
+        print(f"attribution={s.attribution}")
+        flows = attribute_flows(flows, pd.DataFrame(), load_proclog(a.proclog), s.attribution)
         packets = packets.merge(flows[["flow_key", "pid", "process_name", "anchor_label", "anchor_actor", "n_anchors"]], on="flow_key", how="left", validate="many_to_one")
         dropped = packets[(packets["process_name"] == "unknown") & ~_ai_mask(packets, s)]["flow_key"].nunique()
         print(f"dropped unknown non-AI flows={dropped}")
@@ -258,8 +260,9 @@ def cmd_certs(a):
 
 
 def cmd_proclog(a):
+    from anchorgate.config import Settings
     from anchorgate.proclog import run
-    run(a.out, a.interval)
+    run(a.out, a.interval, a.attribution or Settings().attribution)
 
 
 def cmd_coverage(a):
@@ -305,7 +308,8 @@ def cmd_device_logger(a):
     from anchorgate.device_logger import run
     from anchorgate.lab.clients import validate_demo_target
     validate_demo_target(a.gateway)
-    run(a.gateway, a.api_port, a.interval, a.anchors, a.poll_interval)
+    from anchorgate.config import Settings
+    run(a.gateway, a.api_port, a.interval, a.anchors, a.poll_interval, a.attribution or Settings().attribution)
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -339,13 +343,15 @@ def build_parser() -> argparse.ArgumentParser:
     c.add_argument('--gateway', required=True, help='gateway IP address')
     c.add_argument('--api-port', type=int, default=8080)
     c.add_argument('--interval', type=float, default=1.0, help='POST interval in seconds')
-    c.add_argument('--poll-interval', type=float, help='TCP snapshot interval in seconds')
+    c.add_argument('--poll-interval', type=float, help='lifetime TCP snapshot interval in seconds')
+    c.add_argument('--attribution', choices=ATTRIBUTIONS, help='default ANCHORGATE_ATTRIBUTION or legacy')
     c.add_argument('--anchors', help='optional local demo anchors for expected-run badges only')
     c.set_defaults(fn=cmd_device_logger)
 
     c = sub.add_parser("proclog", help="log new TCP connections")
     c.add_argument("--out", default="data/proclog")
-    c.add_argument("--interval", type=float, help="fixed delay in seconds (default: adaptive)")
+    c.add_argument("--interval", type=float, help="fixed delay in seconds (default: 0.25 in legacy mode, else adaptive)")
+    c.add_argument("--attribution", choices=ATTRIBUTIONS, help="default ANCHORGATE_ATTRIBUTION or legacy")
     c.set_defaults(fn=cmd_proclog)
 
     c = sub.add_parser("proclog-coverage", help="report flow process-name coverage")

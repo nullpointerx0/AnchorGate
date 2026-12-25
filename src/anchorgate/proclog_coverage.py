@@ -3,11 +3,13 @@ from __future__ import annotations
 
 import ipaddress
 import pandas as pd
+from anchorgate.config import Settings
 from anchorgate.host import attribute_flows, load_proclog
 
 
 def report(flows_path: str, proclog_path: str) -> None:
-    flows = attribute_flows(pd.read_csv(flows_path), pd.DataFrame(), load_proclog(proclog_path))
+    attribution = Settings().attribution
+    flows = attribute_flows(pd.read_csv(flows_path), pd.DataFrame(), load_proclog(proclog_path), attribution)
     totals = {kind: [0, 0, 0, 0] for kind in ("local", "hosted")}
     for flow in flows.to_dict("records"):
         try:
