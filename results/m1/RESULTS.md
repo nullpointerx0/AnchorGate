@@ -1,8 +1,45 @@
 # Stage M1 — Short-connection attribution
 
+## What runs by default
+
+The lifetime attribution measured here is **not** the default. `ANCHORGATE_ATTRIBUTION` selects it (values and behaviour in [API.md](../../docs/API.md), Attribution).
+
+| Where | Default | Why |
+|---|---|---|
+| Live demo: `demo-start`, `demo-solo`, `demo-device` (Windows and sh), teammate kits | `legacy` | The demo model was trained on, and demonstrated with, this attribution |
+| Break-glass recording and replay | `legacy`; the manifest stores it, and packages without the key replay as `legacy` | A replay must rebuild the recorded features |
+| `extract`, `detect`, `serve`, `collect`, `scripts/p4_extract.py`, `scripts/p6_*` | `legacy` | Same pool features as training |
+| Test 2 | record `both`, score `legacy` and `lifetime` | [EVALUATION.md](../../docs/EVALUATION.md) section 2.2 |
+
+The measured alternative to this setting, scoring only flows to AI endpoints, was dropped; see [AI_FLOW_RULE.md](AI_FLOW_RULE.md). No destination-keyed exclusion exists in either mode.
+
 **The 90% gate failed.** The old logger attributed 0 of 7 B uploads in the BEFORE run. In the AFTER run, the old logger attributed 1 of 6. Offline re-scoring with the two-second tolerance attributed 4 of 6 from the burst logger's saved observations, up from 3 of 6 with exact overlap alone. Both re-scored AFTER passes had zero observed wrong owners. The burst logger used 64.63% of one core.
 
 **Class B regressed on the same capture.** With the existing demo model, two B windows moved from `B` to `benign` compared with the old join, including one additional change when the tolerance was applied. The other roles had identical verdicts.
+
+## Attribution modes: checks on this laptop
+
+**`legacy` equals the old commit.** `scripts/m1_legacy_equivalence.py` compares it with `host.py` from `5b45eed` on the three collections, the extra captures, the 10 December recording and both 11 December demo databases: 24,736 flows and 29,230 device packets, 0 differences.
+
+**Rebuild repeats the live demo.** `scripts/m1_rebuild_check.py` rebuilds three stored recordings with the model each was scored with and compares the `legacy` table with the verdicts and outlier scores saved live.
+
+| Recording | Model | Live sessions | Rebuilt | Decision differences | Score differences |
+|---|---|---:|---:|---:|---:|
+| 10 Dec 22:08 | `p5-lightgbm-demo-1796749444` | 84 | 84 | 0 | 0 |
+| 11 Dec 11:06 | `stage-i-hosted-1796921491` | 482 | 482 | 0 | 0 |
+| 11 Dec 14:07 | `stage-i-hosted-1796921491` | 45 | 45 | 0 | 0 |
+
+These recordings predate `both` mode, so their `lifetime` tables apply the lifetime join to legacy samples and say nothing about lifetime recording.
+
+**Cost and short connections.** `scripts/m1_mode_cost.py` runs the two loggers for 60 s per mode against a loopback listener: one connection held open and 136 held for 50 ms. CPU is percent of one core, including the Python launcher process. "Seen" is how many of the 136 the sampler recorded with a named owner.
+
+| Mode | `proclog` CPU | device logger CPU | Host seen | Device seen | Device legacy sample gap, median / max |
+|---|---:|---:|---|---|---|
+| `legacy` | 2.3 | 3.0 | 23/136 | 6/136 | 1.04 / 1.07 s |
+| `lifetime` | 5.4 | 2.1 | 127/136 | 136/136 | none |
+| `both` | 8.3 | 4.8 | legacy 23/136, lifetime 121/136 | legacy 8/136, lifetime 136/136 | 1.03 / 1.06 s |
+
+In `both` mode the device logger stays at a few percent of one core and its legacy samples keep their spacing. The host logger costs the two samplers together, above the 5% of the lifetime default. This is one run of one synthetic load on Windows. Linux, macOS and a second machine on a LAN were not measured, and the recording path through a real gateway has not been rehearsed.
 
 ## Windows loopback results
 
@@ -54,7 +91,9 @@ A local TCP client made 50 connections per nominal duration to a loopback TCP li
 
 The device sampler used 2.56% of one core with a 30.93 ms median gap. The host default used 4.71% of one core with a 61.94 ms median gap. Total process CPU, including the test server and client, was 9.26% of one core.
 
-## Proposed next step — Windows TCP events
+## Proposal only — Windows TCP events (ETW)
+
+**Not to be built before 5 January 2027.**
 
 Prototype a real-time ETW consumer for Windows kernel TCP connection events. Use the initiating process ID, address family, endpoint tuple, and connect and disconnect times to emit bounded ownership records. Match event and pcap clocks using a measured time offset. Check provider versions, separate connect from accept on loopback, and count any events dropped by ETW. Leave gaps and ambiguous owners unattributed. Keep socket snapshots for connections that predate the trace.
 

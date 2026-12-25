@@ -103,3 +103,11 @@ Each entry: context, decision, consequences. Add new ones at the bottom; never r
 - **Decision** — Keep a named owner's observed lifetime and prefer exact overlap on the TCP five-tuple. When there is no overlap, accept one distinct owner within two seconds on either side to account for capture drift and clock-offset error. Multiple exact device owners trigger packet-by-packet matching. A gap with multiple possible owners stays unattributed. Device reporting queues observations independently of polling and retries failed batches.
 - **Implementation** — The Windows snapshot reader uses the connected TCP table for IPv4 and IPv6, with a psutil fallback. The Linux device logger reads targeted `/proc/net/tcp[6]` rows, resolves new socket inodes, and retries unresolved owners up to three times with increasing delays. macOS retains psutil.
 - **Limits** — A connection that opens and closes between snapshots may never yield ownership. Legacy logs lack lifetime bounds. See [Stage M1 results](../results/m1/RESULTS.md) for measured coverage, CPU and verdict counts.
+
+## ADR: Stage M1 attribution is a setting and `legacy` stays the default
+
+- **Context** — The demo model was trained on sessions in which most upload flows had no program, so they were left out. Stage M1's lifetime records attribute more of them, which changes what the model sees. A rule that scores only flows to AI endpoints was measured as the alternative and rejected: it changed more than two sessions in benign test traffic and hosted Claude ([AI_FLOW_RULE.md](../results/m1/AI_FLOW_RULE.md)). No destination-keyed exclusion was added.
+- **Decision** — `ANCHORGATE_ATTRIBUTION` selects `legacy`, `lifetime` or `both`. The live demo, its launchers, the teammate kits and break-glass replay use `legacy`, so they behave as the model was trained and demonstrated. `legacy` is the code of commit `5b45eed` kept in `legacy_attribution.py`, not a re-creation. Test 2 records `both` and is scored under both attributions.
+- **Why record both at once** — Legacy sampling cannot be derived from lifetime records afterwards: which short connections a 0.25 s or 1 s sampler sees depends on when it looks.
+- **Consequences** — Two join paths and two samplers to keep. The default demo keeps the known upload-attribution gap. Switching the default needs a model trained on lifetime-attributed data.
+
