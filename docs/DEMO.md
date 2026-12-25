@@ -1,5 +1,7 @@
 # AnchorGate demo
 
+For the separate offline walkthrough of three recorded sessions, run `./scripts/win/explainer.ps1`. See the [explainer guide](../explainer/README.md).
+
 Use a network whose participants agreed to capture. Gateway and devices share a private LAN; there is no exit node. The examples use Wi-Fi, gateway `192.168.1.9`, subnet `192.168.1.0/24`: verify both addresses before starting. The demo API is unauthenticated, so use only a trusted subnet. The demo model includes look-alike evaluation holdouts; do not interpret demo performance as a held-out evaluation.
 
 Network choices: phone hotspot using its Wi-Fi subnet; Windows Mobile Hotspot using interface `Local Area Connection* 12` and typically `192.168.137.0/24`; or a travel router/switch using its actual interface and subnet. Verify the current interface address and firewall aliases. No internet is needed for demo traffic after setup. To review a recorded run, use `anchorgate serve --replay <db> --host 127.0.0.1`; the Replay badge is visible and All is the default range.

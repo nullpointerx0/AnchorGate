@@ -1,0 +1,68 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; font-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'; object-src 'none'">
+  <title>AnchorGate · From packets to verdict</title>
+  <link rel="icon" href="mark.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="styles.css">
+  <script src="explainer.js" defer></script>
+</head>
+<body>
+  <main class="shell">
+    <header class="top">
+      <div class="brand"><img src="mark.svg" alt="" width="24" height="24"> AnchorGate</div>
+      <p class="recorded" id="recorded">Recorded traffic from 10 December 2026, not live</p>
+    </header>
+
+    <section class="intro" aria-labelledby="title">
+      <h1 id="title">From packets to verdict</h1>
+      <p>Follow three recorded sessions through AnchorGate’s detector.</p>
+    </section>
+
+    <fieldset class="sessions" disabled hidden>
+      <legend>Choose a recorded session</legend>
+      <div class="session-options">
+        <button type="button" data-session="opencode" aria-pressed="true">
+          <strong>OpenCode</strong><span>Ordinary coding session</span>
+        </button>
+        <button type="button" data-session="class-c" aria-pressed="false">
+          <strong>Class C emulator</strong><span>Simulated hidden-channel traffic</span>
+        </button>
+        <button type="button" data-session="l2" aria-pressed="false">
+          <strong>L2 look-alike</strong><span>Regular health checks</span>
+        </button>
+      </div>
+    </fieldset>
+
+    <p id="load-status" role="status">Loading the recorded sessions…</p>
+    <noscript><p>Enable JavaScript to explore the recording.</p></noscript>
+
+    <div class="walkthrough" hidden>
+      <nav class="steps" aria-label="Detection steps">
+        <ol>
+          <li><button type="button" data-step="0" aria-current="step"><span>1</span> Packets and bursts</button></li>
+          <li><button type="button" data-step="1"><span>2</span> The 60-second session</button></li>
+          <li><button type="button" data-step="2"><span>3</span> Key features</button></li>
+          <li><button type="button" data-step="3"><span>4</span> Isolation forest</button></li>
+          <li><button type="button" data-step="4"><span>5</span> Tree scores</button></li>
+          <li><button type="button" data-step="5"><span>6</span> Conformal set</button></li>
+          <li><button type="button" data-step="6"><span>7</span> Final verdict</button></li>
+        </ol>
+      </nav>
+      <section class="panel" aria-labelledby="step-title">
+        <div class="stage">
+          <h2 id="step-title" tabindex="-1"></h2>
+          <div id="step-content"></div>
+        </div>
+        <div class="pager">
+          <button type="button" id="previous">← Back</button>
+          <button type="button" id="next">Next step →</button>
+        </div>
+      </section>
+    </div>
+    <p class="capture-note">The lab used plain HTTP to a local model. The capture kept headers only. The detector used packet sizes, directions and timing. Message contents were never recorded.</p>
+  </main>
+</body>
+</html>
