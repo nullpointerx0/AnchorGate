@@ -6,6 +6,7 @@ param(
     [Parameter(ParameterSetName='NetBird')][string]$InterfaceAlias,
     [Parameter(ParameterSetName='Subnet')][string]$UplinkInterface,
     [Parameter(ParameterSetName='Subnet')][switch]$Solo,
+    [Parameter(ParameterSetName='NetBird')][ValidatePattern('^[0-9]{8}-[0-9]{6}-[a-f0-9]{8}$')][string]$Test2RunId,
     [switch]$NoBrowser,
     [string]$Python=(Join-Path $PSScriptRoot '../../.venv/Scripts/python.exe')
 )
@@ -50,8 +51,9 @@ $pcapDir='data/pcap'
 $proclogDir='data/proclog'
 $cliPrefix=@()
 if ($netbirdMode) {
-    $runId=(Get-Date -Format 'yyyyMMdd-HHmmss')+'-'+[guid]::NewGuid().ToString('N').Substring(0,8)
+    $runId=if ($Test2RunId) { $Test2RunId } else { (Get-Date -Format 'yyyyMMdd-HHmmss')+'-'+[guid]::NewGuid().ToString('N').Substring(0,8) }
     $runDir=Join-Path $root "data/collection/test2-netbird/$runId"
+    if ($Test2RunId -and (Test-Path -LiteralPath $runDir)) { throw "Test 2 run directory already exists: $runDir" }
     $pcapDir=Join-Path $runDir 'pcap'
     $proclogDir=Join-Path $runDir 'proclog'
     $cliPrefix=@('-m','anchorgate.cli')
@@ -64,9 +66,21 @@ if ($netbirdMode) {
 $stopFile=Join-Path $runDir 'capture.stop'
 if (Test-Path $stopFile) { Remove-Item -LiteralPath $stopFile }
 $jobs=@()
+function Save-Test2State {
+    $state=@{ jobs=$jobs; stop_file=$stopFile; database=$db; gateway_ip=$ip; uplink=$UplinkInterface
+              run_dir=$runDir; peer_ip=$PeerIP; interface=$InterfaceAlias }
+    $journal=Join-Path $runDir 'startup-state.json'
+    $tmp=$journal+'.tmp'
+    # The run-local journal also preserves process identities if startup is interrupted.
+    $state | ConvertTo-Json -Depth 5 | Set-Content -LiteralPath $tmp -Encoding UTF8
+    if (Test-Path -LiteralPath $journal) { [IO.File]::Replace($tmp,$journal,[NullString]::Value) }
+    else { [IO.File]::Move($tmp,$journal) }
+}
 function Start-DemoJob($name,$exe,$argList) {
     $job=Start-Process -FilePath $exe -ArgumentList $argList -WorkingDirectory $root -WindowStyle Hidden -PassThru -RedirectStandardOutput (Join-Path $runDir "$name.out.log") -RedirectStandardError (Join-Path $runDir "$name.err.log")
-    $script:jobs+=@{name=$name;pid=$job.Id;start=$job.StartTime.ToUniversalTime().ToString('o')}
+    # exe and args let the Test 2 supervisor relaunch exactly this component after a fault.
+    $script:jobs+=@{name=$name;pid=$job.Id;start=$job.StartTime.ToUniversalTime().ToString('o');exe=$exe;args=($argList -join ' ')}
+    if ($Test2RunId) { Save-Test2State }
 }
 $oldPythonPath=$env:PYTHONPATH
 $oldEndpoints=$env:ANCHORGATE_AI_ENDPOINTS
@@ -76,11 +90,21 @@ try {
         $env:ANCHORGATE_AI_ENDPOINTS="${ip}:11434"
     }
     $db=Join-Path $runDir ('demo-'+(Get-Date -Format 'yyyyMMdd-HHmmss')+'.sqlite')
-    Start-DemoJob 'proclog' $cli ($cliPrefix+@('proclog','--out',"`"$proclogDir`""))
+    if ($Test2RunId) { Save-Test2State }
+    # The Test 2 supervisor sets its recording flags in one place (scripts/test2_common.py).
+    $proclogExtra=@()
+    $serveExtra=@()
+    if ($Test2RunId) {
+        $proclogExtra=@("$env:ANCHORGATE_TEST2_PROCLOG_ARGS".Split(' ',[StringSplitOptions]::RemoveEmptyEntries))
+        $serveExtra=@("$env:ANCHORGATE_TEST2_SERVE_ARGS".Split(' ',[StringSplitOptions]::RemoveEmptyEntries))
+    }
+    Start-DemoJob 'proclog' $cli ($cliPrefix+@('proclog','--out',"`"$proclogDir`"")+$proclogExtra)
     Start-DemoJob 'sink' $cli ($cliPrefix+@('sink','--demo'))
     $serveArgs=$cliPrefix+@('serve','--db',"`"$db`"",'--pcap-dir',"`"$pcapDir`"",'--proclog',"`"$proclogDir`"",'--demo','--only-new')
     if (-not $Solo) { $serveArgs+=@('--gateway-ip',$ip) }
     if ($netbirdMode) { $serveArgs+=@('--runs-log',"`"$(Join-Path $runDir 'runs.jsonl')`"") }
+    # An unattended Test 2 run only collects. Sessions are built once, after capture stops.
+    if ($Test2RunId) { $serveArgs+=@('--no-watch')+$serveExtra }
     Start-DemoJob 'serve' $cli $serveArgs
     $ready=$false
     for ($i=0; $i -lt 30; $i++) { try { $null=Invoke-WebRequest 'http://127.0.0.1:8080/' -UseBasicParsing -TimeoutSec 2 -Proxy $null; $ready=$true; break } catch { Start-Sleep -Seconds 1 } }

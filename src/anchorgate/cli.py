@@ -344,7 +344,9 @@ def cmd_device_logger(a):
     gateway = validate_demo_target(a.gateway)
     if is_netbird_ipv4(gateway) and a.api_port != 8080:
         raise SystemExit("NetBird device-logger uses the demo API port 8080")
-    run(gateway, a.api_port, a.interval, a.anchors, a.poll_interval, a.attribution or Settings().attribution)
+    spool = {"spool_dir": a.spool_dir} if a.spool_dir else {}
+    run(gateway, a.api_port, a.interval, a.anchors, a.poll_interval, a.attribution or Settings().attribution,
+        **spool)
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -380,6 +382,7 @@ def build_parser() -> argparse.ArgumentParser:
     c.add_argument('--interval', type=float, default=1.0, help='POST interval in seconds')
     c.add_argument('--poll-interval', type=float, help='lifetime TCP snapshot interval in seconds')
     c.add_argument('--attribution', choices=ATTRIBUTIONS, help='default ANCHORGATE_ATTRIBUTION or legacy')
+    c.add_argument('--spool-dir', help='folder for the local copy of a "both" recording (default data/device-log)')
     c.add_argument('--anchors', help='optional local demo anchors for expected-run badges only')
     c.set_defaults(fn=cmd_device_logger)
 

@@ -19,11 +19,14 @@ from bisect import bisect_right
 from collections import defaultdict
 from pathlib import Path
 from types import SimpleNamespace
+from typing import TYPE_CHECKING
 
-import pandas as pd
 import psutil
 
 from anchorgate.proclog import DEFAULT_PROCESSES
+
+if TYPE_CHECKING:  # the device logger runs where pandas is not installed
+    import pandas as pd
 
 # The two ports the device logger reports.
 PORTS = {11434, 18080}

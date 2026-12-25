@@ -6,7 +6,8 @@ param(
     [string]$UplinkInterface,
     [switch]$Demo,
     [string]$PeerIP,
-    [string]$RunDirectory
+    [string]$RunDirectory,
+    [ValidatePattern('^r[0-9]{2}$')][string]$Segment
 )
 $ErrorActionPreference = 'Stop'
 if ($PSBoundParameters.ContainsKey('PeerIP')) {
@@ -25,7 +26,9 @@ if ($PSBoundParameters.ContainsKey('PeerIP')) {
     }
     $pcapDir=Join-Path $RunDirectory 'pcap'
     New-Item -ItemType Directory -Force $pcapDir | Out-Null
-    $output=Join-Path $pcapDir 'demo-netbird-ipv4.pcap'
+    # A restarted capture gets its own file names; earlier rotations are never overwritten.
+    $name=if ($Segment) { "demo-netbird-ipv4_$Segment.pcap" } else { 'demo-netbird-ipv4.pcap' }
+    $output=Join-Path $pcapDir $name
     # The only permitted peer is IPv4. The IPv4/TCP minimum headers total 40 bytes.
     $filter="ip and host $($netbird.Peer) and host $($netbird.Address) and (tcp port 11434 or tcp port 18080) and (ip[0] & 15 >= 5) and (tcp[12] & 240 >= 80) and (ip[2:2] = 0 or ip[2:2] >= ((ip[0] & 15) * 4 + 20))"
     Write-Host "[capture] NetBird $($netbird.Name); RAW IPv4 headers for peer $($netbird.Peer) on TCP 11434 and 18080."
@@ -42,7 +45,7 @@ if ($PSBoundParameters.ContainsKey('PeerIP')) {
     }
     return
 }
-if ($RunDirectory) { throw '-RunDirectory requires an explicit NetBird -PeerIP.' }
+if ($RunDirectory -or $Segment) { throw '-RunDirectory and -Segment require an explicit NetBird -PeerIP.' }
 if (-not $LoopbackInterface) {
     & $Dumpcap -D
     Write-Host 'Supply -LoopbackInterface by name.'

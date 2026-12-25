@@ -63,6 +63,8 @@ The report labels only sessions overlapping copied anchors; other sessions remai
 
 ## Test 2 from one NetBird device
 
+For the unattended overnight run, follow [TEST2.md](TEST2.md). The steps below are the manual version for one workload.
+
 Use two consenting lab devices in the same NetBird network. In the examples, the Windows gateway is `100.100.10.3` and the remote device is `100.100.10.2`. Substitute their actual NetBird IPv4 addresses. Check that Ollama is already exposed on the gateway and that both models and the demo bundle are installed. Both gateway scripts resolve the route to the remote peer and check that the NetBird service identifies the selected adapter and peer.
 
 First, in elevated PowerShell at the gateway checkout:

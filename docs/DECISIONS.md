@@ -117,3 +117,15 @@ Each entry: context, decision, consequences. Add new ones at the bottom; never r
 - **Decision**. Gate the remote client on an explicitly configured IPv4 and verify the actual route and NetBird peer list. The gateway checks its local NetBird address and peers, then captures the approved pair's Ollama and sink TCP headers on the RAW interface. The observed on-disk link type is 101.
 - **Firewall**. Scope the allow rule to the chosen peer, local NetBird IP, and adapter. Preserve the Ollama block for the complement of the peer and add blocks for other sources, local destinations and interfaces. Store the original remote-address setting before modifying it, then restore it before deleting demo rules.
 - **Evaluation**. Isolate the recording and derived tables under `test2-netbird` and preserve their source tags for copied CSVs. Training and calibration checks refuse this provenance. The demo model and session features are unchanged.
+
+
+## Stage M3: unattended overnight Test 2
+
+- **Decision.** One laptop script and one device script share a fixed window and need no contact with each other to start. The device is started by a one-time `systemd --user` timer, so no session, control channel or root is needed at night. Run ids and a window id (start, hours, both addresses) match the two recordings afterwards.
+- **Faults.** A dead capture, sink, process log or server is restarted from its journalled command with back-off and a limit, under new file names. Only a capture that cannot be recovered ends the run early. Waiting for the NetBird adapter to return does not use up the limit. A silent peer is logged and never ends the run.
+- **No live watcher.** Overnight, `serve` runs with `--no-watch`. The live watcher rebuilds all rotations at each new one, which grows through a four-hour run. Sessions are built once, after capture stops.
+- **Salvage.** A capture file cut off by a restart keeps its whole records in `salvage/` for sanitizing. The original stays. An unreadable tail larger than one record is reported as an error.
+- **Both attributions.** Test 2 alone records with `ANCHORGATE_ATTRIBUTION=both`. The device logger keeps `--interval 1`, the period of the legacy sampler the model was trained with, and writes its local copy into the run directory.
+- **Rebuild.** Results are built after capture stops, by `anchorgate.rebuild.rebuild_both_attributions` from `sanitized/`, the process log and the received device records: one set for `legacy` and one for `lifetime`. A sampler with no records at all is named in STATUS.md and the run is not plain `OK`; a sparse laptop process log is normal and only reported.
+- **Workload.** Seeded plan: a run starts every 120 s and lasts 190 s (rehearsal: every 60 s for 100 s), so at most two programs use the model at once. L1 and L3 send every 40 to 50 s instead of the scheduler's 120 to 600 s, so that short runs have traffic in each window.
+- **Limits.** The device has no cryptographic identity, as before. The laptop script cannot survive a reboot; it is started again by hand with the same start time.
