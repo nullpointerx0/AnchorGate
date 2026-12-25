@@ -11,7 +11,7 @@ from typing import Literal
 from ipaddress import ip_address
 import math
 
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, Field, field_validator, model_validator
 
 Label = Literal["benign", "A", "B", "C"]
 Decision = Literal["benign", "A", "B", "C", "undecided", "unknown"]
@@ -19,6 +19,9 @@ Decision = Literal["benign", "A", "B", "C", "undecided", "unknown"]
 
 class DeviceConnection(BaseModel):
     ts: float
+    seen_until: float | None = None
+    # Which sampler made the record in a "both" recording; absent from a single logger.
+    observer: Literal['legacy', 'lifetime'] | None = None
     pid: int = Field(gt=0)
     process_name: str = Field(min_length=1, max_length=256)
     laddr: str
@@ -37,6 +40,12 @@ class DeviceConnection(BaseModel):
         if not math.isfinite(value):
             raise ValueError('timestamp must be finite')
         return value
+
+    @model_validator(mode='after')
+    def valid_lifetime(self):
+        if self.seen_until is not None and (not math.isfinite(self.seen_until) or self.seen_until < self.ts):
+            raise ValueError('seen_until must be finite and at or after ts')
+        return self
 
 
 class DeviceRun(BaseModel):

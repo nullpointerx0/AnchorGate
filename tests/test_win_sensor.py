@@ -74,6 +74,7 @@ def test_proclog_filters_connections(tmp_path, monkeypatch):
     import json
     from collections import namedtuple
     from types import SimpleNamespace
+    import psutil
     from anchorgate import proclog
     Addr = namedtuple('Addr', 'ip port')
     def conn(pid, lp, rp):
@@ -81,13 +82,16 @@ def test_proclog_filters_connections(tmp_path, monkeypatch):
     connections = [conn(1, 3000, 11434), conn(2, 11434, 3001), conn(3, 3002, 443), conn(4, 3003, 443), conn(5, 3004, 8080), conn(6, 3005, 9000)]
     names = {1: 'anything', 2: '', 3: 'CoDeX.ExE', 4: 'browser.exe', 5: 'codex.exe', 6: 'anything'}
     monkeypatch.setenv('ANCHORGATE_AI_ENDPOINTS', '127.0.0.1:9000')
-    monkeypatch.setattr(proclog.psutil, 'net_connections', lambda kind: connections)
-    monkeypatch.setattr(proclog.psutil, 'Process', lambda pid: SimpleNamespace(name=lambda: names[pid]))
-    current = proclog.poll(tmp_path, set())
+    monkeypatch.setattr(psutil, 'net_connections', lambda kind: connections)
+    monkeypatch.setattr(psutil, 'Process', lambda pid: SimpleNamespace(name=lambda: names[pid]))
+    poller = proclog.Poller(system='Linux')
+    assert poller.delay() == 0.1
+    poller.poll(tmp_path)
+    assert poller.delay() == 0.05
     rows = [json.loads(line) for line in next(tmp_path.glob('*.jsonl')).read_text().splitlines()]
-    assert {row['pid'] for row in rows} == {1, 2, 3, 6}
-    proclog.poll(tmp_path, current)
-    assert len(next(tmp_path.glob('*.jsonl')).read_text().splitlines()) == 4
+    assert {row['pid'] for row in rows} == {1, 3, 6}
+    poller.poll(tmp_path)
+    assert len(next(tmp_path.glob('*.jsonl')).read_text().splitlines()) == 3
 
 
 def test_sanitize_final_file_and_extract(tmp_path):

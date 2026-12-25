@@ -36,7 +36,7 @@ function Start-DemoJob($name,$exe,$argList) {
 }
 try {
     $db=Join-Path $stateDir ('demo-'+(Get-Date -Format 'yyyyMMdd-HHmmss')+'.sqlite')
-    Start-DemoJob 'proclog' $cli @('proclog','--out','data/proclog','--interval','0.25')
+    Start-DemoJob 'proclog' $cli @('proclog','--out','data/proclog')
     Start-DemoJob 'sink' $cli @('sink','--demo')
     $serveArgs=@('serve','--db',"`"$db`"",'--pcap-dir','data/pcap','--proclog','data/proclog','--demo','--only-new')
     if (-not $Solo) { $serveArgs+=@('--gateway-ip',$ip) }

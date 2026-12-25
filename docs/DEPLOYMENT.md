@@ -195,6 +195,15 @@ Use Python 3.11-3.13 (we use 3.13), Npcap loopback support, Wireshark dumpcap, a
 .\.venv\Scripts\anchorgate.exe extract --pcap-dir data/pcap --out data/sessions.csv
 ```
 
+**Attribution.** The default, `legacy`, needs nothing. To record a run that can be scored both ways (Test 2), set the variable in every PowerShell window before starting anything, on the gateway and on each device:
+
+```powershell
+$env:ANCHORGATE_ATTRIBUTION = 'both'
+.\scripts\win\demo-start.ps1 -Subnet <cidr> -InterfaceAlias <name>   # devices: demo-device.ps1 (or .sh with export)
+```
+
+After `demo-stop.ps1`, collect each device's `data/device-log/` and anchor folder and run `anchorgate rebuild` (API.md). Use the same checkout on every device: kits built before this setting record legacy samples only.
+
 The unattended agent runner uses the isolated, git-ignored worktree `data/agentwork`; it must never run against the main repository root.
 
 The main repository must be clean before starting the agent runner. The worktree location guard, OpenCode permission rules, and before/after Git status tripwire are not a security boundary; detected changes are left in place.
@@ -228,7 +237,7 @@ The script also scopes TCP 8080 for logger API traffic. It requires exactly one 
 Use the running Ollama app with Expose to network enabled and context length 16384; ensure qwen3:4b is installed. In separate normal PowerShell windows at the project root start, in this order:
 
 ```powershell
-.\.venv\Scripts\anchorgate.exe proclog --out data/proclog --interval 0.25
+.\.venv\Scripts\anchorgate.exe proclog --out data/proclog
 .\.venv\Scripts\anchorgate.exe sink --demo
 .\.venv\Scripts\anchorgate.exe serve --db data/p5-home.sqlite --pcap-dir data/pcap --proclog data/proclog --demo --only-new
 .\scripts\win\capture.ps1 -NetworkInterface "Wi-Fi" -LoopbackInterface "Adapter for loopback traffic capture" -Demo

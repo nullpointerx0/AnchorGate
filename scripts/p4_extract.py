@@ -18,6 +18,8 @@ RUNS = ('20261206-172531', '20261206-215124', '20261208-075314')
 
 def main():
     os.environ['ANCHORGATE_SESSION_KEY'] = 'process'
+    # These recordings and the pool built from them use the join of commit 5b45eed.
+    os.environ['ANCHORGATE_ATTRIBUTION'] = 'legacy'
     for run in RUNS:
         summary = json.loads((Path('data/collection')/run/'summary.json').read_text(encoding='utf-8-sig'))
         start = dt.datetime.fromisoformat(summary['started'].replace('Z','+00:00')).timestamp() - 10

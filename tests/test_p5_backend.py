@@ -171,20 +171,15 @@ def test_logger_posts_corrected_clock_and_only_gateway_connections(monkeypatch):
         def raise_for_status(self): pass
         def json(self): return {'unix_time':101}
     class Client:
-        def __init__(self,**kwargs): pass
-        def __enter__(self): return self
-        def __exit__(self,*args): pass
         def get(self,url): return Response()
         def post(self,url,json): posted.append((url,json)); return Response()
-    times=iter([98.,102.,103.])
-    monkeypatch.setattr(logger.httpx,'Client',Client)
+    times=iter([98.,102.])
     monkeypatch.setattr(logger.time,'time',lambda:next(times))
     monkeypatch.setattr(logger.time,'monotonic',lambda:1.)
-    monkeypatch.setattr(logger.time,'sleep',lambda _: (_ for _ in ()).throw(KeyboardInterrupt()))
-    monkeypatch.setattr(logger.socket,'gethostname',lambda:'nebula')
-    monkeypatch.setattr(logger.platform,'system',lambda:'Linux')
-    monkeypatch.setattr(logger,'_connections',lambda _: [(conn,'python')])
-    with pytest.raises(KeyboardInterrupt): logger.run('192.168.1.1')
+    pending = logger.PendingObservations()
+    pending.add(logger.batches('192.168.1.1', 103., [(conn, 'python')])['192.168.1.2'])
+    reporter = logger.DeviceReporter('192.168.1.1', 8080, 'nebula', 'Linux', None)
+    reporter.send(Client(), pending)
     assert len(posted)==1 and posted[0][0].endswith('/devices/nebula/proclog')
     assert posted[0][1]['clock_offset']==1.0 and posted[0][1]['records'][0]['ts']==103.
 

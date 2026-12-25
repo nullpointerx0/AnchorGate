@@ -122,6 +122,7 @@ All settings live in `config.py` and can be overridden with environment variable
 | `ANCHORGATE_BENIGN_PROCESSES` | `codex,codex.exe,opencode,opencode.exe,claude,claude.exe,node.exe,ollama.exe` | Names treated as benign when no anchor matches |
 | `ANCHORGATE_WINDOW_S` | `60` | Session window length (training value is stored in the bundle and wins at detection) |
 | `ANCHORGATE_BURST_GAP_S` | `0.25` | Max same-direction gap inside one burst |
+| `ANCHORGATE_ATTRIBUTION` | `legacy` | How flows get a program: `legacy` (what the model was trained with), `lifetime`, or `both` for recording (API.md, Attribution) |
 | `ANCHORGATE_ALPHA` | `0.1` | Conformal miscoverage target (CLI `--alpha` overrides) |
 | `ANCHORGATE_ACTOR`, `ANCHORGATE_ANCHOR_DIR`, `ANCHORGATE_CA`, `ANCHORGATE_RESOLVE`, `ANCHORGATE_BIND`, `ANCHORGATE_TIME_SCALE`, `ANCHORGATE_RUN_SECONDS`, `LLM_HOST`, `MCP_HOST`, `UPLOAD_HOST`, `ANCHORGATE_ALLOW_REAL_ENDPOINTS` | see `lab/clients.py` | Lab client settings |
 | `MOCK_TOKEN_DELAY`, `MOCK_CMD_PROB` | `0.03`, `0.25` | Mock server token delay and command probability |

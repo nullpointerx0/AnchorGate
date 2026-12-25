@@ -21,12 +21,14 @@ from anchorgate.features.sessions import FEATURE_COLUMNS
 
 CHECKSUM_FILE = 'checksums.json'
 CONFIG_KEYS = ('ANCHORGATE_TLS_PORTS','ANCHORGATE_AI_DOMAINS','ANCHORGATE_AI_ENDPOINTS',
-               'ANCHORGATE_WINDOW_S','ANCHORGATE_BURST_GAP_S','ANCHORGATE_BENIGN_PROCESSES')
+               'ANCHORGATE_WINDOW_S','ANCHORGATE_BURST_GAP_S','ANCHORGATE_BENIGN_PROCESSES','ANCHORGATE_ATTRIBUTION')
 
 
 @contextmanager
 def recorded_config(values: dict):
     previous={key:os.environ.get(key) for key in CONFIG_KEYS}
+    # Packages made before the setting existed used the legacy join.
+    values=dict(values, ANCHORGATE_ATTRIBUTION=values.get('ANCHORGATE_ATTRIBUTION') or 'legacy')
     try:
         for key in CONFIG_KEYS:
             if values.get(key) is None: os.environ.pop(key,None)
@@ -94,7 +96,7 @@ def verify_pcaps(root: Path) -> None:
 
 def finalize(root: Path, model_source: Path, require_demo: bool = False) -> None:
     from anchorgate.cli import cmd_label
-    from anchorgate.config import Settings
+    from anchorgate.config import Settings, join_mode
     from anchorgate.detect import Detector
     from anchorgate.models.baseline import load
     from anchorgate.store import Store
@@ -106,6 +108,7 @@ def finalize(root: Path, model_source: Path, require_demo: bool = False) -> None
     if float(settings.window_s) != float(bundle.get('window_s',settings.window_s)):
         raise ValueError('configured session window differs from the model')
     config={key:os.environ.get(key) for key in CONFIG_KEYS}
+    config['ANCHORGATE_ATTRIBUTION']=join_mode(settings.attribution)
     session_path, flow_path = extract(root, root/'features')
     old=os.environ.get('ANCHORGATE_SESSION_KEY'); os.environ['ANCHORGATE_SESSION_KEY']='process'
     try:

@@ -6,21 +6,29 @@ run markers, not message content. The gateway joins observations to packets.
 from __future__ import annotations
 import getpass
 import ipaddress
+import math
 import os
 import platform
 import re
 import socket
 import time
 import json
+import threading
 from pathlib import Path
 from collections import defaultdict
 from types import SimpleNamespace
 import httpx
 import psutil
 
+from anchorgate import legacy_attribution
+from anchorgate.config import join_mode
 from anchorgate.proclog import DEFAULT_PROCESSES
+from anchorgate.linux_tcp import LinuxTcpOwners
+from anchorgate.tcp_observation import ConnectionHistory, TcpSnapshots, is_named, process_name
 
 PORTS = {11434, 18080}
+POLL_INTERVAL = 0.025
+POST_CHUNK = 500
 
 
 def clock_offset(server_time: float, sent: float, received: float) -> float:
@@ -33,15 +41,6 @@ def _connections(system: str):
 
     Access-denied or exited processes can be missed.
     """
-    if system != 'Darwin':
-        for connection in psutil.net_connections(kind='tcp'):
-            if connection.pid is None:
-                continue
-            try:
-                yield connection, psutil.Process(connection.pid).name()
-            except (psutil.NoSuchProcess, psutil.AccessDenied):
-                continue
-        return
     user = getpass.getuser()
     allowed = {x.strip().casefold() for x in os.environ.get('ANCHORGATE_PROCLOG_PROCESSES', DEFAULT_PROCESSES+',python,python3,node,opencode').split(',')}
     for proc in psutil.process_iter(['pid','name','username']):
@@ -61,7 +60,7 @@ def batches(gateway: str, now: float, connections) -> dict[str, list[dict]]:
     """Keep only connections directed to the configured gateway's two demo ports."""
     target = str(ipaddress.ip_address(gateway)); by_ip = defaultdict(list)
     for connection, name in connections:
-        if not connection.laddr or not connection.raddr or not connection.pid or not name:
+        if not connection.laddr or not connection.raddr or not is_named(connection.pid, name):
             continue
         try:
             local = str(ipaddress.ip_address(connection.laddr.ip))
@@ -115,8 +114,137 @@ def demo_runs(anchor_dir: str, device: str, now: float) -> list[dict]:
     return result
 
 
-def run(gateway: str, api_port: int = 8080, interval: float = 1.0, anchors_dir: str | None = None) -> None:
-    """Periodically send filtered owners and estimate clock offset for the join."""
+class DeviceObserver:
+    """Poll independently of the HTTP sender and retain closed TCP owners."""
+
+    def __init__(self, gateway: str, system: str, poll_interval: float = POLL_INTERVAL) -> None:
+        self.gateway = gateway
+        self.system = system
+        self.snapshots = TcpSnapshots(system)
+        self.linux = LinuxTcpOwners(gateway, PORTS) if system == "Linux" else None
+        self.history = ConnectionHistory(max(0.5, 2 * poll_interval))
+
+    def _owners(self):
+        if self.system == "Darwin":
+            return list(_connections(self.system))
+        if self.linux is not None:
+            try:
+                return list(self.linux.connections())
+            except (OSError, ValueError) as exc:
+                print(f"[device-logger] /proc TCP unavailable ({exc}); using psutil", flush=True)
+                self.linux = None
+        owners = []
+        for c in self.snapshots.connections(PORTS):
+            if (not c.pid or not c.laddr or not c.raddr or c.raddr.port not in PORTS
+                    or c.raddr.ip != self.gateway or c.status in ("TIME_WAIT", "LISTEN", "CLOSE")):
+                continue
+            key = (c.pid, c.laddr.ip, c.laddr.port, c.raddr.ip, c.raddr.port)
+            previous = self.history.active.get(key)
+            name = previous["process_name"] if previous else process_name(c.pid)
+            owners.append((c, name))
+        return owners
+
+    def poll(self) -> list[dict]:
+        start = time.time()
+        owners = self._owners()
+        by_ip = batches(self.gateway, (start + time.time()) / 2, owners)
+        return self.history.update(row for records in by_ip.values() for row in records)
+
+
+class PendingObservations:
+    """Coalesce lifetime updates until a POST carrying them succeeds."""
+
+    def __init__(self) -> None:
+        self.lock = threading.Lock()
+        self.records: dict[tuple, dict] = {}
+
+    def add(self, records: list[dict]) -> None:
+        with self.lock:
+            for row in records:
+                key = tuple(row.get(field) for field in ("ts", "pid", "laddr", "lport", "raddr", "rport", "observer"))
+                self.records[key] = row
+
+    def snapshot(self) -> dict[str, list[tuple]]:
+        grouped = defaultdict(list)
+        with self.lock:
+            items = list(self.records.items())
+        for key, row in items:
+            grouped[row["laddr"]].append((key, row))
+        return grouped
+
+    def acknowledge(self, sent: list[tuple]) -> None:
+        with self.lock:
+            for key, row in sent:
+                if self.records.get(key) is row:
+                    del self.records[key]
+
+
+class Spool:
+    """Local copy of a "both" recording, so observations survive a gateway that never acknowledged them.
+
+    Times are in this device's clock; the clock lines give the offset to add.
+    """
+
+    def __init__(self, directory: str | Path, device: str, system: str) -> None:
+        folder = Path(directory)
+        folder.mkdir(parents=True, exist_ok=True)
+        self.path = folder / f"{device}-{time.strftime('%Y%m%dT%H%M%S')}-{os.getpid()}.jsonl"
+        self.lock = threading.Lock()
+        # Line buffered: the launchers end the logger without warning.
+        self.file = self.path.open("a", encoding="utf-8", buffering=1)
+        self.write([{"type": "device", "device_id": device, "os": system}])
+
+    def write(self, lines: list[dict]) -> None:
+        if lines:
+            with self.lock:
+                self.file.write("".join(json.dumps(line) + "\n" for line in lines))
+
+    def records(self, rows: list[dict]) -> None:
+        self.write([dict(row, type="record") for row in rows])
+
+    def clock(self, offset: float) -> None:
+        self.write([{"type": "clock", "offset": offset, "at": time.time()}])
+
+
+class DeviceReporter:
+    def __init__(self, gateway: str, api_port: int, device: str, system: str, anchors_dir: str | None,
+                 on_offset=None):
+        self.on_offset = on_offset
+        ip = ipaddress.ip_address(gateway)
+        host = f"[{ip}]" if ip.version == 6 else str(ip)
+        self.gateway = gateway
+        self.endpoint = f"http://{host}:{api_port}"
+        self.device = device
+        self.system = system
+        self.anchors_dir = anchors_dir
+        self.offset = None
+        self.last_sync = 0.0
+
+    def send(self, client: httpx.Client, pending: PendingObservations) -> None:
+        if self.offset is None or time.monotonic() - self.last_sync >= 60:
+            before = time.time()
+            response = client.get(self.endpoint + "/api/v1/time")
+            after = time.time()
+            response.raise_for_status()
+            self.offset = clock_offset(float(response.json()["unix_time"]), before, after)
+            self.last_sync = time.monotonic()
+            if self.on_offset:
+                self.on_offset(self.offset)
+        observed = pending.snapshot() or {source_ip(self.gateway): []}
+        runs = demo_runs(self.anchors_dir, self.device, time.time()) if self.anchors_dir else []
+        for local_ip, records in observed.items():
+            for start in range(0, max(1, len(records), len(runs)), POST_CHUNK):
+                chunk = records[start:start + POST_CHUNK]
+                response = client.post(f"{self.endpoint}/api/v1/devices/{self.device}/proclog", json={
+                    "os": self.system, "device_ip": local_ip, "clock_offset": self.offset,
+                    "records": [row for _, row in chunk], "runs": runs[start:start + POST_CHUNK],
+                })
+                response.raise_for_status()
+                pending.acknowledge(chunk)
+
+
+def _run_legacy(gateway: str, api_port: int, interval: float, anchors_dir: str | None) -> None:
+    """The logger of commit 5b45eed: sample, post, sleep. A failed post loses that sample."""
     ip = ipaddress.ip_address(gateway)
     if interval <= 0: raise ValueError('interval must be positive')
     endpoint = f'http://[{ip}]:{api_port}' if ip.version == 6 else f'http://{ip}:{api_port}'
@@ -131,7 +259,7 @@ def run(gateway: str, api_port: int = 8080, interval: float = 1.0, anchors_dir: 
                     response.raise_for_status(); offset = clock_offset(float(response.json()['unix_time']), before, after)
                     last_sync = time.monotonic()
                 now=time.time()
-                observed = batches(str(ip),now,_connections(system))
+                observed = legacy_attribution.batches(str(ip),now,legacy_attribution._connections(system))
                 if not observed: observed = {source_ip(str(ip)): []}
                 runs = demo_runs(anchors_dir,device,now) if anchors_dir else []
                 for local_ip, records in observed.items():
@@ -140,3 +268,88 @@ def run(gateway: str, api_port: int = 8080, interval: float = 1.0, anchors_dir: 
             except (httpx.HTTPError,OSError,ValueError) as exc:
                 print(f'[device-logger] {type(exc).__name__}: {exc}',flush=True)
             time.sleep(interval)
+
+
+def legacy_sample(gateway: str, system: str) -> list[dict]:
+    """One sample as the legacy logger takes it, tagged for a "both" recording."""
+    now = time.time()
+    observed = legacy_attribution.batches(gateway, now, legacy_attribution._connections(system))
+    return [dict(row, observer="legacy") for rows in observed.values() for row in rows]
+
+
+def run(gateway: str, api_port: int = 8080, interval: float = 1.0, anchors_dir: str | None = None,
+        poll_interval: float | None = None, attribution: str = "legacy",
+        spool_dir: str | Path = "data/device-log") -> None:
+    """Send this device's connection owners to the gateway, as ``attribution`` reads them.
+
+    "legacy" samples and posts every ``interval`` seconds. "lifetime" records at
+    TCP snapshot cadence and posts batches separately. "both" does the second and
+    also takes the legacy samples every ``interval`` seconds, tags each record,
+    and keeps a local copy under ``spool_dir``.
+    """
+    join_mode(attribution)
+    gateway = str(ipaddress.ip_address(gateway))
+    system = platform.system()
+    print(f"[device-logger] attribution={attribution}", flush=True)
+    if attribution == "legacy":
+        return _run_legacy(gateway, api_port, interval, anchors_dir)
+    if poll_interval is None:
+        poll_interval = interval if system == "Darwin" else POLL_INTERVAL
+    if any(not math.isfinite(value) or value <= 0 for value in (interval, poll_interval)):
+        raise ValueError("intervals must be finite and positive")
+    observer = DeviceObserver(gateway, system, poll_interval)
+    pending = PendingObservations()
+    spool = Spool(spool_dir, socket.gethostname(), system) if attribution == "both" else None
+    if spool:
+        print(f"[device-logger] local copy: {spool.path}", flush=True)
+    reporter = DeviceReporter(gateway, api_port, socket.gethostname(), system, anchors_dir,
+                              on_offset=spool.clock if spool else None)
+    stop = threading.Event()
+
+    def keep(rows: list[dict]) -> None:
+        if spool:
+            rows = [dict(row) for row in rows]
+            for row in rows:
+                row.setdefault("observer", "lifetime")
+            spool.records(rows)
+        pending.add(rows)
+
+    def legacy_loop() -> None:
+        while not stop.is_set():
+            try:
+                keep(legacy_sample(gateway, system))
+            except (OSError, ValueError, psutil.Error) as exc:
+                print(f"[device-logger] {type(exc).__name__}: {exc}", flush=True)
+            stop.wait(interval)
+
+    def post_loop():
+        with httpx.Client(timeout=5.0, trust_env=False) as client:
+            def post():
+                try:
+                    reporter.send(client, pending)
+                except (httpx.HTTPError, OSError, ValueError, KeyError) as exc:
+                    print(f"[device-logger] {type(exc).__name__}: {exc}", flush=True)
+            while not stop.is_set():
+                post()
+                stop.wait(interval)
+            if pending.snapshot():
+                post()
+
+    sender = threading.Thread(target=post_loop, name="device-log-poster", daemon=True)
+    sender.start()
+    legacy = threading.Thread(target=legacy_loop, name="device-log-legacy", daemon=True)
+    if spool:
+        legacy.start()
+    try:
+        while not stop.is_set():
+            if spool and not legacy.is_alive():
+                raise RuntimeError("the legacy sampler stopped")
+            try:
+                keep(observer.poll())
+            except (OSError, ValueError, psutil.Error) as exc:
+                print(f"[device-logger] {type(exc).__name__}: {exc}", flush=True)
+            stop.wait(poll_interval)
+    finally:
+        keep(observer.history.update([]))
+        stop.set()
+        sender.join()

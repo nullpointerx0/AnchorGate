@@ -21,6 +21,12 @@ from anchorgate.store import Store
 
 
 class Detector:
+    # Names the gateway's own sessions among devices' sessions; None means this machine.
+    gateway_id: str | None = None
+    # The last packet table with its owners, for reports on attribution coverage.
+    attributed = None
+    _warned = False
+
     def __init__(self, model_path: str | Path, store: Store, settings: Settings | None = None, proclog: str | None = None, demo_mode: bool = False):
         self.settings = settings or Settings()
         self.bundle = baseline.load(str(model_path))
@@ -30,6 +36,8 @@ class Detector:
         self.demo_mode = demo_mode
         # SNI cache across files: a keep-alive connection's ClientHello may be in an earlier pcap.
         self._sni: dict[str, str] = {}
+        if self.settings.session_key == "process":
+            print(f"[detect] attribution={self.settings.attribution}", flush=True)
 
     @property
     def version(self) -> str:
@@ -46,18 +54,26 @@ class Detector:
         settings = self.settings
         if self.settings.session_key == "process" and not packets.empty:
             import pandas as pd
-            from anchorgate.host import attribute_flows, load_proclog
+            from anchorgate.host import attribute_flows, load_proclog, records_for
             if not self.proclog:
                 raise ValueError("process detection requires proclog")
-            flows = attribute_flows(build_flows(packets), pd.DataFrame(), load_proclog(self.proclog))
+            mode = self.settings.attribution
+            flows = attribute_flows(build_flows(packets), pd.DataFrame(), load_proclog(self.proclog), mode)
             packets = packets.merge(flows[["flow_key", "pid", "process_name"]], on="flow_key", validate="many_to_one")
             if getattr(self, 'demo_mode', False):
                 from anchorgate.host import attribute_device_packets
-                records = self.store.device_records()
-                packets = attribute_device_packets(packets, records, self.store.devices(), socket.gethostname())
+                stored = self.store.device_records()
+                records = records_for(stored, mode)
+                if stored and not records and not self._warned:
+                    self._warned = True
+                    print(f"[detect] warning: no device record was made for {mode} attribution; "
+                          "check ANCHORGATE_ATTRIBUTION on the devices", flush=True)
+                packets = attribute_device_packets(packets, stored, self.store.devices(),
+                                                   self.gateway_id or socket.gethostname(), mode)
                 endpoints = set(self.settings.ai_endpoints)
                 endpoints.update(f"{r['raddr']}:{r['rport']}" for r in records if r['rport'] == 11434)
                 settings = replace(self.settings, ai_endpoints=sorted(endpoints))
+        self.attributed = packets
         # Reuse the training path's session-building and feature functions;
         # demo attribution and observed traffic can still differ.
         sessions = build_sessions(packets, settings)
