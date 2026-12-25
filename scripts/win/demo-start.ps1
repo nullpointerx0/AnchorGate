@@ -73,12 +73,13 @@ function Save-Test2State {
     $tmp=$journal+'.tmp'
     # The run-local journal also preserves process identities if startup is interrupted.
     $state | ConvertTo-Json -Depth 5 | Set-Content -LiteralPath $tmp -Encoding UTF8
-    if (Test-Path -LiteralPath $journal) { [IO.File]::Replace($tmp,$journal,$null) }
+    if (Test-Path -LiteralPath $journal) { [IO.File]::Replace($tmp,$journal,[NullString]::Value) }
     else { [IO.File]::Move($tmp,$journal) }
 }
 function Start-DemoJob($name,$exe,$argList) {
     $job=Start-Process -FilePath $exe -ArgumentList $argList -WorkingDirectory $root -WindowStyle Hidden -PassThru -RedirectStandardOutput (Join-Path $runDir "$name.out.log") -RedirectStandardError (Join-Path $runDir "$name.err.log")
-    $script:jobs+=@{name=$name;pid=$job.Id;start=$job.StartTime.ToUniversalTime().ToString('o')}
+    # exe and args let the Test 2 supervisor relaunch exactly this component after a fault.
+    $script:jobs+=@{name=$name;pid=$job.Id;start=$job.StartTime.ToUniversalTime().ToString('o');exe=$exe;args=($argList -join ' ')}
     if ($Test2RunId) { Save-Test2State }
 }
 $oldPythonPath=$env:PYTHONPATH
@@ -95,6 +96,8 @@ try {
     $serveArgs=$cliPrefix+@('serve','--db',"`"$db`"",'--pcap-dir',"`"$pcapDir`"",'--proclog',"`"$proclogDir`"",'--demo','--only-new')
     if (-not $Solo) { $serveArgs+=@('--gateway-ip',$ip) }
     if ($netbirdMode) { $serveArgs+=@('--runs-log',"`"$(Join-Path $runDir 'runs.jsonl')`"") }
+    # An unattended Test 2 run only collects. Sessions are built once, after capture stops.
+    if ($Test2RunId) { $serveArgs+='--no-watch' }
     Start-DemoJob 'serve' $cli $serveArgs
     $ready=$false
     for ($i=0; $i -lt 30; $i++) { try { $null=Invoke-WebRequest 'http://127.0.0.1:8080/' -UseBasicParsing -TimeoutSec 2 -Proxy $null; $ready=$true; break } catch { Start-Sleep -Seconds 1 } }

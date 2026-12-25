@@ -6,7 +6,12 @@ if (-not (Test-Path $statePath)) { throw 'No demo state file found.' }
 $state=Get-Content $statePath -Raw | ConvertFrom-Json
 function Is-OurJob($job) {
     $p=Get-Process -Id $job.pid -ErrorAction SilentlyContinue
-    return $p -and [Math]::Abs(($p.StartTime.ToUniversalTime()-[datetime]::Parse($job.start).ToUniversalTime()).TotalSeconds) -lt 2
+    if (-not $p) { return $false }
+    # PowerShell 7 reads ISO strings from JSON as DateTime; Windows PowerShell keeps the text.
+    $started=if ($job.start -is [datetime]) { $job.start } else {
+        [datetime]::Parse($job.start,[cultureinfo]::InvariantCulture,[Globalization.DateTimeStyles]::RoundtripKind)
+    }
+    return [Math]::Abs(($p.StartTime.ToUniversalTime()-$started.ToUniversalTime()).TotalSeconds) -lt 2
 }
 # Stop capture through its stop file so it can perform the final sanitization.
 New-Item -ItemType File -Force $state.stop_file | Out-Null

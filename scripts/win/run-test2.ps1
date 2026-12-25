@@ -17,5 +17,7 @@ if ($CheckOnly) { $arguments+='--check-only' }
 # The supervisor shares the console but is outside the PowerShell pipeline. It
 # handles Ctrl+C itself and finishes cleanup even if PowerShell cancels its wait.
 $runner=Start-Process -FilePath $exe -ArgumentList $arguments -WorkingDirectory $root -NoNewWindow -PassThru
+# Windows PowerShell only fills ExitCode if the handle was read while the process lived.
+$null=$runner.Handle
 $runner.WaitForExit()
 exit $runner.ExitCode
