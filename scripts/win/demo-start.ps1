@@ -6,6 +6,7 @@ param(
     [Parameter(ParameterSetName='NetBird')][string]$InterfaceAlias,
     [Parameter(ParameterSetName='Subnet')][string]$UplinkInterface,
     [Parameter(ParameterSetName='Subnet')][switch]$Solo,
+    [Parameter(ParameterSetName='NetBird')][ValidatePattern('^[0-9]{8}-[0-9]{6}-[a-f0-9]{8}$')][string]$Test2RunId,
     [switch]$NoBrowser,
     [string]$Python=(Join-Path $PSScriptRoot '../../.venv/Scripts/python.exe')
 )
@@ -50,8 +51,9 @@ $pcapDir='data/pcap'
 $proclogDir='data/proclog'
 $cliPrefix=@()
 if ($netbirdMode) {
-    $runId=(Get-Date -Format 'yyyyMMdd-HHmmss')+'-'+[guid]::NewGuid().ToString('N').Substring(0,8)
+    $runId=if ($Test2RunId) { $Test2RunId } else { (Get-Date -Format 'yyyyMMdd-HHmmss')+'-'+[guid]::NewGuid().ToString('N').Substring(0,8) }
     $runDir=Join-Path $root "data/collection/test2-netbird/$runId"
+    if ($Test2RunId -and (Test-Path -LiteralPath $runDir)) { throw "Test 2 run directory already exists: $runDir" }
     $pcapDir=Join-Path $runDir 'pcap'
     $proclogDir=Join-Path $runDir 'proclog'
     $cliPrefix=@('-m','anchorgate.cli')
@@ -64,9 +66,20 @@ if ($netbirdMode) {
 $stopFile=Join-Path $runDir 'capture.stop'
 if (Test-Path $stopFile) { Remove-Item -LiteralPath $stopFile }
 $jobs=@()
+function Save-Test2State {
+    $state=@{ jobs=$jobs; stop_file=$stopFile; database=$db; gateway_ip=$ip; uplink=$UplinkInterface
+              run_dir=$runDir; peer_ip=$PeerIP; interface=$InterfaceAlias }
+    $journal=Join-Path $runDir 'startup-state.json'
+    $tmp=$journal+'.tmp'
+    # The run-local journal also preserves process identities if startup is interrupted.
+    $state | ConvertTo-Json -Depth 5 | Set-Content -LiteralPath $tmp -Encoding UTF8
+    if (Test-Path -LiteralPath $journal) { [IO.File]::Replace($tmp,$journal,$null) }
+    else { [IO.File]::Move($tmp,$journal) }
+}
 function Start-DemoJob($name,$exe,$argList) {
     $job=Start-Process -FilePath $exe -ArgumentList $argList -WorkingDirectory $root -WindowStyle Hidden -PassThru -RedirectStandardOutput (Join-Path $runDir "$name.out.log") -RedirectStandardError (Join-Path $runDir "$name.err.log")
     $script:jobs+=@{name=$name;pid=$job.Id;start=$job.StartTime.ToUniversalTime().ToString('o')}
+    if ($Test2RunId) { Save-Test2State }
 }
 $oldPythonPath=$env:PYTHONPATH
 $oldEndpoints=$env:ANCHORGATE_AI_ENDPOINTS
@@ -76,6 +89,7 @@ try {
         $env:ANCHORGATE_AI_ENDPOINTS="${ip}:11434"
     }
     $db=Join-Path $runDir ('demo-'+(Get-Date -Format 'yyyyMMdd-HHmmss')+'.sqlite')
+    if ($Test2RunId) { Save-Test2State }
     Start-DemoJob 'proclog' $cli ($cliPrefix+@('proclog','--out',"`"$proclogDir`"",'--interval','0.25'))
     Start-DemoJob 'sink' $cli ($cliPrefix+@('sink','--demo'))
     $serveArgs=$cliPrefix+@('serve','--db',"`"$db`"",'--pcap-dir',"`"$pcapDir`"",'--proclog',"`"$proclogDir`"",'--demo','--only-new')
