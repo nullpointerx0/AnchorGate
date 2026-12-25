@@ -138,13 +138,17 @@ The overnight tables in `rebuild\` say `no anchor: <program>` for every role, be
 ```powershell
 $s = Get-Content data\collection\test2-netbird\status.json -Raw | ConvertFrom-Json
 $run = $s.run_directory
-.\.venv\Scripts\anchorgate.exe rebuild --model data\models\stage-i-hosted-candidate.joblib --out "$run\rebuild-with-device-log" `
-    --proclog "$run\proclog" --recording $s.live_database --pcap (Get-ChildItem "$run\sanitized\*.pcap").FullName `
-    --device-log "$run\nebula\device-log" --anchors "$run\nebula\anchors"
-Get-Content "$run\rebuild-with-device-log\summary.md"
+$root = (Get-Location).Path
+Push-Location $run
+& "$root\.venv\Scripts\anchorgate.exe" rebuild --model "$root\data\models\stage-i-hosted-candidate.joblib" --out rebuild-with-device-log `
+    --proclog proclog --recording $s.live_database `
+    --pcap (Get-ChildItem sanitized\*.pcap | ForEach-Object { "sanitized\$($_.Name)" }) `
+    --device-log nebula\device-log --anchors nebula\anchors
+Get-Content rebuild-with-device-log\summary.md
+Pop-Location
 ```
 
-Keep the output inside the run folder, so that training keeps refusing it. The command stops if a sampler still has no records; `--allow-missing-streams` scores what is there and says what is missing.
+Run it as written, from inside the run folder: a night has about 240 capture files, and their full paths do not fit on one Windows command line. The output stays inside the run folder, so training refuses it by path; these CSVs have no `source` column, so do not copy them elsewhere. The command stops if a sampler still has no records; `--allow-missing-streams` scores what is there and says what is missing.
 
 **Success:** the laptop says `OK` (or `OK WITH GAPS`, with every gap listed and understood) with no `MISSING STREAM` line, the gates in step A3 hold, and nebula says `FINISHED`. Planned for 4 hours: **115 runs, 19 to 20 per role, 57 to 60 full 60 s windows per role**, never more than two programs using the model at once. `full` in STATUS counts only sessions that lie between a run's first request and last reply, so it is a lower bound, and short rehearsal runs can show 0. `runs.jsonl` on nebula has each process's own start and end. A rehearsal plans 6 to 7 runs.
 
