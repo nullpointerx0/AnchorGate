@@ -44,15 +44,23 @@ CREATE TABLE IF NOT EXISTS device_runs (
 
 
 class Store:
-    def __init__(self, path: str | Path, readonly: bool = False):
+    def __init__(self, path: str | Path, readonly: bool = False, *, wal: bool = False):
         if not readonly:
             Path(path).parent.mkdir(parents=True, exist_ok=True)
         self._lock = threading.Lock()
-        self.conn = sqlite3.connect(Path(path).resolve().as_uri() + '?mode=ro' if readonly else str(path), uri=readonly, check_same_thread=False)
+        self._last_counts: dict | None = None
+        # Finalized replay snapshots must not acquire WAL sidecars. If a live
+        # WAL pair exists, let SQLite read its outstanding transactions too.
+        uri = Path(path).resolve().as_uri() + '?mode=ro'
+        if readonly and not all(Path(str(path) + suffix).exists() for suffix in ('-wal', '-shm')):
+            uri += '&immutable=1'
+        self.conn = sqlite3.connect(uri if readonly else str(path), uri=readonly, check_same_thread=False)
         self.conn.row_factory = sqlite3.Row
         if readonly:
             self.conn.execute('PRAGMA query_only=ON')
             return
+        if wal:
+            self.conn.execute('PRAGMA journal_mode=WAL')
         self.conn.executescript(SCHEMA)
         for table, column, kind in [('sessions', 'process_name', 'TEXT'), ('sessions', 'pid', 'INTEGER'), ('sessions', 'device_id', 'TEXT'), ('sessions', 'provider', 'TEXT'), ('sessions', 'packet_timeline', 'TEXT'), ('sessions', 'explanation', 'TEXT'), ('sessions', 'iforest_threshold', 'REAL'), ('processed_files', 'duration_s', 'REAL')]:
             existing = {r[1] for r in self.conn.execute(f'PRAGMA table_info({table})')}
@@ -90,7 +98,6 @@ class Store:
             self.conn.execute("INSERT OR REPLACE INTO processed_files (path,processed_at,sessions,duration_s) VALUES (?,?,?,?)", (path, time.time(), sessions, duration_s))
             self.conn.commit()
 
-    # --- reads --------------------------------------------------------------
     def add_device_batch(self, device_id: str, batch) -> None:
         now = time.time()
         with self._lock:
@@ -102,6 +109,8 @@ class Store:
                 [(device_id, r.run_id, r.pid, r.role, r.start + batch.clock_offset, r.end + batch.clock_offset) for r in batch.runs])
             self.conn.commit()
 
+    # Serialize cursor creation AND consumption with the writer. Do expensive
+    # decoding and API response formatting after releasing the connection.
     def devices(self) -> list[dict]:
         with self._lock:
             return [dict(r) for r in self.conn.execute('SELECT * FROM devices ORDER BY device_id')]
@@ -120,7 +129,8 @@ class Store:
             return row[0] if row else '127.0.0.1'
 
     def is_processed(self, path: str) -> bool:
-        return self.conn.execute("SELECT 1 FROM processed_files WHERE path=?", (path,)).fetchone() is not None
+        with self._lock:
+            return self.conn.execute("SELECT 1 FROM processed_files WHERE path=?", (path,)).fetchone() is not None
 
     def alerts(self, since: float | None = None, decision: str | None = None, limit: int = 100) -> list[dict]:
         q, args = "SELECT alerts.*, sessions.device_id AS device_id, sessions.pid AS pid FROM alerts LEFT JOIN sessions ON alerts.session_id=sessions.session_id WHERE 1=1", []
@@ -132,10 +142,13 @@ class Store:
             args.append(decision)
         q += " ORDER BY alerts.id DESC LIMIT ?"
         args.append(limit)
-        return [dict(r) for r in self.conn.execute(q, args).fetchall()]
+        with self._lock:
+            rows = self.conn.execute(q, args).fetchall()
+        return [dict(r) for r in rows]
 
     def alert(self, alert_id: int) -> dict | None:
-        r = self.conn.execute("SELECT * FROM alerts WHERE id=?", (alert_id,)).fetchone()
+        with self._lock:
+            r = self.conn.execute("SELECT * FROM alerts WHERE id=?", (alert_id,)).fetchone()
         return dict(r) if r else None
 
     def sessions(self, client_ip: str | None = None, limit: int = 100) -> list[dict]:
@@ -145,8 +158,10 @@ class Store:
             args.append(client_ip)
         q += " ORDER BY window_start DESC LIMIT ?"
         args.append(limit)
+        with self._lock:
+            records = self.conn.execute(q, args).fetchall()
         rows = []
-        for r in self.conn.execute(q, args).fetchall():
+        for r in records:
             d = dict(r)
             d["probabilities"] = json.loads(d["probabilities"])
             d["prediction_set"] = json.loads(d["prediction_set"])
@@ -160,12 +175,28 @@ class Store:
             rows.append(d)
         return rows
 
-    def counts(self) -> dict:
-        c = self.conn
-        last = c.execute("SELECT MAX(processed_at) FROM processed_files").fetchone()[0]
-        return {
-            "pcaps_processed": c.execute("SELECT COUNT(*) FROM processed_files").fetchone()[0],
-            "last_processed_at": last,
-            "sessions_total": c.execute("SELECT COUNT(*) FROM sessions").fetchone()[0],
-            "alerts_total": c.execute("SELECT COUNT(*) FROM alerts").fetchone()[0],
-        }
+    def processing_metrics(self) -> tuple[dict, float, list[dict]]:
+        with self._lock:
+            counts = dict(self.conn.execute("SELECT decision, COUNT(*) FROM sessions GROUP BY decision"))
+            elapsed = self.conn.execute("SELECT AVG(duration_s) FROM processed_files").fetchone()[0]
+            rows = self.conn.execute(
+                "SELECT path, duration_s FROM processed_files ORDER BY processed_at DESC LIMIT 1000"
+            ).fetchall()
+        return counts, elapsed or 0, [dict(path=r[0], duration_s=r[1] or 0) for r in rows]
+
+    def counts(self) -> dict | None:
+        with self._lock:
+            try:
+                row = self.conn.execute("""
+                    SELECT COUNT(*) AS pcaps_processed, MAX(processed_at) AS last_processed_at,
+                           (SELECT COUNT(*) FROM sessions) AS sessions_total,
+                           (SELECT COUNT(*) FROM alerts) AS alerts_total
+                    FROM processed_files
+                """).fetchone()
+                if row is None or any(row[k] is None for k in ('pcaps_processed', 'sessions_total', 'alerts_total')):
+                    raise sqlite3.DatabaseError("missing count result")
+                self._last_counts = dict(row)
+            except sqlite3.Error as exc:
+                fallback = 'using previous counts' if self._last_counts else 'no counts available'
+                print(f"[store] counts failed: {exc}; {fallback}", flush=True)
+            return self._last_counts.copy() if self._last_counts else None

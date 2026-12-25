@@ -9,7 +9,7 @@ Network choices: phone hotspot using its Wi-Fi subnet; Windows Mobile Hotspot us
 1. Connect all devices to the hotspot or trusted LAN. On the Windows gateway run `Get-NetIPAddress -InterfaceAlias Wi-Fi -AddressFamily IPv4` to verify the address. Install the project environment, Npcap/Wireshark and the demo model; install qwen3:4b and qwen3:8b beforehand.
 2. Use the running Ollama app with **Expose to network** enabled and context length 16384. Do not expose this service on an untrusted network. The start and check scripts verify that the app answers on the chosen interface.
 3. In Administrator PowerShell, at the repo root, run `./scripts/win/demo-firewall-on.ps1 -Subnet '192.168.1.0/24' -InterfaceAlias 'Wi-Fi'`. The default block aliases are `Ethernet` and `Ethernet 2`; specify `-BlockedInterfaceAlias` if these differ. Verify the firewall change before proceeding.
-4. In normal PowerShell run `./scripts/win/demo-start.ps1 -Subnet '192.168.1.0/24' -InterfaceAlias 'Wi-Fi'`. It prints the firewall command but does not run it, checks Ollama via the selected interface, starts the logger, sink, server and capture, then opens the dashboard. It prints the database path. Run `./scripts/win/demo-check.ps1 -Subnet '192.168.1.0/24' -InterfaceAlias 'Wi-Fi'` and resolve any FAIL. The check asks each model for a short answer, which can take time.
+4. In normal PowerShell run `./scripts/win/demo-start.ps1 -Subnet '192.168.1.0/24' -InterfaceAlias 'Wi-Fi'`. It prints the firewall command, checks Ollama via the selected interface and loads qwen3:4b with a 30-minute keep-alive before starting any jobs. It then starts the logger, sink, server and capture, opens the dashboard and prints the database path. Run `./scripts/win/demo-check.ps1 -Subnet '192.168.1.0/24' -InterfaceAlias 'Wi-Fi'` and resolve any FAIL. The check reports whether 4b is loaded before and after testing 8b followed by 4b. Allow time for both models to answer.
 5. Set the device's project-local OpenCode provider base URL to `http://192.168.1.9:11434/v1`, as in DEPLOYMENT.md. On the device, run scripts from the project checkout; they start their own logger and print their own anchor directory. Allow a few seconds between launches.
 
 ```powershell
@@ -29,6 +29,8 @@ sh scripts/demo-lookalike.sh 192.168.1.9 600
 The scripts also include `demo-attack-b` and `demo-attack-c`. The logger reads the same anchor directory as its emulator and sends only expected-run metadata, never labels to the classifier. The benign script requires OpenCode already configured for the gateway; it does not write configuration. Each logger stops when its client exits.
 
 ## During the demo
+
+An offline device remains visible while it has sessions in the selected range. A red link means a matching A, B or C alert is open in that range. The device panel counts unattributed sessions separately from named programs. The Unknown verdict describes the model's training range. Hover over a chart bar for the local window start and verdict counts, or over Tree score for the meaning of the percentages.
 
 Say: “Each row groups one program on one device over a 60-second window. AnchorGate sees packet sizes and timing, not the contents. We wait for a window and capture rotation before a verdict appears.” Select the remote device, open an incident's More row and explain the isolation result, conformal set, feature contributions and packet timeline. Expected badges identify emulator windows; they do not hide alerts.
 

@@ -172,6 +172,8 @@ anchorgate serve   --db data/anchorgate.db --model data/models/baseline.joblib -
 
 ### 3.3 `GET /status`
 
+Live serving uses SQLite WAL. A failed count query logs a warning and returns the last successful counts for this server. If there has been no successful read, the endpoint returns HTTP 503 until counts are available.
+
 ```json
 {
   "model_loaded": true,

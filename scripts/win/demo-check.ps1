@@ -27,12 +27,26 @@ Check 'Ollama and models' {
     $ip=Get-NetIPAddress -InterfaceAlias $InterfaceAlias -AddressFamily IPv4 | Where-Object IPAddress -notlike '169.254.*' | Select-Object -First 1 -ExpandProperty IPAddress
     if (-not $ip) { throw 'No IPv4 address on selected interface.' }
     try { $tags=Invoke-RestMethod -Uri "http://${ip}:11434/api/tags" -TimeoutSec 5 -Proxy $null } catch { throw "Ollama app is not reachable on $ip. Enable Settings > Expose to network in the app, keep context at 16384, and retry." }
-    foreach ($model in @('qwen3:4b','qwen3:8b')) {
-        if (@($tags.models.name) -notcontains $model) { throw "$model not installed." }
-        $body=@{model=$model;prompt='Reply OK.';stream=$false;think=$false;options=@{num_predict=16}} | ConvertTo-Json
-        $reply=Invoke-RestMethod -Uri "http://${ip}:11434/api/generate" -Method Post -ContentType 'application/json' -Body $body -TimeoutSec 180 -Proxy $null
-        if (-not $reply.done -or -not $reply.response) { throw "$model did not return a completed answer." }
+    function Show-LoadedState($stage) {
+        $loaded=Invoke-RestMethod -Uri "http://${ip}:11434/api/ps" -TimeoutSec 5 -Proxy $null
+        $present=@($loaded.models.name) -contains 'qwen3:4b'
+        Write-Host "[demo] qwen3:4b loaded $stage checks = $present"
+        return $present
     }
+    $null=Show-LoadedState 'before'
+    $modelErrors=@()
+    foreach ($model in @('qwen3:8b','qwen3:4b')) {
+        try {
+            if (@($tags.models.name) -notcontains $model) { throw 'Model not installed.' }
+            $request=@{model=$model;prompt='Reply OK.';stream=$false;think=$false;options=@{num_predict=16}}
+            if ($model -eq 'qwen3:4b') { $request.keep_alive='30m' }
+            $body=$request | ConvertTo-Json
+            $reply=Invoke-RestMethod -Uri "http://${ip}:11434/api/generate" -Method Post -ContentType 'application/json' -Body $body -TimeoutSec 180 -Proxy $null
+            if (-not $reply.done -or -not $reply.response) { throw 'No completed answer.' }
+        } catch { $modelErrors+="$model failed. $($_.Exception.Message)" }
+    }
+    if (-not (Show-LoadedState 'after')) { $modelErrors+='qwen3:4b warm-up failed. Check Ollama memory before the demo.' }
+    if ($modelErrors.Count) { throw ($modelErrors -join ' ') }
     "$ip answers with qwen3:4b and qwen3:8b"
 }
 Check 'demo model' {

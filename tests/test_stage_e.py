@@ -39,8 +39,16 @@ def test_role_kit_contents_and_shell_line_endings(tmp_path):
     result=subprocess.run([sys.executable,str(ROOT/'scripts/build_demo_kits.py'),'--bundle',str(bundle),'--out',str(tmp_path)],capture_output=True,text=True)
     assert result.returncode==0, result.stderr
     with zipfile.ZipFile(tmp_path/'kit-teammate-b-macos.zip') as z:
+        assert 'setup-device.py' in z.namelist()
+        assert b'xattr -dr com.apple.quarantine .' in z.read('RUNSHEET.md')
         assert {'p5-demo.bundle','setup-device.sh','device-check.sh','demo-attack-a.sh','demo-attack-b.sh','demo-attack-c.sh','demo-lookalike.sh','RUNSHEET.md'} <= set(z.namelist())
         for name in z.namelist():
             if name.endswith('.sh'): assert b'\r\n' not in z.read(name)
     with zipfile.ZipFile(tmp_path/'kit-teammate-a-windows.zip') as z:
+        assert 'setup-device.py' in z.namelist()
+        assert b'Get-ChildItem -Recurse | Unblock-File' in z.read('RUNSHEET.md')
+        cmd=z.read('run-me-first.cmd')
+        assert b'\r\n' in cmd and b'\n' not in cmd.replace(b'\r\n',b'')
+        assert b'-ExecutionPolicy Bypass -File "%~dp0setup-device.ps1"' in cmd
+        assert cmd.index(b'%ERRORLEVEL%') < cmd.index(b'pause') < cmd.index(b'exit /b %setupCode%')
         assert {'p5-demo.bundle','setup-device.ps1','device-check.ps1','demo-benign.ps1','RUNSHEET.md'} <= set(z.namelist())

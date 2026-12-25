@@ -26,7 +26,7 @@ from anchorgate.store import Store
 def create_app(db_path: str, model_path: str | None, pcap_dir: str, watch: bool = True, poll_s: float = 5.0, proclog: str | None = None, session_key: str = "ip", runs_log: str = "data/runs.jsonl", only_new: bool = False, demo_mode: bool = False, replay: bool = False, gateway_ip: str | None = None) -> FastAPI:
     app = FastAPI(title="AnchorGate API", version=__version__)
     excluded_pcaps = {p.resolve() for p in Path(pcap_dir).glob("*.pcap")} if only_new else set()
-    store = Store(db_path, readonly=replay)
+    store = Store(db_path, readonly=replay, wal=not replay)
     state: dict = {"detector": None}
 
     def _load_model() -> None:
@@ -103,13 +103,11 @@ def create_app(db_path: str, model_path: str | None, pcap_dir: str, watch: bool 
     @app.get("/api/v1/metrics", response_model=Metrics)
     def metrics():
         runs = _runs()
-        alerts = [dict(r) for r in store.conn.execute("SELECT alerts.*, sessions.pid AS process_pid, sessions.pid AS pid, sessions.device_id AS device_id FROM alerts LEFT JOIN sessions ON alerts.session_id = sessions.session_id").fetchall()]
+        alerts = store.alerts(limit=-1)
         expected = sum(_expected(a, runs) for a in alerts)
-        detected = sum(any(_expected(a, [run]) and a.get("process_pid") == run.get("pid") and a.get("decision") in ("A", "B", "C") for a in alerts) for run in runs)
-        counts = {r[0]: r[1] for r in store.conn.execute("SELECT decision, COUNT(*) FROM sessions GROUP BY decision")}
+        detected = sum(any(_expected(a, [run]) and a.get("pid") == run.get("pid") and a.get("decision") in ("A", "B", "C") for a in alerts) for run in runs)
+        counts, elapsed, timings = store.processing_metrics()
         total = sum(counts.values())
-        elapsed = store.conn.execute("SELECT AVG(duration_s) FROM processed_files").fetchone()[0]
-        timings = [dict(path=r[0], duration_s=r[1] or 0) for r in store.conn.execute("SELECT path, duration_s FROM processed_files ORDER BY processed_at DESC LIMIT 1000")]
         return dict(pcap_timings=timings, decisions=counts, alerts_expected=expected, alerts_unexpected=len(alerts)-expected,
                     redteam_detected=detected, redteam_total=len(runs), abstain_rate=counts.get("undecided", 0)/total if total else 0,
                     mean_processing_s=elapsed or 0)
@@ -131,7 +129,10 @@ def create_app(db_path: str, model_path: str | None, pcap_dir: str, watch: bool 
     @app.get("/api/v1/status", response_model=Status)
     def status():
         d = state["detector"]
-        return {"model_loaded": d is not None, "model_version": d.version if d else None, "pcap_dir": pcap_dir, "replay": replay, **store.counts()}
+        counts = store.counts()
+        if counts is None:
+            raise HTTPException(503, "Processing counts temporarily unavailable")
+        return {"model_loaded": d is not None, "model_version": d.version if d else None, "pcap_dir": pcap_dir, "replay": replay, **counts}
 
     @app.get("/api/v1/alerts", response_model=list[Alert])
     def alerts(
@@ -139,7 +140,8 @@ def create_app(db_path: str, model_path: str | None, pcap_dir: str, watch: bool 
         decision: str | None = Query(None, description="A, B, C or unknown"),
         limit: int = Query(100, ge=1, le=2147483647),
     ):
-        return [dict(a, expected=_expected(a, _runs())) for a in store.alerts(since, decision, limit)]
+        runs = _runs()
+        return [dict(a, expected=_expected(a, runs)) for a in store.alerts(since, decision, limit)]
 
     @app.get("/api/v1/alerts/export.jsonl", response_class=PlainTextResponse)
     def export(since: float | None = None, limit: int = Query(1000, ge=1, le=10000)):

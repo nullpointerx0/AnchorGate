@@ -17,6 +17,15 @@ Write-Host ".\scripts\win\demo-firewall-on.ps1 -Subnet `"$Subnet`" -InterfaceAli
 try { $null=Invoke-RestMethod -Uri "http://${ip}:11434/api/tags" -TimeoutSec 5 -Proxy $null } catch { throw "FAIL: Ollama app is not reachable at http://${ip}:11434. In the running Ollama app enable Settings > Expose to network, keep context at 16384, and retry. $($_.Exception.Message)" }
 $stateDir=Join-Path $root 'data/demo-active'
 if (Test-Path (Join-Path $stateDir 'state.json')) { throw 'A demo state file already exists. Run demo-stop.ps1 before starting another demo.' }
+try {
+    Write-Host '[demo] Warming up qwen3:4b before starting capture...'
+    $body=@{model='qwen3:4b';stream=$false;keep_alive='30m'} | ConvertTo-Json
+    $reply=Invoke-RestMethod -Uri "http://${ip}:11434/api/generate" -Method Post -ContentType 'application/json' -Body $body -TimeoutSec 180 -Proxy $null
+    if (-not $reply.done) { throw 'Ollama did not complete the load request.' }
+    $loaded=Invoke-RestMethod -Uri "http://${ip}:11434/api/ps" -TimeoutSec 5 -Proxy $null
+    if (@($loaded.models.name) -notcontains 'qwen3:4b') { throw 'Ollama does not list the model as loaded.' }
+    Write-Host '[demo] qwen3:4b loaded (keep_alive 30m).'
+} catch { throw "FAIL: qwen3:4b warm-up failed before startup. Check the installed model and Ollama memory. $($_.Exception.Message)" }
 New-Item -ItemType Directory -Force $stateDir | Out-Null
 $stopFile=Join-Path $stateDir 'capture.stop'
 if (Test-Path $stopFile) { Remove-Item -LiteralPath $stopFile }

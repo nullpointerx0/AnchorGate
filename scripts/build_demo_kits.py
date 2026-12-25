@@ -10,14 +10,19 @@ def main():
     args=parser.parse_args(); root=Path(__file__).resolve().parents[1]; out=Path(args.out); out.mkdir(parents=True,exist_ok=True)
     bundle=Path(args.bundle)
     if not bundle.is_file(): raise SystemExit('Bundle missing')
-    windows={'setup-device.ps1':'scripts/win/setup-device.ps1','device-check.ps1':'scripts/win/device-check.ps1','RUNSHEET.md':'docs/RUNSHEET_TEAMMATE_A.md'}
+    windows={'run-me-first.cmd':'scripts/win/run-me-first.cmd','setup-device.ps1':'scripts/win/setup-device.ps1','device-check.ps1':'scripts/win/device-check.ps1','RUNSHEET.md':'docs/RUNSHEET_TEAMMATE_A.md'}
     mac={'setup-device.sh':'scripts/setup-device.sh','device-check.sh':'scripts/device-check.sh','RUNSHEET.md':'docs/RUNSHEET_TEAMMATE_B.md'}
     for name,files in [('kit-teammate-a-windows.zip',windows),('kit-teammate-b-macos.zip',mac)]:
         with ZipFile(out/name,'w',ZIP_DEFLATED) as z:
             z.write(bundle,'p5-demo.bundle')
+            z.write(root/'scripts/setup-device.py','setup-device.py')
             for target,source in files.items():
                 content=(root/source).read_bytes()
-                z.writestr(target,content.replace(b'\r\n',b'\n') if target.endswith('.sh') else content)
+                if target.endswith(('.sh', '.cmd')):
+                    content=content.replace(b'\r\n',b'\n')
+                    if target.endswith('.cmd'):
+                        content=content.replace(b'\n',b'\r\n')
+                z.writestr(target,content)
             if name.startswith('kit-teammate-a'):
                 z.writestr('demo-benign.ps1',"param([Parameter(Mandatory=$true,Position=0)][string]$Gateway)\n& \"$PSScriptRoot/AnchorGate-device/scripts/win/demo-benign.ps1\" -Gateway $Gateway\n")
             else:
