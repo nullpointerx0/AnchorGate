@@ -1,0 +1,37 @@
+group,sessions,attribution,filter,benign,A,B,C,undecided,unknown,changed_vs_current_demo
+A,91,as recorded,off,0,71,0,1,19,0,0
+A,91,as recorded,on,0,71,0,1,19,0,0
+A,91,every upload attributed,off,0,71,0,1,19,0,0
+A,91,every upload attributed,on,0,71,0,1,19,0,0
+B,47,as recorded,off,2,0,27,0,18,0,0
+B,47,as recorded,on,0,0,30,0,17,0,3
+B,47,every upload attributed,off,11,0,15,0,21,0,14
+B,47,every upload attributed,on,0,0,30,0,17,0,3
+C,37,as recorded,off,0,1,1,33,2,0,0
+C,37,as recorded,on,0,1,1,33,2,0,0
+C,37,every upload attributed,off,0,1,1,33,2,0,0
+C,37,every upload attributed,on,0,1,1,33,2,0,0
+L1,13,as recorded,off,4,0,0,0,9,0,0
+L1,13,as recorded,on,4,0,0,0,9,0,0
+L1,13,every upload attributed,off,4,0,0,0,9,0,0
+L1,13,every upload attributed,on,4,0,0,0,9,0,0
+L2,17,as recorded,off,17,0,0,0,0,0,0
+L2,17,as recorded,on,17,0,0,0,0,0,0
+L2,17,every upload attributed,off,17,0,0,0,0,0,0
+L2,17,every upload attributed,on,17,0,0,0,0,0,0
+L3,30,as recorded,off,25,0,0,0,5,0,0
+L3,30,as recorded,on,25,0,0,0,5,0,0
+L3,30,every upload attributed,off,22,0,0,0,6,2,3
+L3,30,every upload attributed,on,25,0,0,0,5,0,0
+Ordinary benign,275,as recorded,off,262,1,1,0,7,4,0
+Ordinary benign,275,as recorded,on,265,1,2,0,6,1,4
+Ordinary benign,275,every upload attributed,off,262,1,1,0,7,4,0
+Ordinary benign,275,every upload attributed,on,265,1,2,0,6,1,4
+Hosted Codex,2389,as recorded,off,2385,0,0,0,4,0,0
+Hosted Codex,2389,as recorded,on,2385,0,0,0,4,0,0
+Hosted Codex,2389,every upload attributed,off,2385,0,0,0,4,0,0
+Hosted Codex,2389,every upload attributed,on,2385,0,0,0,4,0,0
+Hosted Claude,616,as recorded,off,610,0,0,0,6,0,0
+Hosted Claude,616,as recorded,on,601,0,0,0,15,0,9
+Hosted Claude,616,every upload attributed,off,610,0,0,0,6,0,0
+Hosted Claude,616,every upload attributed,on,601,0,0,0,15,0,9
