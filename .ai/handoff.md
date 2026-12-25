@@ -1,22 +1,30 @@
 # Handoff
 
-- Agent: Codex; Date: 2026-12-11.
-- Goal: Stage J dashboard and README fixes without changing detection.
-- Changed: chart has local-time range ticks and verdict tooltips; stale devices show offline and last seen; table calls the existing display Tree score; README reflects the current gateway, evaluation and demo model. Added dashboard tests.
-- Files: README.md, src/anchorgate/static/dashboard.html, tests/test_stage_j_dashboard.py.
-- Verification: 122 passed, one Starlette deprecation warning. Merged f5e8f6e to main; never push.
-- Open issues: future proclog should record executable path. Preserve untracked docs/design/; no data/break-glass training.
-- Next step: await user instructions. Demo model remains data/models/stage-i-hosted-candidate.joblib; old model remains available.
+- Agent: Claude Code (orchestrating Codex and Sonnet subagents); Date: 2026-12-26.
+- Goal: Stage M before the 5 Jan 2027 faculty review: upload attribution, NetBird Test 2, unattended overnight run, explainer site.
+- State: M1 to M4 are merged into local main in that order. Full suite: 309 passed. Never push. Demo model and thresholds unchanged (data/models/stage-i-hosted-candidate.joblib).
 
-## Stages K and L (Claude Code, orchestrating; 2026-12-25)
+## What changed and why
 
-- Goal: demo reliability (K) and paper results from existing data (L) before the 5 Jan faculty review. Both are merged into local main; never push.
-- Stage K commits: a72bdba, 2f536c3, adaba98. Locked SQLite access with WAL for the live server only, counts() fallback, "unattributed" programs, qwen3:4b warm-up, resumable teammate kits with run-me-first.cmd. demo-stop.ps1 now folds the WAL into one .sqlite; copy a recording only after it says "Recording ready to copy". No capture, feature, model, threshold or decision change.
-- Stage L commits: 1293ecd, f06b869. All results are in results/p6/RESULTS.md; rerun with scripts/p6_stage_l.py (about 3 minutes, reads data/ only).
-- Paper correction: the full 23-feature model's top-label benign false-alarm rate is 0.7% (2/275), not 1.8%. 1.8% (5/275) is the 5-feature model. The final-decision rate is 0.4%. The other listed paper numbers are confirmed.
-- B upload-attribution gap: 95 of 100 flows to the upload port (18080) in the three collections got no program name and were dropped before sessions were built, so B's upload is mostly invisible to the model. Not fixed.
-- Class B candidate (previous-window features) passes its Test 1 gate but is report-only: hosted sessions called benign fall from 31.0% to 0.5% (Claude) and 6.2% to 0.1% (Codex). Do not switch to it.
-- Verification: 158 passed on main at f06b869. data/p5-demo.bundle and both kits in dist/ were rebuilt from f06b869.
-- Open issues: no live rehearsal yet with hotspot, capture, firewall and teammate laptops. data/demo-active/state.json is left over from 11 Dec, so run scripts/win/demo-stop.ps1 once before the next demo-start. Near-empty windows occur only for emulators, not ordinary benign sessions (possible lab artefact).
-- Delegation rule from the user: Codex subagents use GPT 6.2 Sol. If a task seems to need Astra or another higher-tier model, do not start it; say which task, why and the expected benefit, and wait for an answer.
-- Next step: await user instructions. Demo model unchanged.
+- **M1 attribution** (`7228950`). `ANCHORGATE_ATTRIBUTION` = `legacy` (default: demo, kits, replay), `lifetime` (new 50/100 ms polling with connection lifetimes) or `both` (records each sampler, live join uses legacy). The AI-endpoint filter was measured and dropped: it changed 9 hosted Claude and 4 ordinary benign sessions, limit 2. Cite `results/m1/FILTER_COMPARISON.md`. The 90% target for B uploads was missed: 4 of 6 with an experimental logger at 65% of a core. The default (about 5%) was only measured on synthetic connections: the host logger catches 24% at 1.5 ms and 98% at 50 ms. ETW is a proposal in `results/m1/RESULTS.md`; do not build it before 5 Jan.
+- **M2 NetBird** (`137a9a5`). Opt-in guard for one NetBird peer, header-only RAW capture of that peer, firewall rules for one /32. Recordings live in `data/collection/test2-netbird/`; training refuses them.
+- **M3 overnight Test 2** (`fe3f3c6`). `scripts/win/run-test2.ps1` on the laptop, `scripts/test2-schedule.sh` on nebula (systemd user timer, no root). Records `both`, scores `legacy` and `lifetime`. All commands: `docs/TEST2.md`.
+- **M4 explainer** (`9623d3c`). `.\scripts\win\explainer.ps1`, http://127.0.0.1:8090/. Separate from the dashboard.
+
+## Open issues
+
+- No live rehearsal yet: real dumpcap on wt0, the firewall rules, the nebula timer and B upload attribution over NetBird are untested.
+- Better attribution makes the current model worse on B (what-if: 27 to 15 called B, 2 to 11 called benign). Expect it in Test 2's lifetime column. The proper fix is a retrain, not started.
+- The model used in `results/m1` is the demo model; the paper's main tables in `results/p6` use the earlier baseline. Do not mix their numbers.
+- OpenCode is not on nebula, so L1 and L3 are the benign stand-ins there.
+- Paper correction from Stage L: full 23-feature model's top-label false-alarm rate is 0.7% (2/275), final-decision rate 0.4% (1/275).
+
+## Rules from the user
+
+- Codex subagents use GPT 6.2 Sol; if Codex is limited, a Sonnet subagent. Ask before Astra or higher.
+- Nebula: only `/home/kpv/AIML_Proj-p5a` and the user scheduler; never Docker, containers (`seatl-*`) or system settings. Tailscale is control only.
+- Do not remove `data/agentwork` or other worktrees under `data/`. Leave untracked `docs/design/` alone.
+
+## Next step
+
+Rehearsal with the user (docs/TEST2.md A2 and A3), then the night timer (A4). Evaluating Test 2 is the next stage and waits for the user.
