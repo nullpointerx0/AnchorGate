@@ -292,6 +292,9 @@ behaviour (R), and B is not worse (B called benign not up, B called B not down).
 rule itself, by filtering packets before the unchanged `build_sessions`. The path taken instead is the attribution
 setting (`ANCHORGATE_ATTRIBUTION`, see `results/m1/RESULTS.md`).
 
+Direction of the changes that failed the condition: of the 4 ordinary benign ones, 3 are better (unknown to
+benign) and 1 is worse (undecided to B, a new false alarm); all 9 hosted Claude ones are worse (benign to undecided).
+
 | variant | attribution | rule |
 | --- | --- | --- |
 | R | as recorded | off |
