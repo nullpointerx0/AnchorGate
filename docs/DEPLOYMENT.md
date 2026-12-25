@@ -195,6 +195,15 @@ Use Python 3.11-3.13 (we use 3.13), Npcap loopback support, Wireshark dumpcap, a
 .\.venv\Scripts\anchorgate.exe extract --pcap-dir data/pcap --out data/sessions.csv
 ```
 
+**Attribution.** The default, `legacy`, needs nothing. To record a run that can be scored both ways (Test 2), set the variable in every PowerShell window before starting anything, on the gateway and on each device:
+
+```powershell
+$env:ANCHORGATE_ATTRIBUTION = 'both'
+.\scripts\win\demo-start.ps1 -Subnet <cidr> -InterfaceAlias <name>   # devices: demo-device.ps1 (or .sh with export)
+```
+
+After `demo-stop.ps1`, collect each device's `data/device-log/` and anchor folder and run `anchorgate rebuild` (API.md). Use the same checkout on every device: kits built before this setting record legacy samples only.
+
 The unattended agent runner uses the isolated, git-ignored worktree `data/agentwork`; it must never run against the main repository root.
 
 The main repository must be clean before starting the agent runner. The worktree location guard, OpenCode permission rules, and before/after Git status tripwire are not a security boundary; detected changes are left in place.

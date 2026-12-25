@@ -33,6 +33,12 @@ How we prove AnchorGate works, and where it does not. Every experiment here must
 
 Report per step: detection rate (recall on A/B/C), false-alarm rate on benign, abstain rate, and the attacker's cost (extra bytes, extra delay, lower C2 throughput).
 
+### 2.2 Test 2 is scored under both attributions
+
+Test 2 (real use on the demo setup) is recorded with `ANCHORGATE_ATTRIBUTION=both` on the gateway and on every device, then rebuilt with `anchorgate rebuild`. Report `legacy` and `lifetime` side by side, per role, with the number of flows that have a program under each. `legacy` is what the demonstrated model was trained with and is what the dashboard showed. `lifetime` attributes more short connections, so sessions can contain more upload traffic than the model saw in training; a difference between the two is a finding, not a reason to report only one.
+
+A run is complete only if `summary.md` has no `MISSING STREAM` line. A device with an older kit records legacy samples only; say so and do not present its `lifetime` column as a lifetime measurement. No flow is excluded by destination under either attribution.
+
 ## 3. Metrics
 
 | Metric | Definition |

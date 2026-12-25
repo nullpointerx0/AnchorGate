@@ -18,6 +18,16 @@ CLASSES = ["benign", "A", "B", "C"]
 DECISION_UNDECIDED = "undecided"
 DECISION_UNKNOWN = "unknown"
 MALICIOUS = {"A", "B", "C"}
+# How captured traffic is matched to the program that sent it. "both" is a recording mode: the loggers keep
+# what each of the other two would have recorded, and anything that reads it live uses "legacy".
+ATTRIBUTIONS = ("legacy", "lifetime", "both")
+
+
+def join_mode(attribution: str) -> str:
+    """The attribution a reader of the records uses: "legacy" or "lifetime"."""
+    if attribution not in ATTRIBUTIONS:
+        raise ValueError(f"ANCHORGATE_ATTRIBUTION must be one of {', '.join(ATTRIBUTIONS)}, not {attribution!r}")
+    return "legacy" if attribution == "both" else attribution
 
 
 @dataclass
@@ -37,6 +47,8 @@ class Settings:
     )
     ai_endpoints: list[str] = field(default_factory=lambda: _env_list("ANCHORGATE_AI_ENDPOINTS", "127.0.0.1:11434,::1:11434"))
     session_key: str = field(default_factory=lambda: os.environ.get("ANCHORGATE_SESSION_KEY", "ip"))
+    # "legacy" is the attribution the demo model was trained and demonstrated with.
+    attribution: str = field(default_factory=lambda: os.environ.get("ANCHORGATE_ATTRIBUTION", "").strip().lower() or "legacy")
     benign_processes: list[str] = field(default_factory=lambda: _env_list("ANCHORGATE_BENIGN_PROCESSES", "codex,codex.exe,opencode,opencode.exe,claude,claude.exe,node.exe,ollama.exe"))
     # Session window length in seconds (tumbling windows per client IP).
     window_s: float = float(os.environ.get("ANCHORGATE_WINDOW_S", "60"))
@@ -44,6 +56,9 @@ class Settings:
     burst_gap_s: float = float(os.environ.get("ANCHORGATE_BURST_GAP_S", "0.25"))
     # Conformal miscoverage level (0.1 = sets contain the true class ~90% of the time).
     alpha: float = float(os.environ.get("ANCHORGATE_ALPHA", "0.1"))
+
+    def __post_init__(self) -> None:
+        join_mode(self.attribution)
 
 
 def domain_is_ai(sni: str | None, patterns: list[str]) -> bool:

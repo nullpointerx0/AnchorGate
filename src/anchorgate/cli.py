@@ -12,6 +12,7 @@ import sys
 from pathlib import Path
 
 from anchorgate import __version__
+from anchorgate.config import ATTRIBUTIONS
 
 
 def _pcaps(args) -> list[Path]:
@@ -51,7 +52,8 @@ def cmd_extract(a):
             sys.exit("process extraction requires --proclog")
         from anchorgate.host import attribute_flows, load_proclog
         import pandas as pd
-        flows = attribute_flows(flows, pd.DataFrame(), load_proclog(a.proclog))
+        print(f"attribution={s.attribution}")
+        flows = attribute_flows(flows, pd.DataFrame(), load_proclog(a.proclog), s.attribution)
         packets = packets.merge(flows[["flow_key", "pid", "process_name", "anchor_label", "anchor_actor", "n_anchors"]], on="flow_key", how="left", validate="many_to_one")
         dropped = packets[(packets["process_name"] == "unknown") & ~_ai_mask(packets, s)]["flow_key"].nunique()
         print(f"dropped unknown non-AI flows={dropped}")
@@ -240,6 +242,14 @@ def cmd_gateway(a):
     capture(lab_iface, a.out_dir, a.rotate, a.duration)
 
 
+def cmd_rebuild(a):
+    from anchorgate.rebuild import rebuild_both_attributions
+    rebuild_both_attributions(a.model, a.out, proclog=a.proclog, recording=a.recording, pcaps=a.pcap,
+                              anchors=a.anchors or (), device_logs=a.device_log or (), gateway_id=a.gateway_id,
+                              allow_missing_streams=a.allow_missing_streams)
+    print((Path(a.out) / "summary.md").read_text(encoding="utf-8"), end="")
+
+
 def cmd_lab_client(a):
     from anchorgate.lab.clients import main
     from anchorgate.lab.netbird import is_netbird_ipv4
@@ -282,8 +292,9 @@ def cmd_certs(a):
 
 
 def cmd_proclog(a):
+    from anchorgate.config import Settings
     from anchorgate.proclog import run
-    run(a.out, a.interval)
+    run(a.out, a.interval, a.attribution or Settings().attribution)
 
 
 def cmd_coverage(a):
@@ -328,11 +339,12 @@ def cmd_sink(a):
 def cmd_device_logger(a):
     from anchorgate.device_logger import run
     from anchorgate.lab.clients import validate_demo_target
+    from anchorgate.config import Settings
     from anchorgate.lab.netbird import is_netbird_ipv4
     gateway = validate_demo_target(a.gateway)
     if is_netbird_ipv4(gateway) and a.api_port != 8080:
         raise SystemExit("NetBird device-logger uses the demo API port 8080")
-    run(gateway, a.api_port, a.interval, a.anchors, a.poll_interval)
+    run(gateway, a.api_port, a.interval, a.anchors, a.poll_interval, a.attribution or Settings().attribution)
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -366,13 +378,15 @@ def build_parser() -> argparse.ArgumentParser:
     c.add_argument('--gateway', required=True, help='gateway IP address')
     c.add_argument('--api-port', type=int, default=8080)
     c.add_argument('--interval', type=float, default=1.0, help='POST interval in seconds')
-    c.add_argument('--poll-interval', type=float, help='TCP snapshot interval in seconds')
+    c.add_argument('--poll-interval', type=float, help='lifetime TCP snapshot interval in seconds')
+    c.add_argument('--attribution', choices=ATTRIBUTIONS, help='default ANCHORGATE_ATTRIBUTION or legacy')
     c.add_argument('--anchors', help='optional local demo anchors for expected-run badges only')
     c.set_defaults(fn=cmd_device_logger)
 
     c = sub.add_parser("proclog", help="log new TCP connections")
     c.add_argument("--out", default="data/proclog")
-    c.add_argument("--interval", type=float, help="fixed delay in seconds (default: adaptive)")
+    c.add_argument("--interval", type=float, help="fixed delay in seconds (default: 0.25 in legacy mode, else adaptive)")
+    c.add_argument("--attribution", choices=ATTRIBUTIONS, help="default ANCHORGATE_ATTRIBUTION or legacy")
     c.set_defaults(fn=cmd_proclog)
 
     c = sub.add_parser("proclog-coverage", help="report flow process-name coverage")
@@ -448,6 +462,19 @@ def build_parser() -> argparse.ArgumentParser:
     c.add_argument("--session-key", choices=["ip", "process"], default="ip")
     c.add_argument("--runs-log", default="data/runs.jsonl")
     c.set_defaults(fn=cmd_serve)
+
+    c = sub.add_parser("rebuild", help="score a recorded run under legacy and lifetime attribution")
+    c.add_argument("--model", required=True)
+    c.add_argument("--out", required=True, help="new output folder")
+    c.add_argument("--proclog", required=True)
+    c.add_argument("--recording", help="the gateway's stopped demo database")
+    c.add_argument("--pcap", nargs="*", help="captures (default: the ones the recording processed)")
+    c.add_argument("--anchors", nargs="*", help="anchor folders; they name roles and never affect sessions")
+    c.add_argument("--device-log", nargs="*", help="device loggers' local copies (files or folders)")
+    c.add_argument("--gateway-id", help="name of the gateway's own sessions (default: this machine)")
+    c.add_argument("--allow-missing-streams", action="store_true",
+                   help="score even if a sampler recorded nothing, and say so in the summary")
+    c.set_defaults(fn=cmd_rebuild)
 
     c = sub.add_parser("mock-llm", help="run mock LLM/MCP/upload services over TLS (lab only)")
     c.add_argument("--certs", required=True)

@@ -20,6 +20,8 @@ Decision = Literal["benign", "A", "B", "C", "undecided", "unknown"]
 class DeviceConnection(BaseModel):
     ts: float
     seen_until: float | None = None
+    # Which sampler made the record in a "both" recording; absent from a single logger.
+    observer: Literal['legacy', 'lifetime'] | None = None
     pid: int = Field(gt=0)
     process_name: str = Field(min_length=1, max_length=256)
     laddr: str

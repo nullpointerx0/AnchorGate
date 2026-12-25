@@ -4,17 +4,22 @@ from __future__ import annotations
 import json
 import os
 import socket
+from functools import partial
 
 import httpx
 import pandas as pd
 import pytest
 
 from anchorgate.device_logger import DeviceReporter, PendingObservations
-from anchorgate.host import attribute_device_packets, attribute_flows
+from anchorgate import host
 from anchorgate.linux_tcp import LinuxTcpOwners, matching_sockets
 from anchorgate.schemas import DeviceBatch
 from anchorgate.store import Store
 from anchorgate.tcp_observation import ConnectionHistory, WindowsTcpTable
+
+# These cover the lifetime join; the default join is the legacy one.
+attribute_flows = partial(host.attribute_flows, attribution="lifetime")
+attribute_device_packets = partial(host.attribute_device_packets, attribution="lifetime")
 
 
 def observation(ts, pid=10, name='client', **extra):
