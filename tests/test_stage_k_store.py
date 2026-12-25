@@ -212,6 +212,11 @@ def test_replay_interrupted_recording(interrupted_recording, include_shm):
     assert snapshot() == before
 
 
+def output_contains(output: str, message: str) -> bool:
+    # PowerShell can wrap warnings even in the middle of a word.
+    return ''.join(message.split()) in ''.join(output.split())
+
+
 def run_demo_stop(db):
     ps = shutil.which('powershell') or shutil.which('pwsh')
     if not ps:
@@ -227,14 +232,14 @@ def run_demo_stop(db):
                              '-File', str(script), '-Python', sys.executable], cwd=root,
                             capture_output=True, text=True, timeout=30)
     assert result.returncode == 0, result.stdout + result.stderr
-    assert not state.exists() and '[demo] Stopped.' in result.stdout
+    assert not state.exists() and output_contains(result.stdout, '[demo] Stopped.')
     return result.stdout
 
 
 def test_demo_stop_finalizes_interrupted_recording(interrupted_recording):
     db = interrupted_recording
     output = run_demo_stop(db)
-    assert 'Recording ready to copy' in output, output
+    assert output_contains(output, 'Recording ready to copy'), output
     assert not Path(f'{db}-wal').exists() and not Path(f'{db}-shm').exists()
     copy = db.parent/'standalone.sqlite'
     shutil.copyfile(db, copy)
@@ -249,13 +254,13 @@ def test_demo_stop_does_not_create_missing_database(tmp_path):
     db = tmp_path/'missing.sqlite'
     output = run_demo_stop(db)
     assert not db.exists()
-    assert 'Recording database not found' in output
-    assert 'Keep the .sqlite, -wal and -shm files together' in output
+    assert output_contains(output, 'Recording database not found')
+    assert output_contains(output, 'Keep the .sqlite, -wal and -shm files together')
 
 
 def test_demo_stop_continues_on_sqlite_error(tmp_path):
     db = tmp_path/'invalid.sqlite'
     db.write_bytes(b'invalid database')
     output = run_demo_stop(db)
-    assert 'Keep the .sqlite, -wal and -shm files together' in output
-    assert 'Recording ready to copy' not in output
+    assert output_contains(output, 'Keep the .sqlite, -wal and -shm files together')
+    assert not output_contains(output, 'Recording ready to copy')
