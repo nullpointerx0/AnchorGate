@@ -94,3 +94,18 @@ Report per step: detection rate (recall on A/B/C), false-alarm rate on benign, a
 Benign role L traffic is a hard-negative evaluation subset; report false-alarm rates separately for subtypes L1, L2 and L3 where enough data exists. Subtype is label metadata and must not be used as an inference feature.
 
 Report and ablate labels by `label_source` (`anchor`, `run_window`, `process_name`) where practical. Run-window labels are lab metadata and never inference inputs.
+
+## 8. Current results
+
+The latest results and the checked paper numbers are in [results/p6/RESULTS.md](../results/p6/RESULTS.md) (Stage L). It builds on the P4 split and evaluation in [results/p4/RESULTS.md](../results/p4/RESULTS.md). The demo model is a different model, covered in [results/stage-i/NOTES.md](../results/stage-i/NOTES.md).
+
+| Topic | Section of results/p6/RESULTS.md |
+|---|---|
+| Paper numbers with sources, and benign 274 vs 275 | "Paper numbers" and 1 |
+| No server-name information (ECH-like) | 2 |
+| Conformal coverage and set size per class (E5) | 3 |
+| Class B analysis and the previous-window candidate (report-only) | 4 |
+
+- **Correction:** the full 23-feature model's top-label benign false-alarm rate is **0.7%** (2/275), not 1.8%. The 1.8% (5/275) belongs to the 5-feature flow-statistics model.
+- **Do not mix score types:** top-label scores ignore `unknown` and `undecided`. The final-decision false-alarm rate is 0.4%.
+- **Known gap:** 95 of 100 flows to the upload port got no program name and were dropped before sessions were built, so class B's upload is mostly invisible to the model.

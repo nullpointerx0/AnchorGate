@@ -61,6 +61,7 @@ What each model does, its input and output, how it is trained, and the baselines
 - Decision = the only class in the set; otherwise `undecided`.
 - Guarantee: marginal coverage ≥ 1 - alpha **only if** test data is exchangeable with calibration data. Under drift (E6) this can break, and we must report that.
 - Optional ML-09: class-conditional (Mondrian) conformal so coverage holds per class.
+- Measured coverage per class, standard and Mondrian: [results/p6/RESULTS.md](../results/p6/RESULTS.md), section 3.
 
 ### 2.7 M7: adversarial training
 
