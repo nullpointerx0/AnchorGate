@@ -1,17 +1,32 @@
-param([Parameter(Mandatory=$true)][string]$Subnet,
-      [Parameter(Mandatory=$true)][string]$InterfaceAlias,
-      [string]$UplinkInterface,
-      [double]$MinFreeGB=20)
+[CmdletBinding(DefaultParameterSetName='Subnet')]
+param([Parameter(Mandatory=$true,ParameterSetName='Subnet')][string]$Subnet,
+      [Parameter(Mandatory=$true,ParameterSetName='NetBird')][string]$PeerIP,
+      [Parameter(Mandatory=$true,ParameterSetName='Subnet')]
+      [Parameter(ParameterSetName='NetBird')][string]$InterfaceAlias,
+      [Parameter(ParameterSetName='Subnet')][string]$UplinkInterface,
+      [double]$MinFreeGB=20,
+      [string]$Python=(Join-Path $PSScriptRoot '../../.venv/Scripts/python.exe'))
 $ErrorActionPreference='Stop'
 $root=(Resolve-Path (Join-Path $PSScriptRoot '../..')).Path
 Set-Location $root
 . "$PSScriptRoot/subnet.ps1"
+$netbirdMode=$PSCmdlet.ParameterSetName -eq 'NetBird'
+if ($netbirdMode) {
+    . "$PSScriptRoot/netbird-demo.ps1"
+    . "$PSScriptRoot/netbird-firewall.ps1"
+    $netbird=Find-NetBirdDemoAdapter $PeerIP $InterfaceAlias
+    $InterfaceAlias=$netbird.Name
+}
 $failed=$false
 function Check($name,[scriptblock]$action) {
     try { $detail=& $action; Write-Host "OK   $name : $detail" }
     catch { $script:failed=$true; Write-Host "FAIL $name : $($_.Exception.Message)" }
 }
 Check 'firewall' {
+    if ($netbirdMode) {
+        Assert-NetBirdFirewall $netbird
+        return "$PeerIP/32 via $InterfaceAlias; TCP 11434,18080,8080"
+    }
     $rule=Get-NetFirewallRule -DisplayName 'AnchorGate Demo Allow' -ErrorAction Stop
     if (@($rule).Count -ne 1 -or $rule.Enabled -ne 'True' -or $rule.Action -ne 'Allow' -or $rule.Direction -ne 'Inbound' -or $rule.Profile -ne 'Any') { throw 'Demo allow rule is missing, disabled or has incorrect policy.' }
     $addr=$rule | Get-NetFirewallAddressFilter; $ports=$rule | Get-NetFirewallPortFilter
@@ -24,7 +39,9 @@ Check 'firewall' {
     "$Subnet; TCP 11434,18080,8080; block on $($aliases -join ', ')"
 }
 Check 'Ollama and models' {
-    $ip=Get-NetIPAddress -InterfaceAlias $InterfaceAlias -AddressFamily IPv4 | Where-Object IPAddress -notlike '169.254.*' | Select-Object -First 1 -ExpandProperty IPAddress
+    $ip=if ($netbirdMode) { '127.0.0.1' } else {
+        Get-NetIPAddress -InterfaceAlias $InterfaceAlias -AddressFamily IPv4 | Where-Object IPAddress -notlike '169.254.*' | Select-Object -First 1 -ExpandProperty IPAddress
+    }
     if (-not $ip) { throw 'No IPv4 address on selected interface.' }
     try { $tags=Invoke-RestMethod -Uri "http://${ip}:11434/api/tags" -TimeoutSec 5 -Proxy $null } catch { throw "Ollama app is not reachable on $ip. Enable Settings > Expose to network in the app, keep context at 16384, and retry." }
     function Show-LoadedState($stage) {
@@ -51,12 +68,29 @@ Check 'Ollama and models' {
 }
 Check 'demo model' {
     $modelPath=if ($env:ANCHORGATE_DEMO_MODEL) { $env:ANCHORGATE_DEMO_MODEL } else { 'data/models/stage-i-hosted-candidate.joblib' }
-    & '.\.venv\Scripts\python.exe' -c "import joblib,sys; b=joblib.load(sys.argv[1]); assert all(k in b for k in ('clf','iforest','qhat','features')); print(b.get('version','unknown'))" $modelPath
+    & $Python -c "import joblib,sys; b=joblib.load(sys.argv[1]); assert all(k in b for k in ('clf','iforest','qhat','features')); print(b.get('version','unknown'))" $modelPath
     if ($LASTEXITCODE -ne 0) { throw 'Demo model failed to load.' }
 }
 Check 'dashboard' { $r=Invoke-WebRequest 'http://127.0.0.1:8080/' -UseBasicParsing -TimeoutSec 5 -Proxy $null; if ($r.StatusCode -ne 200 -or $r.Content -notmatch 'AnchorGate') { throw 'Dashboard did not respond as expected.' }; $status=Invoke-RestMethod 'http://127.0.0.1:8080/api/v1/status' -TimeoutSec 5 -Proxy $null; if (-not $status.model_loaded) { throw 'Dashboard server has no model loaded.' }; "HTTP 200; model $($status.model_version)" }
 Check 'free disk' { $drive=Get-PSDrive -Name ([System.IO.Path]::GetPathRoot($root).TrimEnd(':','\')); $gb=[math]::Round($drive.Free/1GB,1); if ($gb -lt $MinFreeGB) { throw "$gb GB free; need $MinFreeGB GB." }; "$gb GB free" }
-if (@(Get-ChildItem -LiteralPath 'data/pcap/raw' -File -ErrorAction SilentlyContinue).Count) { Write-Warning 'data/pcap/raw is not empty. Do not package or delete those files; stop capture and run the sanitizer.' }
+if ($netbirdMode) {
+    Check 'NetBird capture' {
+        $state=Get-Content -LiteralPath 'data/demo-active/state.json' -Raw | ConvertFrom-Json
+        if ($state.peer_ip -ne $PeerIP -or $state.interface -ne $InterfaceAlias -or $state.gateway_ip -ne $netbird.Address) {
+            throw 'Start the demo in NetBird mode for this peer first.'
+        }
+        $summary=Get-Content -LiteralPath (Join-Path $state.run_dir 'summary.json') -Raw | ConvertFrom-Json
+        if ($summary.collection -ne 'test2-netbird' -or $summary.never_train -ne $true) { throw 'Test 2 collection marker is missing.' }
+        $cap=@(Get-CimInstance Win32_Process -Filter "Name = 'dumpcap.exe'" | Where-Object {
+            $_.CommandLine -and $_.CommandLine.Contains($state.run_dir) -and
+            $_.CommandLine.Contains("host $PeerIP ") -and $_.CommandLine.Contains('-y RAW')
+        })
+        if ($cap.Count -ne 1) { throw 'Expected one peer-filtered RAW capture for this run.' }
+        "$InterfaceAlias RAW IPv4; PID $($cap[0].ProcessId); $($state.run_dir)"
+    }
+} elseif (@(Get-ChildItem -LiteralPath 'data/pcap/raw' -File -ErrorAction SilentlyContinue).Count) {
+    Write-Warning 'data/pcap/raw is not empty. Do not package or delete those files; stop capture and run the sanitizer.'
+}
 Check 'offline dashboard assets' {
     $html=Get-Content 'src/anchorgate/static/dashboard.html' -Raw -Encoding UTF8
     if ($html -match '(?i)(https?:)?//(fonts\.googleapis\.com|fonts\.gstatic\.com|cdn\.)') { throw 'Dashboard refers to a remote font or CDN.' }

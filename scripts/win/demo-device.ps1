@@ -1,23 +1,45 @@
 param([Parameter(Mandatory=$true)][ValidateSet('benign','A','B','C','L')][string]$Role,
       [Parameter(Mandatory=$true)][string]$Gateway,
-      [int]$Seconds=600)
+      [int]$Seconds=600,
+      [string]$NetBirdGateway=$env:ANCHORGATE_NETBIRD_GATEWAY)
 $ErrorActionPreference='Stop'
 $root=(Resolve-Path (Join-Path $PSScriptRoot '../..')).Path
 Set-Location $root
 $cli=Join-Path $root '.venv/Scripts/anchorgate.exe'
-$anchors=Join-Path $root ('data/demo-anchors/'+(Get-Date -Format 'yyyyMMdd-HHmmss')+'-'+$PID)
-New-Item -ItemType Directory -Force $anchors | Out-Null
-$oldAnchor=$env:ANCHORGATE_ANCHOR_DIR
-$env:ANCHORGATE_ANCHOR_DIR=$anchors
 $python=Join-Path $root '.venv/Scripts/python.exe'
-& $python -c 'import sys; from anchorgate.lab.clients import validate_demo_target; validate_demo_target(sys.argv[1])' $Gateway
-if ($LASTEXITCODE -ne 0) { throw 'Gateway must be a private directly connected IPv4 address.' }
-$oldFlags=@{}; foreach ($flag in @('OPENCODE_DISABLE_AUTOUPDATE','OPENCODE_DISABLE_MODELS_FETCH','OPENCODE_DISABLE_LSP_DOWNLOAD')) { $oldFlags[$flag]=[Environment]::GetEnvironmentVariable($flag,'Process'); [Environment]::SetEnvironmentVariable($flag,'true','Process') }
-$logger=Start-Process -FilePath $cli -ArgumentList @('device-logger','--gateway',$Gateway,'--anchors',"`"$anchors`"") -WorkingDirectory $root -WindowStyle Hidden -PassThru
-Write-Host "[demo] Anchors: $anchors; logger PID: $($logger.Id)"
+$oldAnchor=$env:ANCHORGATE_ANCHOR_DIR
+$oldNetBird=$env:ANCHORGATE_NETBIRD_GATEWAY
+$oldFlags=@{}
+$logger=$null
 try {
+    if ($NetBirdGateway -and $NetBirdGateway -ne $Gateway) { throw 'The NetBird opt-in must match -Gateway exactly.' }
+    if ($NetBirdGateway) {
+        . "$PSScriptRoot/netbird-demo.ps1"
+        $null=ConvertTo-NetBirdIPv4 $NetBirdGateway
+    }
+    $env:ANCHORGATE_NETBIRD_GATEWAY=$NetBirdGateway
+    & $python -c 'import sys; from anchorgate.lab.clients import validate_demo_target; validate_demo_target(sys.argv[1])' $Gateway
+    if ($LASTEXITCODE -ne 0) { throw 'Gateway failed demo target validation.' }
+    $runId=(Get-Date -Format 'yyyyMMdd-HHmmss')+'-'+$PID
+    if ($NetBirdGateway) {
+        $runDir=Join-Path $root "data/collection/test2-netbird/$runId"
+        $anchors=Join-Path $runDir 'anchors'
+        New-Item -ItemType Directory -Force $anchors | Out-Null
+        @{collection='test2-netbird'; never_train=$true; gateway_ip=$Gateway; started=[DateTime]::UtcNow.ToString('o')} |
+            ConvertTo-Json | Set-Content -Encoding UTF8 (Join-Path $runDir 'summary.json')
+    } else {
+        $anchors=Join-Path $root "data/demo-anchors/$runId"
+        New-Item -ItemType Directory -Force $anchors | Out-Null
+    }
+    $env:ANCHORGATE_ANCHOR_DIR=$anchors
+    foreach ($flag in @('OPENCODE_DISABLE_AUTOUPDATE','OPENCODE_DISABLE_MODELS_FETCH','OPENCODE_DISABLE_LSP_DOWNLOAD')) {
+        $oldFlags[$flag]=[Environment]::GetEnvironmentVariable($flag,'Process')
+        [Environment]::SetEnvironmentVariable($flag,'true','Process')
+    }
+    $logger=Start-Process -FilePath $cli -ArgumentList @('device-logger','--gateway',$Gateway,'--anchors',"`"$anchors`"") -WorkingDirectory $root -WindowStyle Hidden -PassThru
+    Write-Host "[demo] Anchors: $anchors; logger PID: $($logger.Id)"
     if ($Role -eq 'benign') {
-        $work=Join-Path $root ('data/demo-benign-'+(Get-Date -Format 'yyyyMMdd-HHmmss')+'-'+$PID)
+        $work=if ($NetBirdGateway) { Join-Path $runDir 'benign-work' } else { Join-Path $root "data/demo-benign-$runId" }
         New-Item -ItemType Directory -Force $work | Out-Null
         @'
 def average(values):
@@ -41,7 +63,8 @@ def average(values):
     Start-Sleep -Seconds 2
     if ($code -ne 0) { throw "Demo client exited with code $code." }
 } finally {
-    Stop-Process -Id $logger.Id -ErrorAction SilentlyContinue
+    if ($logger -and -not $logger.HasExited) { Stop-Process -Id $logger.Id -ErrorAction SilentlyContinue }
     $env:ANCHORGATE_ANCHOR_DIR=$oldAnchor
+    $env:ANCHORGATE_NETBIRD_GATEWAY=$oldNetBird
     foreach ($flag in $oldFlags.Keys) { [Environment]::SetEnvironmentVariable($flag,$oldFlags[$flag],'Process') }
 }

@@ -182,3 +182,9 @@ After anchor overlap, a completed A/B/C/L emulator run may label a session whose
 ## P5a demo capture and device attribution
 
 `demo-ipv4_*.pcap` and `demo-ipv6_*.pcap` contain header-only Ethernet EN10MB snapshots for TCP 11434/18080 (54 and 74 bytes respectively). Capture rejects malformed TCP headers and unsupported link types; IPv6 extension headers and non-first fragments are excluded. No demo-port payload is written. Existing separate hosted TCP 443 capture retains its documented sanitizer and raw-rotation policy. Device connection records carry device id, OS, source IP, PID, process name, local/remote IP and port, timestamp and round-trip clock-offset estimate. Gateway storage corrects timestamps by adding the offset. Demo live sessions group by device, process and PID in the existing window and use the same 23 feature calculations; packet-level latest tuple attribution is bounded to one hour. Short connections may be missed between one-second logger polls.
+
+## Test 2 NetBird collection
+
+Each gateway run lives under `data/collection/test2-netbird/<run-id>/`. Its `summary.json` records `collection: "test2-netbird"`, `never_train: true`, peer and gateway IPv4, adapter, and UTC start/end times. The run contains `pcap/`, `proclog/`, logs, and a SQLite recording with device process metadata and session results. Store derived flow and session exports in the same run directory. Extracted and labeled CSVs carry `source=test2-netbird`.
+
+`demo-netbird-ipv4_*.pcap` uses classic pcap link type 101 (RAW IP) and a 40-byte IPv4 snapshot through the minimum TCP header. The reader, sanitizer and verifier also understand named IPv6 RAW files with a 60-byte minimum header snapshot. The configured peer and the live capture are IPv4. The CLI and evaluation scripts refuse Test 2 paths, evaluation-only summaries and tagged rows as training or calibration inputs.

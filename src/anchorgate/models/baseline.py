@@ -16,6 +16,7 @@ from sklearn.ensemble import HistGradientBoostingClassifier, IsolationForest
 from sklearn.metrics import classification_report, f1_score
 
 from anchorgate import __version__
+from anchorgate.collections import reject_training_rows
 from anchorgate.config import CLASSES, DECISION_UNDECIDED, DECISION_UNKNOWN, MALICIOUS
 from anchorgate.features.sessions import FEATURE_COLUMNS
 from anchorgate.models import conformal
@@ -49,6 +50,7 @@ def beacon_heuristic(df: pd.DataFrame, cv_threshold: float = 0.25, min_requests:
 
 
 def train(labeled: pd.DataFrame, alpha: float = 0.1, seed: int = 0) -> tuple[dict, dict]:
+    reject_training_rows(labeled)
     df = labeled[labeled["label"].isin(CLASSES)].copy()
     present = [c for c in CLASSES if c in set(df["label"])]
     if len(present) < 2:

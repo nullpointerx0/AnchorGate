@@ -10,6 +10,7 @@ import numpy as np
 import pandas as pd
 from sklearn.base import clone
 from sklearn.metrics import f1_score, recall_score
+from anchorgate.collections import read_training_csv, reject_training_paths
 from anchorgate.models import conformal
 from anchorgate.models.baseline import predict
 
@@ -34,10 +35,11 @@ def split_hosted(data: pd.DataFrame) -> pd.DataFrame:
 def historical_hosted() -> pd.DataFrame:
     # Fixed P3 source; never glob data/ and never read break-glass recordings.
     path=Path('data/review-resanitized-separated/labeled.csv')
-    df=pd.read_csv(path,keep_default_na=False)
+    df=read_training_csv(path)
     df=df[(df.endpoint_kind=='hosted')&(df.label_source=='process_name')&(df.tool.isin(['codex','claude']))&(df.label=='benign')].copy()
     pieces=[]
     for run in RUNS:
+        reject_training_paths(Path('data/collection') / run)
         info=json.loads((Path('data/collection')/run/'summary.json').read_text(encoding='utf-8-sig'))
         start=dt.datetime.fromisoformat(info['started'].replace('Z','+00:00')).timestamp()
         end=dt.datetime.fromisoformat(info['ended'].replace('Z','+00:00')).timestamp()
@@ -76,7 +78,7 @@ def main() -> None:
     args=parser.parse_args(); target=Path(args.candidate_out)
     if target.exists(): raise FileExistsError('candidate already exists; choose a fresh path')
     current=joblib.load('data/models/p5-demo-lightgbm.joblib'); features=current['features']
-    pool=pd.read_csv('data/p4/stage2-pool.csv',keep_default_na=False)
+    pool=read_training_csv('data/p4/stage2-pool.csv')
     base=pool[(pool.label.isin(CLASSES))&(pool.split=='train')]
     look=pool[pool.label.isin(['L1','L2','L3'])].copy(); look['label']='benign'
     local_train=pd.concat([base,look],ignore_index=True)

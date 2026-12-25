@@ -9,6 +9,7 @@ import numpy as np
 import pandas as pd
 from sklearn.ensemble import HistGradientBoostingClassifier, IsolationForest
 from sklearn.metrics import precision_recall_fscore_support, f1_score, precision_score, recall_score
+from anchorgate.collections import reject_training_rows
 from anchorgate.features.sessions import FEATURE_COLUMNS
 from anchorgate.models import conformal
 
@@ -19,6 +20,7 @@ CLASSES = ['benign','A','B','C']; ATTACK = ['A','B','C']; ALPHA = .1
 
 
 def make_bundle(train, cal, features=FEATURE_COLUMNS, seed=42):
+    reject_training_rows(train, cal)
     if not len(train) or not len(cal) or set(train.label) != set(CLASSES):
         raise ValueError('all four train classes and nonempty calibration required')
     clf=HistGradientBoostingClassifier(max_iter=200,learning_rate=.1,min_samples_leaf=20,random_state=seed).fit(train[features],train.label)

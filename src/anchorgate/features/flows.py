@@ -15,6 +15,7 @@ import numpy as np
 import pandas as pd
 
 from anchorgate.features.tls import parse_sni
+from anchorgate.winpcap import RAW_IP_LINK, is_netbird_capture, netbird_pcap_version, raw_demo_tcp_boundary
 
 FIRST_N = 32  # number of leading non-empty packets kept per flow for sequence models
 
@@ -41,10 +42,21 @@ def read_packets(pcap_path: str | Path, tls_ports: list[int]) -> tuple[pd.DataFr
             reader = dpkt.pcap.Reader(fh)
         except ValueError:
             return pd.DataFrame(columns=PACKET_COLUMNS), {}
+        link = reader.datalink()
+        raw_demo = link == RAW_IP_LINK and is_netbird_capture(name)
+        if is_netbird_capture(name) and not raw_demo:
+            return pd.DataFrame(columns=PACKET_COLUMNS), {}
+        raw_version = netbird_pcap_version(Path(name)) if raw_demo else 0
         for ts, buf in reader:
             try:
-                if reader.datalink() in (0, 108) or (reader.datalink() == 1 and name.startswith(('demo-ipv4_', 'demo-ipv6_'))):
-                    raw = buf[4:] if reader.datalink() in (0, 108) else buf[14:]
+                if raw_demo or link in (0, 108) or (link == 1 and name.startswith(('demo-ipv4_', 'demo-ipv6_'))):
+                    if raw_demo:
+                        boundary = raw_demo_tcp_boundary(buf, raw_version)
+                        if len(buf) > boundary:
+                            continue
+                        raw = buf
+                    else:
+                        raw = buf[4:] if link in (0, 108) else buf[14:]
                     version = raw[0] >> 4
                     if version == 4:
                         ihl = (raw[0] & 15) * 4
@@ -69,7 +81,7 @@ def read_packets(pcap_path: str | Path, tls_ports: list[int]) -> tuple[pd.DataFr
                         continue
                     payload_len = total - ihl - tcp_hl
                     payload = t[tcp_hl:]
-                elif reader.datalink() == 1:
+                elif link == 1:
                     eth = dpkt.ethernet.Ethernet(buf)
                     ip = eth.data
                     if not isinstance(ip, dpkt.ip.IP) or ip.p != dpkt.ip.IP_PROTO_TCP or not isinstance(ip.data, dpkt.tcp.TCP):

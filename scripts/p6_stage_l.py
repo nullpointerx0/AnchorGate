@@ -25,6 +25,7 @@ import pandas as pd  # noqa: E402
 from sklearn.ensemble import HistGradientBoostingClassifier  # noqa: E402
 
 import anchorgate  # noqa: E402
+from anchorgate.collections import read_training_csv  # noqa: E402
 from anchorgate.features.sessions import FEATURE_COLUMNS  # noqa: E402
 
 DEFAULT_DATA = Path(r'C:\My_projects_1\AIML_Proj\data')
@@ -771,7 +772,7 @@ def main() -> None:
     out.mkdir(parents=True, exist_ok=True)
     e = evaluator()
 
-    pool = pd.read_csv(data / 'p4' / 'stage2-pool.csv', keep_default_na=False)
+    pool = read_training_csv(data / 'p4' / 'stage2-pool.csv')
     ordinary = pool[pool.label.isin(CLASSES)]
     train, cal, test = (ordinary[ordinary.split == s] for s in ('train', 'calibration', 'test'))
     hosted = load_hosted(data)
@@ -859,7 +860,7 @@ def main() -> None:
     for name in COLLECTION_NAMES:
         kinds = pd.read_csv(data / 'p4-inputs' / name / 'labeled.csv', keep_default_na=False).endpoint_kind
         mixed[name] = int((kinds == 'mixed').sum())
-    review = pd.read_csv(data / 'review-resanitized-separated' / 'labeled.csv', keep_default_na=False)
+    review = read_training_csv(data / 'review-resanitized-separated' / 'labeled.csv')
     mixed['review-resanitized-separated (source of extra)'] = int((review.endpoint_kind == 'mixed').sum())
     mixed['total'] = sum(mixed.values())
     require(not (pool.process_name == 'unknown').any(), 'pool has unknown-process rows, which group by server name')
@@ -902,7 +903,7 @@ def main() -> None:
     write_csv(out / 'item4-b-contributions.csv', contributions)
 
     # Item 4 candidate
-    tables = {name: pd.read_csv(data / 'p4-inputs' / name / 'labeled.csv', keep_default_na=False) for name in COLLECTION_NAMES}
+    tables = {name: read_training_csv(data / 'p4-inputs' / name / 'labeled.csv') for name in COLLECTION_NAMES}
     tables['extra'] = review
     extended = add_previous_window(pool, tables)
     hosted_extended = add_previous_window(hosted, tables)

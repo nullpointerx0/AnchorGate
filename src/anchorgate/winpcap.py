@@ -14,12 +14,49 @@ from pathlib import Path
 import dpkt
 
 
+RAW_IP_LINK = 101  # LINKTYPE_RAW in classic pcap, observed on wt0 with Npcap.
+NETBIRD_PCAP_PREFIXES = ('demo-netbird-ipv4_', 'demo-netbird-ipv6_')
+
+
+def is_netbird_capture(path: str | Path) -> bool:
+    return Path(path).name.startswith(NETBIRD_PCAP_PREFIXES)
+
+
 def demo_snaplen(link_type: str, ip_version: int) -> int:
     """Length through the minimum TCP header; reject unverified link types."""
-    link_headers = {'EN10MB': 14}
+    link_headers = {'EN10MB': 14, 'RAW': 0}
     if link_type not in link_headers or ip_version not in (4, 6):
         raise ValueError('unsupported demo capture link type or IP version')
     return link_headers[link_type] + (20 if ip_version == 4 else 40) + 20
+
+
+def raw_demo_tcp_boundary(frame: bytes, version: int) -> int:
+    """Locate the minimum validated IP/TCP headers and the TCP payload boundary."""
+    if not frame or frame[0] >> 4 != version:
+        raise ValueError('demo_invalid_raw_ip_version')
+    if version == 4:
+        offset = (frame[0] & 15) * 4
+        if (offset < 20 or len(frame) < offset or frame[9] != 6
+                or int.from_bytes(frame[6:8], 'big') & 0x1fff):
+            raise ValueError('demo_invalid_ipv4')
+        total = int.from_bytes(frame[2:4], 'big')
+    elif version == 6:
+        offset = 40
+        if len(frame) < offset or frame[6] != 6:
+            raise ValueError('demo_invalid_ipv6')
+        total = 40 + int.from_bytes(frame[4:6], 'big')
+    else:
+        raise ValueError('demo_invalid_raw_ip_version')
+    if len(frame) < offset + 14:
+        raise ValueError('demo_truncated_tcp_header')
+    tcp_len = (frame[offset + 12] >> 4) * 4
+    if tcp_len < 20 or (total != 0 and total < offset + tcp_len):
+        raise ValueError('demo_invalid_tcp_header')
+    return offset + tcp_len
+
+
+def netbird_pcap_version(path: Path) -> int:
+    return 4 if path.name.startswith(NETBIRD_PCAP_PREFIXES[0]) else 6
 
 
 def _demo_failure(frame: bytes) -> str | None:
@@ -58,8 +95,11 @@ def sanitize_file(source: Path, dest: Path, *, remove_source: bool = True) -> No
         if len(header) != 24 or header[:4] not in (b'\xd4\xc3\xb2\xa1', b'\xa1\xb2\xc3\xd4', b'\x4d\x3c\xb2\xa1', b'\xa1\xb2\x3c\x4d'):
             raise ValueError(f'invalid pcap: {source}')
         endian = '<' if header[:4] in (b'\xd4\xc3\xb2\xa1', b'\x4d\x3c\xb2\xa1') else '>'
-        if struct.unpack(endian + 'I', header[20:24])[0] != 1:
+        link = struct.unpack(endian + 'I', header[20:24])[0]
+        raw_demo = is_netbird_capture(source)
+        if link != (RAW_IP_LINK if raw_demo else 1):
             raise ValueError(f'unsupported Wi-Fi link type: {source}')
+        raw_version = netbird_pcap_version(source) if raw_demo else 0
         out.write(header)
         while record := src.read(16):
             if len(record) != 16:
@@ -68,7 +108,10 @@ def sanitize_file(source: Path, dest: Path, *, remove_source: bool = True) -> No
             frame = src.read(caplen)
             if len(frame) != caplen:
                 raise ValueError(f'incomplete frame: {source}')
-            frame = _sanitize_network_frame(frame, origlen)
+            if raw_demo:
+                frame = frame[:raw_demo_tcp_boundary(frame, raw_version)]
+            else:
+                frame = _sanitize_network_frame(frame, origlen)
             out.write(struct.pack(endian + 'IIII', sec, frac, len(frame), origlen))
             out.write(frame)
     # A failed write must not leave a partial file looking ready for extraction.
@@ -211,14 +254,22 @@ def verify_details(directory: Path) -> dict:
         try:
             with path.open('rb') as fh:
                 link, records = _pcap_records(fh)
-                if link not in (0, 108, 1):
+                raw_demo = link == RAW_IP_LINK and is_netbird_capture(path)
+                if (is_netbird_capture(path) and not raw_demo) or (link not in (0, 108, 1) and not raw_demo):
                     fail(path, 0, 'unsupported_link_type')
                     continue
-                kind = 'network' if link == 1 else 'loopback'
+                kind = 'network' if link == 1 or raw_demo else 'loopback'
+                raw_version = netbird_pcap_version(path) if raw_demo else 0
                 result[kind + '_files'] += 1
                 for number, (frame, origlen) in enumerate(records, 1):
                     result[kind + '_frames'] += 1
-                    if kind == 'network':
+                    if raw_demo:
+                        try:
+                            boundary = raw_demo_tcp_boundary(frame, raw_version)
+                            reason = 'demo_tcp_payload' if len(frame) > boundary else None
+                        except ValueError as exc:
+                            reason = str(exc)
+                    elif kind == 'network':
                         reason = _demo_failure(frame) if path.name.startswith(('demo-ipv4_', 'demo-ipv6_')) else _network_failure(frame, origlen)
                     else:
                         try:

@@ -22,10 +22,12 @@ Code: `src/anchorgate/lab/clients.py`. Mock endpoints: `src/anchorgate/lab/mock_
 
 ### 2.1 Enforced in code
 
-- `Lab._guard()`: emulators A/B/C exit if any target host does not end in `.test` or `localhost`. The benign agent needs `ANCHORGATE_ALLOW_REAL_ENDPOINTS=1` to reach a real host.
+- `Lab._guard()` permits reserved test endpoints and the explicitly validated demo gateway for emulators. Legacy LAN demo targets require a directly connected RFC1918 subnet. The benign agent needs `ANCHORGATE_ALLOW_REAL_ENDPOINTS=1` to reach a real host.
 - Mock thread "commands" are fixed labels (`noop`, `status`, `sleep`) plus random padding.
 - Uploaded data is `secrets.token_bytes` (random), and the covert secret is random.
 - Test: `tests/test_api_and_safety.py::test_emulators_refuse_real_hosts`. Do not delete or weaken it.
+
+For the consenting Test 2 device pair, `ANCHORGATE_NETBIRD_GATEWAY` may opt in to one team-owned gateway IPv4 in `100.64.0.0/10`. The target must equal that literal, use the active NetBird route, and appear in the local NetBird peer list. The device's own addresses are refused. Lab requests go to Ollama and the inert sink with proxies and MCP disabled. The gateway's capture includes only this pair's TCP 11434/18080 headers and is held out from training. Emulators continue to discard model output.
 
 ### 2.2 Real-provider runs (from task DATA-03)
 
@@ -50,8 +52,8 @@ Real-provider emulation needs a code change (a separate, reviewed `real_endpoint
 
 ## 4. Pre-run checklist (copy into `runs/<date>-checklist.md` and sign)
 
-- [ ] Network is the Docker lab or the Pi hotspot; only team devices are connected.
-- [ ] Every target host is a `*.test` mock or a team-owned account (list them): ______
+- [ ] Capture is scoped to a consenting lab network or the approved Test 2 NetBird pair.
+- [ ] Every target is a reserved test service, an approved demo gateway or a team-owned account (list them): ______
 - [ ] Spending limits are set on any real account used.
 - [ ] Emulator code is unchanged from the reviewed commit: ______ (hash)
 - [ ] No real data is on the lab machines' emulator paths.

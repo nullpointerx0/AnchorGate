@@ -3,8 +3,7 @@
 Completed requests write anchors (JSONL) for later labeling. Failed requests
 may have no anchor, and local-port attribution can be unavailable.
 Safety rules (see docs/EMULATION_AND_ETHICS.md):
-- Emulators use reserved *.test hosts or localhost by default; explicit demo targets
-  are restricted to literal RFC1918 addresses on a directly connected non-VPN subnet.
+- Explicit demo targets use a local RFC1918 subnet or a single configured NetBird peer.
 - Nothing received is ever executed. "Commands" are logged and discarded.
 - No real credentials are used or stored.
 
@@ -38,18 +37,25 @@ from urllib.parse import urlsplit
 import httpx
 import ipaddress
 
+from anchorgate.lab.netbird import NETBIRD_GATEWAY_ENV, NETBIRD_NETWORK, validate_netbird_route
+
 LABEL_BY_ROLE = {"benign": "benign", "A": "A", "B": "B", "C": "C", "L": "benign"}
 SAFE_SUFFIXES = (".test", "localhost")
 
 
 def validate_demo_target(value: str) -> str:
-    """Allow loopback or an RFC1918 gateway on a directly connected local subnet."""
+    """Check loopback, local RFC1918 and explicitly configured NetBird demo targets."""
     import psutil
     try:
         address = ipaddress.IPv4Address(value)
     except ValueError as exc:
         raise ValueError('demo target must be a literal IPv4 address') from exc
     if address == ipaddress.IPv4Address('127.0.0.1'):
+        return str(address)
+    if address in NETBIRD_NETWORK:
+        if os.environ.get(NETBIRD_GATEWAY_ENV) != str(address):
+            raise ValueError(f'demo target must equal the single IPv4 peer in {NETBIRD_GATEWAY_ENV}')
+        validate_netbird_route(address)
         return str(address)
     private = [ipaddress.IPv4Network(s) for s in ('10.0.0.0/8', '172.16.0.0/12', '192.168.0.0/16')]
     if not any(address in network for network in private):
@@ -87,6 +93,9 @@ class Lab:
         self.mock_mode = "LLM_HOST" in os.environ and "LLM_BASE_URL" not in os.environ
         self.base_url = os.environ.get("LLM_BASE_URL", "http://127.0.0.1:11434/v1").rstrip("/")
         self.demo_target = validate_demo_target(target_host) if target_host is not None else None
+        if self.demo_target and ipaddress.IPv4Address(self.demo_target) in NETBIRD_NETWORK:
+            if os.environ.get("ANCHORGATE_BIND") or os.environ.get("ANCHORGATE_RESOLVE"):
+                raise SystemExit("NetBird demo targets require the system route without bind or resolve overrides")
         if self.demo_target is not None:
             if os.environ.get('MCP_HOST'):
                 raise SystemExit('demo target mode does not permit MCP_HOST')

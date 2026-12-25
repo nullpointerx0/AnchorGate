@@ -60,3 +60,34 @@ Record each printed anchor directory and `hostname`. After the clients finish, w
 ```
 
 The report labels only sessions overlapping copied anchors; other sessions remain unlabeled in this report. It uses the latest clock offset as an approximation. Compare per-class verdicts with the loopback evaluation in `results/p4/RESULTS.md`; do not retrain on the LAN data without a separate decision. Copy the report output and verifier result for review.
+
+## Test 2 from one NetBird device
+
+Use two consenting lab devices in the same NetBird network. In the examples, the Windows gateway is `100.100.10.3` and the remote device is `100.100.10.2`. Substitute their actual NetBird IPv4 addresses. Check that Ollama is already exposed on the gateway and that both models and the demo bundle are installed. Both gateway scripts resolve the route to the remote peer and check that the NetBird service identifies the selected adapter and peer.
+
+First, in elevated PowerShell at the gateway checkout:
+
+```powershell
+.\scripts\win\demo-firewall-on.ps1 -PeerIP '100.100.10.2/32'
+```
+
+Then, in regular PowerShell in the same checkout:
+
+```powershell
+.\scripts\win\demo-start.ps1 -PeerIP '100.100.10.2' -NoBrowser
+.\scripts\win\demo-check.ps1 -PeerIP '100.100.10.2'
+```
+
+For a worktree using another checkout's environment, pass `-Python <absolute-path-to-python.exe>` to start, check and stop. Set `ANCHORGATE_DEMO_MODEL` to the existing bundle's absolute path if the model is stored separately. Start uses the current worktree's `src`. Run the check before the remote workload and again if the gateway's adapters or peer addresses change.
+
+On Linux, launch the emulator and its device logger together with the opt-in:
+
+```sh
+sh scripts/demo-device.sh A 100.100.10.3 600 --netbird-gateway 100.100.10.3
+```
+
+The logger sends ownership and expected-run metadata to TCP 8080. Ollama and the inert sink use TCP 11434 and 18080. The gateway captures only the pair's 11434/18080 IPv4 headers on its NetBird adapter. Local model checks use loopback. Verify remote connectivity from the authorized device during rehearsal.
+
+Stop the remote workload, then run `demo-stop.ps1` on the gateway. The printed `data/collection/test2-netbird/<run-id>/` directory contains the recording database, pcap rotations, gateway process log and logs. Device process metadata lives in the recording database. Run `anchorgate verify-no-payload --pcap-dir data/collection/test2-netbird/<run-id>/pcap` after capture stops. Write any exported features under the same run directory. For manual extraction, include the gateway in `ANCHORGATE_AI_ENDPOINTS` as `100.100.10.3:11434`.
+
+In elevated PowerShell in the same checkout, restore the firewall with `./scripts/win/demo-firewall-off.ps1 -NetBird`. Keep the local firewall backup until the script reports success. This collection is reserved for Test 2 evaluation.
