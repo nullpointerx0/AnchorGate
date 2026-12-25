@@ -685,6 +685,8 @@ def test_device_run_classifies_runs_and_flushes_the_logger_last(tmp_path, monkey
     logger_command = run.commands[0]
     assert logger_command[1] == 'device-logger' and '--poll-interval' in logger_command
     assert run.logger.poll() is not None and not run.children
+    # The workloads end early; the logger stays up to the end of the window, or the laptop would see a gap.
+    assert time.time() >= run.window.device_end.timestamp()
     interrupts = [pid for pid, sig in run.signals if sig == device.signal.SIGINT]
     assert interrupts == [run.logger.pid]  # asked to post its records before being killed
 
@@ -821,6 +823,18 @@ def test_timer_replaces_a_waiting_timer_when_asked_and_an_elapsed_one_anyway(sys
     assert install(systemd) == 0
     assert install(systemd, replace=True) == 0
     assert 'WARNING: a timer already exists' in capsys.readouterr().out
+
+
+def test_systemctl_finds_the_user_bus_from_a_bare_ssh_session(monkeypatch):
+    seen = []
+    monkeypatch.delenv('XDG_RUNTIME_DIR', raising=False)
+    monkeypatch.setattr(schedule.os, 'getuid', lambda: 1000, raising=False)
+    monkeypatch.setattr(schedule.subprocess, 'run', lambda command, **kw:
+                        seen.append(kw['env']) or SimpleNamespace(returncode=0, stdout='', stderr=''))
+    schedule.systemctl('daemon-reload')
+    monkeypatch.setenv('XDG_RUNTIME_DIR', '/elsewhere')
+    schedule.systemctl('daemon-reload')
+    assert [env['XDG_RUNTIME_DIR'] for env in seen] == ['/run/user/1000', '/elsewhere']
 
 
 # --- the files ----------------------------------------------------------------

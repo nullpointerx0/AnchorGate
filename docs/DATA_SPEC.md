@@ -190,6 +190,7 @@ An overnight run directory (`TEST2.md`) also holds:
 | `demo-live.sqlite` | device records (including `seen_until`) as received. Never rewritten by a rebuild |
 | `sessions.sqlite` | device records plus sessions rebuilt from `sanitized/` |
 | `attributed-flows.csv` | one row per flow with client and server address and port, `device_id`, `pid`, `process_name`, start, end, packet count |
+| `demo-live.sqlite` `device_runs` | while a workload runs: process start to now. After it exits: first request start to last reply end |
 | `variants.json` | summary of each rebuild variant. A second variant adds `sessions-<name>.sqlite` and `attributed-flows-<name>.csv` |
 
 The device's own run directory (`<UTC stamp>-device-<hex>/`, copied to `nebula/` by hand) holds `anchors/`, `events.log`, `summary.json`, `clock-offset.jsonl` (one gateway clock sample a minute) and `runs.jsonl`: `run_id` (starts with the role), `role`, `subtype`, `params`, `scheduled_start`, `scheduled_end`, `start`, `end`, `pid`, `exit_code`, `result` and `requests`.

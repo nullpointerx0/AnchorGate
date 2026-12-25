@@ -118,6 +118,15 @@ def process_for(job: dict) -> psutil.Process | None:
 
 
 def kill(processes: list) -> list:
+    """Kill each process and what it started. A venv python runs as a child of its launcher."""
+    tree = []
+    for proc in processes:
+        try:
+            tree += proc.children(recursive=True)
+        except psutil.NoSuchProcess:
+            pass
+        tree.append(proc)
+    processes = tree
     for proc in processes:
         try:
             proc.kill()

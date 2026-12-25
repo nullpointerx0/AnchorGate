@@ -54,7 +54,7 @@ Run the last line only if nebula printed `TIMER SET`. `-Hours 0.17` is the short
 |---|---|
 | Title | `Test 2 · OK` |
 | Nebula last seen | a time in the window |
-| By role | A, B, C, L1, L2, L3, each with at least 1 run and 1 full |
+| By role | A, B, C, L1, L2, L3, each with at least 1 run and 1 session |
 | B upload flows with a program | more than 0 (note it next to `Upload flows (port 18080)`) |
 | Original and Sanitized payload check | `PASS` |
 | Raw directory empty, Live and Final DB integrity, Clean stop | `PASS` |
@@ -115,7 +115,7 @@ ssh kpv@100.90.90.1 "cd /home/kpv/AIML_Proj-p5a && sh scripts/test2-schedule.sh 
 
 The two window ids must be equal. `cancel` removes the unit files and keeps the recordings. Then, elevated: `.\scripts\win\demo-firewall-off.ps1 -NetBird`.
 
-**Success:** the laptop says `OK` (or `OK WITH GAPS`, with every gap listed and understood), the gates in step A3 hold, and nebula says `FINISHED`. Planned for 4 hours: **115 runs, 19 to 20 per role, 57 to 60 full 60 s windows per role**, never more than two programs using the model at once. `full` in STATUS counts only windows that produced a session, so it can be lower. A rehearsal plans 6 to 7 runs.
+**Success:** the laptop says `OK` (or `OK WITH GAPS`, with every gap listed and understood), the gates in step A3 hold, and nebula says `FINISHED`. Planned for 4 hours: **115 runs, 19 to 20 per role, 57 to 60 full 60 s windows per role**, never more than two programs using the model at once. `full` in STATUS counts only sessions that lie between a run's first request and last reply, so it is a lower bound, and short rehearsal runs can show 0. `runs.jsonl` on nebula has each process's own start and end. A rehearsal plans 6 to 7 runs.
 
 - Roles: A, B, C are the emulators; L1, L2, L3 are benign look-alikes. OpenCode is not installed, so L1 and L3 are the benign stand-ins. They send every 40 to 50 s here, faster than the normal scheduler's 120 to 600 s, so say so when reporting.
 - At start, nebula's runner makes one readiness probe to Ollama and the sink. It appears as a flow from the runner itself.

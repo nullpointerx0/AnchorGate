@@ -25,7 +25,7 @@ ISO = re.compile(r'\d{4}-\d\d-\d\dT\d\d:\d\d(?::\d\d(?:\.\d{1,6})?)?(?:Z|[+-]\d\
 LAPTOP_RECORDING: dict = {'env': {}, 'proclog': [], 'serve': []}
 # Nebula: 'env' reaches the logger and workloads; 'device-logger' adds command flags.
 # 50 ms polling and 2 s posting keep the logger to a few percent of one core.
-DEVICE_RECORDING: dict = {'env': {}, 'device-logger': ['--poll-interval', '0.05', '--interval', '2']}
+DEVICE_RECORDING: dict = {'env': {}, 'device-logger': ['--poll-interval', '0.025', '--interval', '2']}
 
 
 def timestamp(epoch: float | None = None) -> str:

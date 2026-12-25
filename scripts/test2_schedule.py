@@ -73,8 +73,17 @@ WantedBy=timers.target
     return service, timer
 
 
+def user_env() -> dict:
+    """A non-interactive SSH session may not say where the user's systemd listens."""
+    env = dict(os.environ)
+    if 'XDG_RUNTIME_DIR' not in env and hasattr(os, 'getuid'):
+        env['XDG_RUNTIME_DIR'] = f'/run/user/{os.getuid()}'
+    return env
+
+
 def systemctl(*args: str, check: bool = True) -> str:
-    result = subprocess.run(['systemctl', '--user', *args], capture_output=True, text=True, timeout=30)
+    result = subprocess.run(['systemctl', '--user', *args], capture_output=True, text=True, timeout=30,
+                            env=user_env())
     if check and result.returncode:
         raise RuntimeError(f'systemctl --user {" ".join(args)} failed: {result.stderr.strip()}')
     return result.stdout.strip()
