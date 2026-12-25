@@ -11,6 +11,8 @@ from collections import defaultdict
 from pathlib import Path
 
 import pandas as pd
+from anchorgate import legacy_attribution
+from anchorgate.config import join_mode
 from anchorgate.tcp_observation import is_named
 
 
@@ -28,6 +30,27 @@ def load_proclog(path: str | Path) -> list[dict]:
                 if line.strip():
                     records.append(json.loads(line))
     return records
+
+
+def records_for(records: list[dict], attribution: str) -> list[dict]:
+    """The records one attribution reads.
+
+    A "both" recording tags each record with the sampler that made it. Untagged
+    records come from a single logger: the older one writes no ``seen_until``.
+    Lifetime attribution also reads untagged older records, as it always has.
+    """
+    if join_mode(attribution) == "legacy":
+        return [r for r in records if r.get("observer") == "legacy"
+                or (r.get("observer") is None and r.get("seen_until") is None)]
+    return [r for r in records if r.get("observer") != "legacy"]
+
+
+def has_stream(records: list[dict], attribution: str) -> bool:
+    """Whether any record was made by that attribution's own sampler."""
+    mode = join_mode(attribution)
+    return any(r.get("observer") == mode
+               or (r.get("observer") is None and (r.get("seen_until") is None) == (mode == "legacy"))
+               for r in records)
 
 
 def _index(records: list[dict]) -> tuple[dict, dict]:
@@ -80,7 +103,16 @@ def _legacy_match(records: list[dict], start: float, end: float, bounded_since: 
     return {}
 
 
-def attribute_flows(flows: pd.DataFrame, anchors: pd.DataFrame, records: list[dict]) -> pd.DataFrame:
+def attribute_flows(flows: pd.DataFrame, anchors: pd.DataFrame, records: list[dict],
+                    attribution: str = "legacy") -> pd.DataFrame:
+    """Give each flow a process owner from the process log; anchors are ignored."""
+    records = records_for(records, attribution)
+    if join_mode(attribution) == "legacy":
+        return legacy_attribution.attribute_flows(flows, anchors, records)
+    return _lifetime_flows(flows, records)
+
+
+def _lifetime_flows(flows: pd.DataFrame, records: list[dict]) -> pd.DataFrame:
     """Match a unique named TCP owner, preferring exact lifetime overlap."""
     out = flows.copy()
     index, bounded_since = _index(records)
@@ -108,7 +140,16 @@ def attribute_flows(flows: pd.DataFrame, anchors: pd.DataFrame, records: list[di
     return out
 
 
-def attribute_device_packets(packets: pd.DataFrame, records: list[dict], devices: list[dict], gateway_id: str) -> pd.DataFrame:
+def attribute_device_packets(packets: pd.DataFrame, records: list[dict], devices: list[dict], gateway_id: str,
+                             attribution: str = "legacy") -> pd.DataFrame:
+    """Give device packets an owner from clock-corrected device observations; local packets keep theirs."""
+    records = records_for(records, attribution)
+    if join_mode(attribution) == "legacy":
+        return legacy_attribution.attribute_device_packets(packets, records, devices, gateway_id)
+    return _lifetime_device_packets(packets, records, devices, gateway_id)
+
+
+def _lifetime_device_packets(packets: pd.DataFrame, records: list[dict], devices: list[dict], gateway_id: str) -> pd.DataFrame:
     """Attribute packets from clock-corrected device observations.
 
     When multiple owners overlap an aggregate flow, match each packet by time.

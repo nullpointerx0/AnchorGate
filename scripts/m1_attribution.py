@@ -4,6 +4,7 @@ from __future__ import annotations
 import argparse
 from collections import Counter, defaultdict
 from contextlib import ExitStack
+from functools import partial
 import importlib.util
 import json
 import os
@@ -289,7 +290,7 @@ def score(out, *, save=True):
         settings.window_s = float(model.get("window_s", settings.window_s))
         settings.session_key = "process"
         result["model"] = model["version"]
-    for mode, join in (("old", old.attribute_flows), ("new", attribute_flows)):
+    for mode, join in (("old", old.attribute_flows), ("new", partial(attribute_flows, attribution="lifetime"))):
         if not (out / mode).is_dir():
             continue
         table = defaultdict(Counter)
@@ -313,7 +314,8 @@ def score(out, *, save=True):
                  "polling": json.loads((out / f"{mode}-polls.json").read_text(encoding="utf-8"))}
         if model is not None:
             owned = packets.merge(measured[["flow_key", "pid", "process_name"]], on="flow_key", validate="many_to_one")
-            sessions = build_sessions(attribute_device_packets(owned, [], [], socket.gethostname()), settings)
+            sessions = build_sessions(attribute_device_packets(owned, [], [], socket.gethostname(),
+                                                               attribution="lifetime"), settings)
             predictions = sessions.merge(baseline.predict(model, sessions), on="session_id")
             by_role = defaultdict(Counter)
             windows = {}
