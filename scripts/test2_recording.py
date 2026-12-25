@@ -103,13 +103,18 @@ def sidecars(path: Path) -> list[Path]:
 
 
 def fold_wal(path: Path) -> None:
-    """Fold a leftover WAL after every writer has exited, as demo-stop.ps1 does."""
-    if not path.is_file() or not sidecars(path):
+    """Fold the WAL after every writer has exited, as demo-stop.ps1 does.
+
+    A database can be in WAL mode with no sidecar files. Reading it would create them again,
+    so the mode is changed either way.
+    """
+    if not path.is_file():
         return
     with closing(sqlite3.connect(path.resolve().as_uri() + '?mode=rw', uri=True, timeout=10)) as db:
+        db.execute('SELECT COUNT(*) FROM sqlite_master').fetchone()  # replays a leftover journal
         if db.execute('PRAGMA journal_mode').fetchone() == ('wal',):
             db.execute('PRAGMA wal_checkpoint(TRUNCATE)').fetchone()
-        db.execute('PRAGMA journal_mode=DELETE').fetchone()
+            db.execute('PRAGMA journal_mode=DELETE').fetchone()
 
 
 def live_database(path: Path) -> sqlite3.Connection:

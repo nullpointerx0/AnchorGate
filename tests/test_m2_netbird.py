@@ -92,7 +92,7 @@ def test_netbird_enforces_guard_through_emulator_and_logger(netbird_routes, monk
     calls = []
     monkeypatch.setattr(anchorgate.device_logger, "run", lambda *args: calls.append(args))
     cli.main(["device-logger", "--gateway", GATEWAY])
-    assert calls == [(GATEWAY, 8080, 1.0, None)]
+    assert calls == [(GATEWAY, 8080, 1.0, None, None)]  # anchors dir, M1 poll interval
     with pytest.raises(SystemExit, match="8080"):
         cli.main(["device-logger", "--gateway", GATEWAY, "--api-port", "443"])
     with pytest.raises(ValueError, match="single IPv4 peer"):

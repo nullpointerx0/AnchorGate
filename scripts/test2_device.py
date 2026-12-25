@@ -545,9 +545,9 @@ class DeviceRun:
             self.outage.close(min(self.now(), self.window.device_end.timestamp()), 'still unreachable at the end')
             used, source = unit_cpu_seconds()
             elapsed = max(1.0, time.monotonic() - began)
-            cpu = ('not available' if used is None else
-                   f'{used:.1f} s ({source}), {100 * used / elapsed:.1f}% of one core over {elapsed / 60:.0f} min; '
-                   f'device logger {self.logger_cpu:.1f} s')
+            total = ('total not available' if used is None else
+                     f'{used:.1f} s ({source}), {100 * used / elapsed:.1f}% of one core over {elapsed / 60:.0f} min')
+            cpu = f'{total}; device logger {self.logger_cpu:.1f} s'
             self.write_summary(self.result(error), error, cpu)
         return 130 if self.stopped else 0
 
