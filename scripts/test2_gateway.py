@@ -42,7 +42,6 @@ RESTART_DELAYS_S = (5, 15, 30, 60, 120, 120, 120, 120)
 START_DELAYS_S = (15, 30, 60, 120)
 RETRY_PREFLIGHT_S = 15
 HEALTHY_RESET_S = 600
-STARTUP_GRACE_S = 45
 STALL_S = 300
 PEER_SILENT_S = 60
 # Stop trying to start when less than this remains of the device window.
@@ -453,10 +452,9 @@ class Gateway:
 
     def supervise(self, name: str, adapter: bool) -> None:
         part, now = self.parts[name], self.now()
+        # capture.ps1 exits by itself when its dumpcap does, so the job's life is the test.
         alive = process_for(part.job) is not None
         if name == 'capture':
-            if alive and now - part.started > STARTUP_GRACE_S and len(self.capture_processes()) != 1:
-                alive = False
             if not adapter:
                 # Waiting for the adapter to return does not use up the restart limit.
                 part.adapter_lost = True
