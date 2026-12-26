@@ -13,8 +13,8 @@ function Get-AddressComplement([string]$Address) {
         [array]::Reverse($edge)
         $edge -join '.'
     }
-    # NetSecurity accepts paired IPv4 address ranges and IPv6 prefix notation.
-    @("0.0.0.0-$($ranges[0])","$($ranges[1])-255.255.255.255",'::/0')
+    # NetSecurity accepts the full IPv6 range alongside the IPv4 ranges.
+    @("0.0.0.0-$($ranges[0])","$($ranges[1])-255.255.255.255",'::-ffff:ffff:ffff:ffff:ffff:ffff:ffff:ffff')
 }
 
 function Get-NetBirdFirewallPlan($Adapter) {
@@ -57,17 +57,87 @@ function Restore-NetBirdFirewall {
     Remove-Item -LiteralPath $netbirdFirewallState -ErrorAction Stop
 }
 
-function Test-FirewallScope($Actual,$Expected) {
-    function Normalize-FirewallScope($Values) {
-        foreach ($value in @($Values)) {
-            $text=[string]$value
-            if ($text -match '^\d+\.\d+\.\d+\.\d+(?:/(?:32|255\.255\.255\.255))?$') {
-                $text=($text -split '/')[0]
+function Test-FirewallScope([string[]]$Actual,[string[]]$Expected) {
+    return $Actual.Count -gt 0 -and $Expected.Count -gt 0 -and -not (Compare-Object $Actual $Expected)
+}
+
+function ConvertTo-FirewallIPAddress([string]$Value) {
+    # Require literal addresses before TryParse, which also accepts abbreviated IPv4 numbers.
+    if ($Value.Contains(':')) {
+        if ($Value -notmatch '\A[0-9a-f:.]+\z') { return }
+    } elseif ($Value -notmatch '\A(?:(?:0|[1-9][0-9]{0,2})\.){3}(?:0|[1-9][0-9]{0,2})\z') { return }
+    $address=$null
+    if ([System.Net.IPAddress]::TryParse($Value,[ref]$address)) { $address }
+}
+
+function ConvertTo-FirewallAddressNumber([System.Net.IPAddress]$Address) {
+    $bytes=$Address.GetAddressBytes()
+    [array]::Reverse($bytes)
+    # The BigInteger byte constructor takes a little-endian signed value.
+    [bigint]::new([byte[]]($bytes + 0))
+}
+
+function Get-FirewallAddressIntervals($Values) {
+    # Emit intervals only after validating every address in the scope.
+    $intervals=[System.Collections.Generic.List[object]]::new()
+    foreach ($value in @($Values)) {
+        if ($value -eq 'Any') {
+            $intervals.Add([pscustomobject]@{Bits=32; Start=[bigint]0; End=[bigint]::Pow(2,32)-1})
+            $intervals.Add([pscustomobject]@{Bits=128; Start=[bigint]0; End=[bigint]::Pow(2,128)-1})
+            continue
+        }
+        $parts=([string]$value) -split '([/-])'
+        if ($parts.Count -notin @(1,3)) { return }
+        $addressText,$operator,$suffix=$parts
+        $address=ConvertTo-FirewallIPAddress $addressText
+        if ($null -eq $address) { return }
+        $bits=$address.GetAddressBytes().Length * 8
+        $start=ConvertTo-FirewallAddressNumber $address
+        $end=$start
+        if ($operator -eq '-') {
+            $last=ConvertTo-FirewallIPAddress $suffix
+            if ($null -eq $last -or $last.AddressFamily -ne $address.AddressFamily) { return }
+            $end=ConvertTo-FirewallAddressNumber $last
+            if ($end -lt $start) { return }
+        } elseif ($operator -eq '/') {
+            $prefix=0
+            $max=[bigint]::Pow(2,$bits)-1
+            if ($suffix -match '\A[0-9]+\z' -and [int]::TryParse($suffix,[ref]$prefix) -and $prefix -le $bits) {
+                $hostMask=[bigint]::Pow(2,($bits-$prefix))-1
+            } else {
+                $mask=ConvertTo-FirewallIPAddress $suffix
+                if ($bits -ne 32 -or $null -eq $mask -or $mask.AddressFamily -ne $address.AddressFamily) { return }
+                $hostMask=$max -bxor (ConvertTo-FirewallAddressNumber $mask)
+                # A valid mask leaves a contiguous run of low host bits.
+                if (($hostMask -band ($hostMask+1)) -ne 0) { return }
             }
-            $text.ToLowerInvariant()
+            $start=$start -band ($max -bxor $hostMask)
+            $end=$start + $hostMask
+        }
+        $intervals.Add([pscustomobject]@{Bits=$bits; Start=$start; End=$end})
+    }
+    $previous=$null
+    foreach ($interval in ($intervals | Sort-Object Bits,Start)) {
+        if ($null -ne $previous -and $interval.Bits -eq $previous.Bits -and $interval.Start -le ($previous.End+1)) {
+            if ($interval.End -gt $previous.End) { $previous.End=$interval.End }
+        } else {
+            if ($null -ne $previous) { $previous }
+            $previous=$interval
         }
     }
-    return -not (Compare-Object @(Normalize-FirewallScope $Actual) @(Normalize-FirewallScope $Expected))
+    if ($null -ne $previous) { $previous }
+}
+
+function Test-FirewallAddressScope($Actual,$Expected) {
+    $actualIntervals=@(Get-FirewallAddressIntervals $Actual)
+    $expectedIntervals=@(Get-FirewallAddressIntervals $Expected)
+    if ($actualIntervals.Count -eq 0 -or $actualIntervals.Count -ne $expectedIntervals.Count) { return $false }
+    for ($i=0; $i -lt $actualIntervals.Count; $i++) {
+        $a=$actualIntervals[$i]
+        $e=$expectedIntervals[$i]
+        if ($a.Bits -ne $e.Bits -or $a.Start -ne $e.Start -or $a.End -ne $e.End) { return $false }
+    }
+    return $true
 }
 
 function Assert-NetBirdFirewall($Adapter) {
@@ -92,8 +162,8 @@ function Assert-NetBirdFirewall($Adapter) {
         $expectedLocal=if ($entry.LocalAddress) { $entry.LocalAddress } else { 'Any' }
         $expectedAliases=if ($entry.InterfaceAlias) { $entry.InterfaceAlias } else { 'Any' }
         if ($ports.Protocol -notin @('TCP','6') -or -not (Test-FirewallScope $ports.LocalPort $netbirdPorts) -or
-            -not (Test-FirewallScope $addresses.LocalAddress $expectedLocal) -or
-            -not (Test-FirewallScope $addresses.RemoteAddress $entry.RemoteAddress) -or
+            -not (Test-FirewallAddressScope $addresses.LocalAddress $expectedLocal) -or
+            -not (Test-FirewallAddressScope $addresses.RemoteAddress $entry.RemoteAddress) -or
             -not (Test-FirewallScope $aliases $expectedAliases)) {
             throw "Incorrect address, port or interface scope for $($entry.Name)."
         }
@@ -101,7 +171,7 @@ function Assert-NetBirdFirewall($Adapter) {
     $block=Get-NetFirewallRule -Name $state.block_name -PolicyStore ActiveStore -ErrorAction Stop
     $blockAddresses=$block | Get-NetFirewallAddressFilter
     if ($block.Enabled -ne 'True' -or $block.Direction -ne 'Inbound' -or $block.Action -ne 'Block' -or
-        -not (Test-FirewallScope $blockAddresses.RemoteAddress (Get-AddressComplement $Adapter.Peer))) {
+        -not (Test-FirewallAddressScope $blockAddresses.RemoteAddress (Get-AddressComplement $Adapter.Peer))) {
         throw 'Active Ollama block does not exclude exactly the NetBird peer.'
     }
 }
@@ -126,12 +196,13 @@ function Enable-NetBirdFirewall($Adapter) {
     }
     $addresses=$block | Get-NetFirewallAddressFilter
     $aliases=($block | Get-NetFirewallInterfaceFilter).InterfaceAlias
-    if (-not (Test-FirewallScope $addresses.RemoteAddress 'Any') -or -not (Test-FirewallScope $aliases 'Any')) {
+    if (-not (Test-FirewallAddressScope $addresses.RemoteAddress 'Any') -or -not (Test-FirewallScope $aliases 'Any')) {
         throw 'Restore the original all-addresses, all-interfaces Ollama block before NetBird setup.'
     }
     $plan=Get-NetBirdFirewallPlan $Adapter
     New-Item -ItemType Directory -Force (Split-Path -Parent $netbirdFirewallState) | Out-Null
-    $snapshot=@{block_name=$block[0].Name; remote=@($addresses.RemoteAddress); peer=$Adapter.Peer;
+    # Save the writable Any spelling of the all-address scope verified above.
+    $snapshot=@{block_name=$block[0].Name; remote=@('Any'); peer=$Adapter.Peer;
                 local=$Adapter.Address; interface=$Adapter.Name} | ConvertTo-Json
     $backup=[System.IO.File]::Open($netbirdFirewallState,[System.IO.FileMode]::CreateNew)
     try {
