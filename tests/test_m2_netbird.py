@@ -25,6 +25,8 @@ from test_win_sensor import write_records
 PEER = "100.100.10.2"
 GATEWAY = "100.100.10.3"
 ROOT = Path(__file__).resolve().parents[1]
+POWERSHELLS = [name for name in ("powershell", "pwsh") if shutil.which(name)]
+FULL_IPV6 = "::-ffff:ffff:ffff:ffff:ffff:ffff:ffff:ffff"
 
 
 @pytest.fixture
@@ -191,8 +193,8 @@ def test_p4_and_stage_i_entry_points_refuse_before_fitting(tmp_path, monkeypatch
         stage_i_candidate.main()
 
 
-def _run_mock_powershell(tmp_path, names, commands, *args):
-    executable = shutil.which("powershell") or shutil.which("pwsh")
+def _run_mock_powershell(tmp_path, names, commands, *args, shell=None):
+    executable = shutil.which(shell) if shell else shutil.which("powershell") or shutil.which("pwsh")
     if not executable:
         pytest.skip("PowerShell unavailable")
     scripts = tmp_path / "scripts" / "win"
@@ -229,7 +231,60 @@ function netbird {
 """
 
 
-def test_netbird_firewall_windows_cmdlet_plan_restore_and_rollback(tmp_path):
+@pytest.mark.parametrize("shell", POWERSHELLS)
+def test_firewall_scope_readback(tmp_path, shell):
+    complement = ["0.0.0.0-100.100.10.1", "100.100.10.3-255.255.255.255", FULL_IPV6]
+    cases = [
+        ("bare IPv4", "100.100.10.2/32", "100.100.10.2", True),
+        ("dotted host mask", "100.100.10.2/255.255.255.255", "100.100.10.2/32", True),
+        ("dotted network mask", "192.0.2.9/255.255.255.0", "192.0.2.0-192.0.2.255", True),
+        ("IPv6 spelling", "2001:DB8:0000:0000:0000:0000:0000:000A/128", "2001:db8::a", True),
+        ("full IPv6", "::/0", FULL_IPV6, True),
+        ("split range", ["10.0.0.4/30", "10.0.0.1", "10.0.0.2/31", "10.0.0.3"], "10.0.0.1-10.0.0.7", True),
+        ("adjacent IPv6 prefixes", ["8000::/1", "::/1"], FULL_IPV6, True),
+        ("mixed order", ["::/0", complement[1], complement[0], complement[1]], complement, True),
+        ("Any covers both families", ["::/0", "0.0.0.0/0.0.0.0"], "Any", True),
+        ("IPv4 only is not Any", "0.0.0.0/0", "Any", False),
+        ("IPv6 missing", complement[:2], complement, False),
+        ("missing one IPv6 address", complement[:2] + ["::1-ffff:ffff:ffff:ffff:ffff:ffff:ffff:ffff"], complement, False),
+        ("missing one IPv4 address", ["0.0.0.1-100.100.10.1", *complement[1:]], complement, False),
+        ("includes peer", [*complement, "100.100.10.2"], complement, False),
+        ("IPv4 and mapped IPv6 remain distinct", "::ffff:192.0.2.1", "192.0.2.1", False),
+        ("malformed member alongside Any", ["Any", "LocalSubnet"], "Any", False),
+    ]
+    for invalid in (None, [], "", "LocalSubnet", "nonsense", "8080", "256.0.0.1", "127.0.0.001",
+                    "fe80::1%3", "[::1]", "10.0.0.7-10.0.0.1", "::2-::1", "10.0.0.1-::1",
+                    "10.0.0.1/33", "::/129", "10.0.0.1/-1", "10.0.0.1/2147483648",
+                    "10.0.0.1/255.0.255.0", "10.0.0.1/", "::/255.255.255.255",
+                    [FULL_IPV6, None], [FULL_IPV6, ""]):
+        cases.append((f"reject {invalid!r}", invalid, invalid, False))
+    table = tmp_path / "scopes.json"
+    table.write_text(json.dumps([dict(name=name, actual=actual, expected=expected, equal=equal)
+                                 for name, actual, expected, equal in cases]), encoding="ascii")
+    commands = r"""
+param($Table)
+$ErrorActionPreference='Stop'
+. "$PSScriptRoot/netbird-firewall.ps1"
+foreach ($case in (Get-Content -LiteralPath $Table -Raw | ConvertFrom-Json)) {
+    if ((Test-FirewallAddressScope $case.actual $case.expected) -ne $case.equal) {
+        throw "Incorrect address comparison: $($case.name)"
+    }
+}
+if (-not (Test-FirewallScope @('8080','11434','18080') @('18080','8080','11434')) -or
+    -not (Test-FirewallScope 'WT0' 'wt0') -or
+    (Test-FirewallScope '8080' '0.0.31.144') -or
+    (Test-FirewallScope '08080' '8080') -or
+    (Test-FirewallScope '100.100.10.2/32' '100.100.10.2')) {
+    throw 'Ports and interface aliases must stay literal'
+}
+Write-Output $PSVersionTable.PSVersion.ToString()
+"""
+    result = _run_mock_powershell(tmp_path, ["netbird-firewall.ps1"], commands, str(table), shell=shell)
+    assert result.strip()
+
+
+@pytest.mark.parametrize("shell", POWERSHELLS)
+def test_netbird_firewall_windows_cmdlet_plan_restore_and_rollback(tmp_path, shell):
     commands = _ROUTE_MOCKS + r"""
 $original=[pscustomobject]@{Name='Block-Ollama-LAN';DisplayName='Block-Ollama-LAN';
     Enabled='True';Direction='Inbound';Action='Block';Profile='Any';Protocol='TCP';
@@ -248,7 +303,31 @@ function Get-NetFirewallProfile {
 }
 function Get-NetFirewallAddressFilter {
     [CmdletBinding()]param([Parameter(ValueFromPipeline=$true)]$Rule)
-    process { $Rule | Select-Object LocalAddress,RemoteAddress }
+    process {
+        $result=$Rule | Select-Object LocalAddress,RemoteAddress
+        if ($global:mockNormalizeAddresses) {
+            foreach ($property in @('LocalAddress','RemoteAddress')) {
+                $values=@($result.$property)
+                [array]::Reverse($values)
+                $result.$property=@(foreach ($value in $values) {
+                    switch ($value) {
+                        'Any' { '::/0'; '0.0.0.0/0' }
+                        '::-ffff:ffff:ffff:ffff:ffff:ffff:ffff:ffff' {
+                            '0000:0000:0000:0000:0000:0000:0000:0000-FFFF:FFFF:FFFF:FFFF:FFFF:FFFF:FFFF:FFFF'
+                        }
+                        default { $value -replace '/32$','/255.255.255.255' }
+                    }
+                })
+            }
+        }
+        if ($global:mockMissingIPv6 -and $Rule.Name -eq 'AnchorGate-NetBird-Outside') {
+            $result.RemoteAddress=@($result.RemoteAddress | Where-Object { $_ -notmatch ':' })
+        }
+        if ($global:mockIncludesPeer -and $Rule.Name -eq 'Block-Ollama-LAN' -and $Rule.RemoteAddress -notcontains 'Any') {
+            $result.RemoteAddress+= '100.100.10.2'
+        }
+        $result
+    }
 }
 function Get-NetFirewallInterfaceFilter {
     [CmdletBinding()]param([Parameter(ValueFromPipeline=$true)]$Rule)
@@ -258,9 +337,17 @@ function Get-NetFirewallPortFilter {
     [CmdletBinding()]param([Parameter(ValueFromPipeline=$true)]$Rule)
     process { $Rule | Select-Object Protocol,LocalPort }
 }
+$invalidPrefix='One or more of the address prefixes is invalid'
+function Assert-MockAddressWrite($Addresses) {
+    foreach ($value in $Addresses) {
+        if ($value -eq '::/0' -or $value -like '::1-*') { throw $invalidPrefix }
+    }
+}
 function New-NetFirewallRule {
     [CmdletBinding()]param($Name,$DisplayName,$Action,$LocalAddress='Any',$RemoteAddress,
                            $InterfaceAlias='Any',$PolicyStore,$Direction,$Profile,$Protocol,$LocalPort)
+    Assert-MockAddressWrite $LocalAddress
+    Assert-MockAddressWrite $RemoteAddress
     if ($global:mockFailAllow -and $Action -eq 'Allow') { throw 'synthetic allow failure' }
     $global:mockFirewallRules[$Name]=[pscustomobject]@{Name=$Name;DisplayName=$DisplayName;Action=$Action;
         LocalAddress=$LocalAddress;RemoteAddress=$RemoteAddress;InterfaceAlias=$InterfaceAlias;
@@ -268,6 +355,7 @@ function New-NetFirewallRule {
 }
 function Set-NetFirewallRule {
     [CmdletBinding()]param($Name,$PolicyStore,$RemoteAddress)
+    Assert-MockAddressWrite $RemoteAddress
     $global:mockFirewallRules[$Name].RemoteAddress=$RemoteAddress
 }
 function Remove-NetFirewallRule {
@@ -275,34 +363,70 @@ function Remove-NetFirewallRule {
     process { $global:mockFirewallRules.Remove($Rule.Name) }
 }
 $before=$original | ConvertTo-Json -Compress
+$backup=Join-Path (Get-Location) 'data/demo-active/netbird-firewall.json'
+function Assert-MockFirewallRestored {
+    if ($global:mockFirewallRules.Count -ne 1 -or ($original | ConvertTo-Json -Compress) -ne $before -or
+        (Test-Path -LiteralPath $backup)) { throw 'Restore or rollback failed' }
+}
+function Assert-MockEnableFails([string]$Message) {
+    try {
+        & "$PSScriptRoot/demo-firewall-on.ps1" -PeerIP '100.100.10.2/32'
+        throw 'Expected enable to fail'
+    } catch {
+        if ($_.Exception.Message -ne $Message) { throw }
+    }
+    Assert-MockFirewallRestored
+}
+foreach ($invalid in @('::/0','::1-ffff:ffff:ffff:ffff:ffff:ffff:ffff:ffff')) {
+    foreach ($addressParameter in @('LocalAddress','RemoteAddress')) {
+        $arguments=@{Name='invalid-scope';$addressParameter=@('0.0.0.0-100.100.10.1',$invalid)}
+        try { New-NetFirewallRule @arguments; throw 'Expected mock New to reject scope' }
+        catch { if ($_.Exception.Message -ne $invalidPrefix) { throw } }
+    }
+    try {
+        Set-NetFirewallRule -Name $original.Name -RemoteAddress @('0.0.0.0-100.100.10.1',$invalid)
+        throw 'Expected mock Set to reject scope'
+    } catch { if ($_.Exception.Message -ne $invalidPrefix) { throw } }
+}
+$scriptPath=Join-Path $PSScriptRoot 'netbird-firewall.ps1'
+$source=Get-Content -LiteralPath $scriptPath -Raw
+try {
+    $oldSource=$source.Replace('::-ffff:ffff:ffff:ffff:ffff:ffff:ffff:ffff','::/0')
+    Set-Content -LiteralPath $scriptPath -Value $oldSource
+    Assert-MockEnableFails $invalidPrefix
+} finally { Set-Content -LiteralPath $scriptPath -Value $source }
+
+$global:mockNormalizeAddresses=$true
 & "$PSScriptRoot/demo-firewall-on.ps1" -PeerIP '100.100.10.2/32'
 $allow=$global:mockFirewallRules['AnchorGate-NetBird-Allow']
 if ($allow.RemoteAddress -ne '100.100.10.2/32' -or $allow.LocalAddress -ne '100.100.10.3/32' -or $allow.InterfaceAlias -ne 'wt0') {
     throw 'Incorrect single-peer allow scope'
 }
 $outside=$global:mockFirewallRules['AnchorGate-NetBird-Outside']
-$expected='0.0.0.0-100.100.10.1,100.100.10.3-255.255.255.255,::/0'
-if (($outside.RemoteAddress -join ',') -ne $expected -or ($original.RemoteAddress -join ',') -ne $expected) {
+$expected='0.0.0.0-100.100.10.1,100.100.10.3-255.255.255.255,::-ffff:ffff:ffff:ffff:ffff:ffff:ffff:ffff'
+if (($outside.RemoteAddress -join ',') -cne $expected -or ($original.RemoteAddress -join ',') -cne $expected) {
     throw 'Incorrect IPv4 or IPv6 block complement'
 }
 if ($global:mockFirewallRules.Count -ne 4) { throw 'Unexpected firewall rule set' }
 $wrongDestination=$global:mockFirewallRules['AnchorGate-NetBird-WrongDestination']
-if (($wrongDestination.LocalAddress -join ',') -ne '0.0.0.0-100.100.10.2,100.100.10.4-255.255.255.255,::/0') {
+if (($wrongDestination.LocalAddress -join ',') -cne '0.0.0.0-100.100.10.2,100.100.10.4-255.255.255.255,::-ffff:ffff:ffff:ffff:ffff:ffff:ffff:ffff' -or
+    $wrongDestination.RemoteAddress -ne '100.100.10.2/32') {
     throw 'Peer remains open on another destination'
 }
 & "$PSScriptRoot/demo-firewall-off.ps1" -NetBird
-if ($global:mockFirewallRules.Count -ne 1 -or ($original | ConvertTo-Json -Compress) -ne $before) { throw 'Restore failed' }
+Assert-MockFirewallRestored
+$global:mockMissingIPv6=$true
+Assert-MockEnableFails 'Incorrect address, port or interface scope for AnchorGate-NetBird-Outside.'
+$global:mockMissingIPv6=$false
+$global:mockIncludesPeer=$true
+Assert-MockEnableFails 'Active Ollama block does not exclude exactly the NetBird peer.'
+$global:mockIncludesPeer=$false
 $global:mockFailAllow=$true
-try {
-    & "$PSScriptRoot/demo-firewall-on.ps1" -PeerIP '100.100.10.2/32'
-    throw 'Expected synthetic failure'
-} catch {
-    if ($_.Exception.Message -ne 'synthetic allow failure') { throw }
-}
-if ($global:mockFirewallRules.Count -ne 1 -or ($original | ConvertTo-Json -Compress) -ne $before) { throw 'Rollback failed' }
+Assert-MockEnableFails 'synthetic allow failure'
 Write-Host 'Rollback verified'
 """
-    result = _run_mock_powershell(tmp_path, ["demo-firewall-on.ps1", "demo-firewall-off.ps1", "netbird-firewall.ps1"], commands)
+    result = _run_mock_powershell(tmp_path, ["demo-firewall-on.ps1", "demo-firewall-off.ps1", "netbird-firewall.ps1"],
+                                  commands, shell=shell)
     compact = "".join(result.split())
     assert compact.count("PASSNetBirdfirewallenabled") == 1
     assert "PASSNetBirdfirewallrulesremoved" in compact
