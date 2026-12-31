@@ -8,6 +8,10 @@
 
 **A network sensor that looks for malware hiding in AI traffic (LLM APIs and tool servers) using packet sizes, directions and timing, without decrypting anything.**
 
+![AnchorGate dashboard in replay mode: 37 sessions from one laptop, 2 open incidents, 4 undecided sessions, and a bar chart of verdicts over 13 minutes](docs/images/dashboard-overview.png)
+
+*Replay of recorded lab traffic from one laptop, scored by the LightGBM demo model and not by the evaluation model behind the main results. The recording has one short run of each attack emulator: B and C raised alerts, and A came back `undecided`. Addresses and device names were replaced.*
+
 ## Why
 
 LLM APIs are trusted destinations on most networks, so firewalls let the traffic through. Attackers have started to use that. AnchorGate studies three patterns, each reproduced by a harmless lab emulator:
@@ -28,6 +32,14 @@ Everything else is `benign`, including real coding agents such as OpenCode, Code
 - **Explains the decision.** A FastAPI service and dashboard show alerts, device activity and a packet timeline, plus feature contributions for the LightGBM demo model.
 
 AnchorGate only raises alerts. It does not block traffic.
+
+In the same replay, this is the class C alert opened to show its explanation, with the class B alert further down the list:
+
+![Session list with one class C session expanded: class probabilities, top three reasons and a packet timeline](docs/images/dashboard-sessions.png)
+
+This is the class A session. The model leaned towards A (0.67) but was not confident enough to raise an alert:
+
+![Class A emulator session with probabilities 0.67 for A and 0.33 for C, an empty conformal set and the verdict undecided](docs/images/dashboard-undecided.png)
 
 ## How it works
 
