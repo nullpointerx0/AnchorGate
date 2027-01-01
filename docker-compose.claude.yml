@@ -1,0 +1,45 @@
+services:
+  gateway:
+    environment:
+      ANCHORGATE_EXTRA_DEVICE_GATEWAYS: 172.30.0.21,172.30.0.22
+      RES_OPTIONS: timeout:1 attempts:2
+    sysctls:
+      net.ipv4.ip_unprivileged_port_start: "443"
+
+  claude-code:
+    image: anchorgate-demo-claude
+    build:
+      context: .
+      dockerfile: docker/demo/claude/Dockerfile
+      additional_contexts:
+        demo_client: service:opencode
+    hostname: claude-code
+    container_name: claude-code
+    user: agent
+    init: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    sysctls:
+      net.ipv6.conf.all.disable_ipv6: "1"
+      net.ipv6.conf.default.disable_ipv6: "1"
+    pids_limit: 128
+    mem_limit: 1g
+    depends_on:
+      gateway:
+        condition: service_healthy
+    environment:
+      ANCHORGATE_ATTRIBUTION: ${ANCHORGATE_ATTRIBUTION:-legacy}
+      ANCHORGATE_EXTRA_DEVICE_GATEWAYS: 172.30.0.21,172.30.0.22
+      CLAUDE_CONFIG_DIR: /home/agent/.claude
+    extra_hosts:
+      api.anthropic.com: 172.30.0.21
+      platform.claude.com: 172.30.0.22
+    dns: [127.0.0.1]
+    networks: {lab: {ipv4_address: 172.30.0.17}}
+    volumes:
+      - claude-login:/home/agent/.claude
+
+volumes:
+  claude-login:
+    external: true
+    name: anchorgate-demo-claude-login

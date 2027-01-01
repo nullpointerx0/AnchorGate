@@ -52,14 +52,19 @@ def explain(bundle, session, predicted):
     return result
 
 
-def provider(packets):
+def provider(packets, extra_gateways: frozenset[str] = frozenset()):
     found=[]
     if (packets.server_port==11434).any(): found.append('Local Ollama')
     if (packets.server_port==18080).any(): found.append('Upload sink (non-AI host)')
-    names=[str(x).lower() for x in packets.sni if x]
+    from anchorgate.config import DEMO_CLAUDE_HOSTS, Settings, domain_is_ai
+    claude_names = sorted({row.sni for row in packets.itertuples(index=False)
+                           if row.server_ip in extra_gateways and row.server_port == 443
+                           and DEMO_CLAUDE_HOSTS.get(row.server_ip) == row.sni}) if extra_gateways else []
+    if claude_names:
+        found.append(f"Anthropic ({', '.join(claude_names)})")
+    names=[str(x).lower() for x in packets.sni if x and x not in claude_names]
     if any('openai.com' in x or x=='chatgpt.com' for x in names): found.append('OpenAI')
     if any('anthropic.com' in x for x in names): found.append('Anthropic')
-    from anchorgate.config import Settings, domain_is_ai
     if any(domain_is_ai(name, Settings().ai_domains) and 'openai.com' not in name and name!='chatgpt.com' and 'anthropic.com' not in name for name in names): found.append('Other AI')
     return ', '.join(found) or 'Unknown'
 

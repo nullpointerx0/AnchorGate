@@ -27,7 +27,7 @@ class DeviceConnection(BaseModel):
     laddr: str
     lport: int = Field(ge=1, le=65535)
     raddr: str
-    rport: Literal[11434, 18080]
+    rport: Literal[11434, 18080, 443]
 
     @field_validator('laddr', 'raddr')
     @classmethod

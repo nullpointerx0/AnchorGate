@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import os
 from dataclasses import dataclass, field
+from ipaddress import IPv4Address
 
 
 def _env_list(name: str, default: str) -> list[str]:
@@ -21,6 +22,18 @@ MALICIOUS = {"A", "B", "C"}
 # How captured traffic is matched to the program that sent it. "both" is a recording mode: the loggers keep
 # what each of the other two would have recorded, and anything that reads it live uses "legacy".
 ATTRIBUTIONS = ("legacy", "lifetime", "both")
+DEVICE_PORTS = frozenset({11434, 18080})
+DEMO_CLAUDE_CLIENT = "172.30.0.17"
+DEMO_CLAUDE_HOSTS = {"172.30.0.21": "api.anthropic.com", "172.30.0.22": "platform.claude.com"}
+
+
+def extra_device_gateways() -> frozenset[str]:
+    """The additional IPv4 gateway addresses that accept device reports on HTTPS."""
+    return frozenset(str(IPv4Address(ip)) for ip in _env_list("ANCHORGATE_EXTRA_DEVICE_GATEWAYS", ""))
+
+
+def device_target(remote: str, port: int, gateway: str, extra_gateways: frozenset[str]) -> bool:
+    return remote in extra_gateways if port == 443 else remote == gateway and port in DEVICE_PORTS
 
 
 def join_mode(attribution: str) -> str:
@@ -46,6 +59,7 @@ class Settings:
         )
     )
     ai_endpoints: list[str] = field(default_factory=lambda: _env_list("ANCHORGATE_AI_ENDPOINTS", "127.0.0.1:11434,::1:11434"))
+    extra_device_gateways: frozenset[str] = field(default_factory=extra_device_gateways)
     session_key: str = field(default_factory=lambda: os.environ.get("ANCHORGATE_SESSION_KEY", "ip"))
     # "legacy" is the attribution the demo model was trained and demonstrated with.
     attribution: str = field(default_factory=lambda: os.environ.get("ANCHORGATE_ATTRIBUTION", "").strip().lower() or "legacy")
@@ -59,6 +73,9 @@ class Settings:
 
     def __post_init__(self) -> None:
         join_mode(self.attribution)
+        demo_names = [name for ip, name in DEMO_CLAUDE_HOSTS.items() if ip in self.extra_device_gateways]
+        if demo_names:
+            self.ai_domains = list(dict.fromkeys([*self.ai_domains, *demo_names]))
 
 
 def domain_is_ai(sni: str | None, patterns: list[str]) -> bool:

@@ -21,12 +21,11 @@ import httpx
 import psutil
 
 from anchorgate import legacy_attribution
-from anchorgate.config import join_mode
+from anchorgate.config import DEVICE_PORTS, device_target, extra_device_gateways, join_mode
 from anchorgate.proclog import DEFAULT_PROCESSES
 from anchorgate.linux_tcp import LinuxTcpOwners
 from anchorgate.tcp_observation import ConnectionHistory, TcpSnapshots, is_named, process_name
 
-PORTS = {11434, 18080}
 POLL_INTERVAL = 0.025
 POST_CHUNK = 500
 
@@ -56,9 +55,11 @@ def _connections(system: str):
             continue
 
 
-def batches(gateway: str, now: float, connections) -> dict[str, list[dict]]:
-    """Keep only connections directed to the configured gateway's two demo ports."""
+def batches(gateway: str, now: float, connections, extra_gateways: frozenset[str] | None = None) -> dict[str, list[dict]]:
+    """Keep the configured gateway connections with known owners."""
     target = str(ipaddress.ip_address(gateway)); by_ip = defaultdict(list)
+    if extra_gateways is None:
+        extra_gateways = extra_device_gateways()
     for connection, name in connections:
         if not connection.laddr or not connection.raddr or not is_named(connection.pid, name):
             continue
@@ -67,7 +68,7 @@ def batches(gateway: str, now: float, connections) -> dict[str, list[dict]]:
             remote = str(ipaddress.ip_address(connection.raddr.ip))
         except ValueError:
             continue
-        if remote != target or connection.raddr.port not in PORTS:
+        if not device_target(remote, connection.raddr.port, target, extra_gateways):
             continue
         by_ip[local].append(dict(ts=now,pid=connection.pid,process_name=name,laddr=local,
                                  lport=connection.laddr.port,raddr=remote,rport=connection.raddr.port))
@@ -120,8 +121,10 @@ class DeviceObserver:
     def __init__(self, gateway: str, system: str, poll_interval: float = POLL_INTERVAL) -> None:
         self.gateway = gateway
         self.system = system
+        self.extra_gateways = extra_device_gateways()
+        self.ports = set(DEVICE_PORTS) | ({443} if self.extra_gateways else set())
         self.snapshots = TcpSnapshots(system)
-        self.linux = LinuxTcpOwners(gateway, PORTS) if system == "Linux" else None
+        self.linux = LinuxTcpOwners(gateway, set(DEVICE_PORTS), extra_gateways=self.extra_gateways) if system == "Linux" else None
         self.history = ConnectionHistory(max(0.5, 2 * poll_interval))
 
     def _owners(self):
@@ -134,9 +137,9 @@ class DeviceObserver:
                 print(f"[device-logger] /proc TCP unavailable ({exc}); using psutil", flush=True)
                 self.linux = None
         owners = []
-        for c in self.snapshots.connections(PORTS):
-            if (not c.pid or not c.laddr or not c.raddr or c.raddr.port not in PORTS
-                    or c.raddr.ip != self.gateway or c.status in ("TIME_WAIT", "LISTEN", "CLOSE")):
+        for c in self.snapshots.connections(self.ports):
+            if (not c.pid or not c.laddr or not c.raddr or c.status in ("TIME_WAIT", "LISTEN", "CLOSE")
+                    or not device_target(c.raddr.ip, c.raddr.port, self.gateway, self.extra_gateways)):
                 continue
             key = (c.pid, c.laddr.ip, c.laddr.port, c.raddr.ip, c.raddr.port)
             previous = self.history.active.get(key)
@@ -147,7 +150,7 @@ class DeviceObserver:
     def poll(self) -> list[dict]:
         start = time.time()
         owners = self._owners()
-        by_ip = batches(self.gateway, (start + time.time()) / 2, owners)
+        by_ip = batches(self.gateway, (start + time.time()) / 2, owners, self.extra_gateways)
         return self.history.update(row for records in by_ip.values() for row in records)
 
 

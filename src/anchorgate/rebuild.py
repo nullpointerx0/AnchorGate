@@ -18,7 +18,7 @@ from typing import Sequence
 
 import pandas as pd
 
-from anchorgate.config import Settings, join_mode
+from anchorgate.config import DEVICE_PORTS, Settings, join_mode
 from anchorgate.detect import Detector
 from anchorgate.features.flows import load_pcaps
 from anchorgate.host import has_stream, load_proclog
@@ -29,8 +29,6 @@ from anchorgate.store import Store
 SAME_OBSERVATION_S = 0.25
 # A sampler counts as running only if it saw something this close to the captured packets.
 RUNNING_MARGIN_S = 5.0
-# A client of these gateway ports is a device that needs its own logger.
-DEVICE_PORTS = (11434, 18080)
 RECORD_FIELDS = ("device_id", "ts", "pid", "process_name", "laddr", "lport", "raddr", "rport",
                  "seen_until", "observer")
 SESSION_FIELDS = ["session_id", "device_id", "client_ip", "process_name", "pid", "window_start",
@@ -129,15 +127,17 @@ def _merge(stored: list[dict], local: list[dict]) -> tuple[list[dict], int]:
     return merged, added
 
 
-def _device_clients(packets: pd.DataFrame) -> set[str]:
-    """Addresses of other machines that used the gateway's model or sink ports."""
-    rows = packets[packets.server_port.isin(DEVICE_PORTS)]
+def _device_clients(packets: pd.DataFrame, extra_gateways: frozenset[str]) -> set[str]:
+    """Addresses that used the gateway's model, sink or configured HTTPS endpoints."""
+    https = (packets.server_port == 443) & packets.server_ip.isin(extra_gateways)
+    rows = packets[packets.server_port.isin(DEVICE_PORTS) | https]
     return {client for client, server in zip(rows.client_ip, rows.server_ip)
             if client != server and not ipaddress.ip_address(client).is_loopback}
 
 
 def _check_streams(attributions: Sequence[str], process_records: list[dict], device_records: list[dict],
-                   devices: list[dict], packets: pd.DataFrame, allow_missing: bool) -> list[str]:
+                   devices: list[dict], packets: pd.DataFrame, allow_missing: bool,
+                   extra_gateways: frozenset[str] = frozenset()) -> list[str]:
     """Each attribution needs records its own sampler made while the captures ran."""
     start = float(packets.ts.min()) - RUNNING_MARGIN_S
     end = float(packets.ts.max()) + RUNNING_MARGIN_S
@@ -156,7 +156,7 @@ def _check_streams(attributions: Sequence[str], process_records: list[dict], dev
         if device["ip"] in clients:
             by_device[device["device_id"]]
     addresses = {d["ip"] for d in devices} | {r["laddr"] for records in by_device.values() for r in records}
-    unlogged = sorted(_device_clients(packets) - addresses)
+    unlogged = sorted(_device_clients(packets, extra_gateways) - addresses)
     missing = []
     for attribution in attributions:
         if not has_stream(process_records, attribution):
@@ -264,6 +264,8 @@ def rebuild_both_attributions(
 
     offsets = {d["device_id"]: d.get("clock_offset") or 0.0 for d in devices}
     local, notes = _device_log_records(device_logs, offsets)
+    stored = [r for r in stored if r['rport'] != 443 or r['raddr'] in settings.extra_device_gateways]
+    local = [r for r in local if r.get('rport') != 443 or r['raddr'] in settings.extra_device_gateways]
     records, added = _merge(stored, local)
     if device_logs:
         notes.append(f"{added} observations came only from device logs ({len(local)} read)")
@@ -279,7 +281,7 @@ def rebuild_both_attributions(
     if packets.empty:
         raise ValueError("the captures hold no packets")
     missing = _check_streams(attributions, load_proclog(proclog), records, devices, packets,
-                             allow_missing_streams)
+                             allow_missing_streams, settings.extra_device_gateways)
     notes += [f"MISSING STREAM: {m}" for m in missing]
     anchor_rows = _load_anchor_tree(anchors) if anchors else None
 

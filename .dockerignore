@@ -13,6 +13,8 @@
 !docker/demo/gateway/**
 !docker/demo/client/
 !docker/demo/client/**
+!docker/demo/claude/
+!docker/demo/claude/**
 **/.git
 **/.venv
 **/.ai

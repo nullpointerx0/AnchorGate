@@ -27,6 +27,13 @@ def _pcaps(args) -> list[Path]:
 
 
 def cmd_capture(a):
+    if a.claude_https:
+        from anchorgate.capture import capture_claude
+
+        if a.rotate != 60:
+            raise SystemExit("capture --claude-https requires 60-second rotations")
+        capture_claude(a.iface, a.out_dir, a.duration)
+        return
     if a.header_only:
         from anchorgate.capture import capture_demo
 
@@ -420,7 +427,9 @@ def build_parser() -> argparse.ArgumentParser:
     c.add_argument("--iface", required=True)
     c.add_argument("--out-dir", required=True)
     c.add_argument("--rotate", type=float, default=60.0, help="seconds per pcap file")
-    c.add_argument("--header-only", action="store_true", help="Docker demo headers only (IPv4 TCP 11434/18080, 60s rotations)")
+    capture_mode = c.add_mutually_exclusive_group()
+    capture_mode.add_argument("--header-only", action="store_true", help="Docker demo headers only (IPv4 TCP 11434/18080, 60s rotations)")
+    capture_mode.add_argument("--claude-https", action="store_true", help="Docker Claude lab TCP 443, sanitized in memory (60s rotations)")
     c.add_argument("--duration", type=float, default=None, help="stop after N seconds")
     c.set_defaults(fn=cmd_capture)
 
