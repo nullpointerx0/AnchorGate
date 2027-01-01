@@ -1,0 +1,48 @@
+#!/usr/bin/env python3
+import os
+import re
+import signal
+import sys
+from pathlib import Path
+
+
+def command(args, role, gateway):
+    seconds = args[0] if args else "600"
+    if len(args) > 1 or not re.fullmatch(r"[0-9]{1,4}", seconds) or not 30 <= int(seconds) <= 3600:
+        raise SystemExit("Usage: demo-run [seconds], an integer from 30 to 3600")
+    if role not in ("A", "B", "C", "L2"):
+        raise SystemExit("demo-run requires an emulator service")
+    if not gateway:
+        raise SystemExit("DEMO_GATEWAY is required")
+    return [
+        "lab-client", "--role", "L" if role == "L2" else role,
+        "--target-host", gateway, "--model", "qwen3:4b", "--run-seconds", seconds,
+        *(["--subtype", "L2"] if role == "L2" else []),
+    ]
+
+
+def interrupted(signum, frame):
+    raise KeyboardInterrupt
+
+
+def main():
+    import fcntl
+    from anchorgate.cli import main as cli_main
+
+    args = command(sys.argv[1:], os.getenv("DEMO_ROLE"), os.getenv("DEMO_GATEWAY"))
+    with Path("/home/agent/.demo-run.lock").open("a") as lock:
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            raise SystemExit("A demo-run is already active")
+        os.environ["ANCHORGATE_ANCHOR_DIR"] = "/home/agent/anchors"
+        for signum in (signal.SIGTERM, signal.SIGHUP):
+            signal.signal(signum, interrupted)
+        try:
+            cli_main(args)
+        except KeyboardInterrupt:
+            pass
+
+
+if __name__ == "__main__":
+    main()

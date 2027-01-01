@@ -1,0 +1,22 @@
+{
+  "model": "ollama/qwen3:4b",
+  "lsp": false,
+  "permission": {
+    "external_directory": "deny",
+    "edit": "allow",
+    "read": "allow",
+    "webfetch": "deny",
+    "websearch": "deny",
+    "doom_loop": "deny",
+    "task": "deny",
+    "bash": {"*": "deny"}
+  },
+  "provider": {
+    "ollama": {
+      "npm": "@ai-sdk/openai-compatible",
+      "name": "Gateway Ollama",
+      "options": {"baseURL": "http://172.30.0.2:11434/v1"},
+      "models": {"qwen3:4b": {"name": "Qwen3 4B"}}
+    }
+  }
+}
