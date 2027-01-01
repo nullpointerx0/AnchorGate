@@ -1,6 +1,10 @@
 from __future__ import annotations
 
 from contextlib import closing
+import json
+from pathlib import Path
+import runpy
+import signal
 from types import SimpleNamespace
 
 import pandas as pd
@@ -21,6 +25,8 @@ from anchorgate.tcp_observation import Address
 from anchorgate.winpcap import _sanitize_network_frame, verify_details
 from conftest import _frame, client_hello
 
+
+ROOT = Path(__file__).resolve().parents[1]
 
 @pytest.mark.parametrize("mode", ["legacy", "lifetime"])
 @pytest.mark.parametrize("enabled", [False, True])
@@ -99,3 +105,82 @@ def test_claude_and_header_only_rotations_preserve_windows(tmp_path):
     assert set(zip(sessions.client_ip, sessions.window_start, sessions.n_packets)) == {
         (DEMO_CLAUDE_CLIENT, 0, 1), (DEMO_CLAUDE_CLIENT, 60, 1), ("172.30.0.11", 60, 1),
     }
+
+
+class FakeChild:
+    pid = 4242
+
+    def __init__(self):
+        self.code = None
+        self.signals = []
+        self.on_poll = lambda: None
+
+    def poll(self):
+        self.on_poll()
+        return self.code
+
+    def send_signal(self, sent):
+        self.signals.append(sent)
+        if self.code is None:
+            self.code = 0
+
+    def wait(self, timeout=None):
+        return self.code
+
+
+@pytest.mark.parametrize("case", ["relay_while_running", "relay_before_ready", "relay_at_shutdown", "claude_capture"])
+def test_only_the_optional_relay_may_exit(tmp_path, monkeypatch, caplog, case):
+    """A dead Claude relay is logged once and dropped; any other dead child still fails the gateway."""
+    run = runpy.run_path(str(ROOT / "docker/demo/gateway/gateway.py"))["run"]
+    scope = run.__globals__
+    model = tmp_path / "model.joblib"
+    model.touch()
+    monkeypatch.setenv("ANCHORGATE_EXTRA_DEVICE_GATEWAYS", ",".join(DEMO_CLAUDE_HOSTS))
+    handlers = {}
+    monkeypatch.setattr(signal, "signal", handlers.__setitem__)
+    children = {name: FakeChild() for name in ("sink", "serve", "capture", "claude-capture", "claude-gateway")}
+    relay = children["claude-gateway"]
+    loops = []
+
+    def tick():
+        if not (tmp_path / "capture.pid").exists():
+            return
+        loops.append(None)
+        if len(loops) == 1:
+            if case == "claude_capture":
+                children["claude-capture"].code = 1
+            elif case != "relay_before_ready":
+                relay.code = 3
+            if case == "relay_at_shutdown":
+                handlers[signal.SIGTERM]()
+        elif len(loops) == 4:
+            handlers[signal.SIGTERM]()
+
+    children["sink"].on_poll = tick
+
+    def launch(name, *args, ready=None, **_):
+        if name == "capture" and "--claude-https" in args:
+            name = "claude-capture"
+        if name == "claude-gateway" and case == "relay_before_ready":
+            relay.code = 3
+        elif ready is not None:
+            ready.set()
+        return children[name]
+
+    for key, value in {
+        "DATA": tmp_path, "PCAPS": tmp_path / "pcap", "PROCLOG": tmp_path / "proclog",
+        "CAPTURE_PID": tmp_path / "capture.pid", "MODEL": model, "_launch": launch,
+        "setup_demo_gateway": lambda: ("lab", "192.168.65.254"),
+        "_ollama_version": lambda: None, "_serve_status": lambda: {"model_loaded": True},
+    }.items():
+        monkeypatch.setitem(scope, key, value)
+    fatal = case == "claude_capture"
+    assert run() == int(fatal)
+    record = json.loads((tmp_path / "run.json").read_text())
+    assert record["exit_status"] == int(fatal)
+    assert record.get("claude_gateway_exit_status") == (None if fatal else 3)
+    assert caplog.text.count("claude-gateway exited unexpectedly") == int(not fatal)
+    assert "incomplete recording" not in caplog.text
+    # The others are stopped at shutdown; a relay that already exited is not signalled.
+    assert bool(relay.signals) == fatal
+    assert all(children[name].signals for name in ("sink", "serve", "capture"))

@@ -100,8 +100,21 @@ def _launch(name: str, *args: str, ready: threading.Event | None = None,
 
 def _require_running(children: dict[str, subprocess.Popen]) -> None:
     for name, child in children.items():
-        if (code := child.poll()) is not None:
+        # The Claude relay is optional; _drop_exited_relay handles its exit.
+        if name != "claude-gateway" and (code := child.poll()) is not None:
             raise RuntimeError(f"{name} exited unexpectedly (status {code})")
+
+
+def _drop_exited_relay(children: dict[str, subprocess.Popen], record: dict) -> None:
+    """Record an exited Claude relay once and carry on without it."""
+    relay = children.get("claude-gateway")
+    if relay is None or (code := relay.poll()) is None:
+        return
+    del children["claude-gateway"]
+    LOG.error("[gateway] claude-gateway exited unexpectedly (status %s); Claude Code is unavailable, "
+              "everything else keeps running", code)
+    record["claude_gateway_exit_status"] = code
+    _write_metadata(record)
 
 
 def _wait_ready(
@@ -269,20 +282,24 @@ def run() -> int:
                     )
                     if _wait_ready("claude capture", https_ready.is_set, children, stopping, 10):
                         relay_ready = threading.Event()
-                        children["claude-gateway"] = _launch(
+                        relay = children["claude-gateway"] = _launch(
                             "claude-gateway", lab, record["host_ipv4"], script=CLAUDE_RELAY,
                             ready=relay_ready, ready_line="[claude-gateway] relay ready ",
                         )
-                        _wait_ready("claude gateway", relay_ready.is_set, children, stopping, 10)
+                        _wait_ready("claude gateway", lambda: relay_ready.is_set() or relay.poll() is not None,
+                                    children, stopping, 10)
+                        _drop_exited_relay(children, record)
                 if not stopping.is_set():
                     CAPTURE_PID.write_text(str(children["capture"].pid), encoding="ascii")
         while not stopping.wait(0.2):
+            _drop_exited_relay(children, record)
             _require_running(children)
         _require_running(children)
     except (OSError, RuntimeError, SystemExit, ValueError) as exc:
         LOG.error("[gateway] %s", exc)
         result = 1
     finally:
+        _drop_exited_relay(children, record)
         if not _shutdown(children, db, previous):
             result = 1
         if record["host_ipv4"] is not None:
