@@ -73,7 +73,7 @@ docker exec -it lookalike-l3 demo-run 600
 
 L1, L2 and L3 use their own default lab-client settings, including model selection. Have both `qwen3:4b` and `qwen3:8b` installed when running them.
 
-## Claude Code (after feasibility)
+## Claude Code (optional)
 
 Use `docker-compose.claude.yml` over `docker-compose.demo.yml` to add the `claude-code` device at `172.30.0.17`. The image builds on the demo client, includes the small invented `stats.py` project and checks the SHA-256 of Claude Code `2.1.348` against Anthropic's release manifest. `DISABLE_AUTOUPDATER=1` disables background updates, `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1` suppresses optional traffic, and `ENABLE_CLAUDEAI_MCP_SERVERS=false` disables account connectors. [Binary integrity](https://code.claude.com/docs/en/setup#binary-integrity-and-code-signing), [environment variables](https://code.claude.com/docs/en/env-vars).
 
@@ -84,21 +84,36 @@ Use `docker-compose.claude.yml` over `docker-compose.demo.yml` to add the `claud
 
 ### First sign-in on 2 January
 
-1. In PowerShell at the repository root, point to the existing model and start the override. The `build` step needs internet access and can be done in advance. `volume create` is safe to repeat.
+Run these in PowerShell at the repository root. `-DataRoot` is the folder that holds `models/`; leave it out when that is the checkout's own `data/`. The launcher adds `docker-compose.claude.yml`, and `-ClaudeCode` is needed on every action.
+
+1. Build (needs internet; can be done in advance):
 
    ```powershell
-   $env:ANCHORGATE_DEMO_MODEL_FILE = (Resolve-Path 'data/models/stage-i-hosted-candidate.joblib').Path
-   docker volume create anchorgate-demo-claude-login
-   docker compose -p anchorgate-demo -f docker-compose.demo.yml -f docker-compose.claude.yml build
-   docker compose -p anchorgate-demo -f docker-compose.demo.yml -f docker-compose.claude.yml up -d --no-build --wait
-   docker compose -p anchorgate-demo -f docker-compose.demo.yml -f docker-compose.claude.yml logs gateway
+   .\scripts\win\docker-demo.ps1 build -ClaudeCode
    ```
 
-   Look for `:443 ready` for each host. The standard dashboard stays available at `http://127.0.0.1:8080` if either host is closed.
+2. Start. This creates the volume `anchorgate-demo-claude-login` if it is missing and prints the command that opens Claude Code:
 
-2. From a private interactive terminal, run `docker exec -it claude-code claude auth login`. If Claude directs you to `/login`, run `docker exec -it claude-code claude` and enter `/login`. Open the displayed URL in the laptop browser. Sign in there and paste the one-time code into the interactive container when prompted. Keep the URL and code out of logs and recordings. [Authentication](https://code.claude.com/docs/en/authentication#log-in-to-claude-code), [CLI commands](https://code.claude.com/docs/en/cli-reference).
-3. Start a sample session with `docker exec -it claude-code claude` and ask about `stats.py`. Look for `claude-code` and `claude` on the dashboard after the next capture rotation and watcher poll. Authentication and model requests may appear in different windows.
-4. After launcher integration, stop with `.\scripts\win\docker-demo.ps1 stop -ClaudeCode` so it archives the gateway recording and `device-log`/`anchors` folders. The external volume `anchorgate-demo-claude-login` is mounted only at `/home/agent/.claude` in `claude-code`. It survives `down --volumes`. After stopping, `docker volume rm anchorgate-demo-claude-login` erases the saved credentials and other Claude configuration in the volume.
+   ```powershell
+   .\scripts\win\docker-demo.ps1 start -ClaudeCode -DataRoot C:\My_projects_1\AIML_Proj\data
+   docker logs gateway
+   ```
+
+   Look for `:443 ready` for each host. The dashboard stays available at `http://127.0.0.1:8080` if either host is closed.
+
+3. Log in, from a private interactive terminal: `docker exec -it claude-code claude auth login`. If Claude directs you to `/login`, run `docker exec -it claude-code claude` and enter `/login`. Open the displayed URL in the laptop browser, sign in there and paste the one-time code into the container when prompted. Keep the URL and code out of logs and recordings. [Authentication](https://code.claude.com/docs/en/authentication#log-in-to-claude-code), [CLI commands](https://code.claude.com/docs/en/cli-reference).
+4. Check: start a sample session with `docker exec -it claude-code claude` and ask about `stats.py`. Look for `claude-code` and `claude` on the dashboard after the next capture rotation and watcher poll. Authentication and model requests may appear in different windows. `.\scripts\win\docker-demo.ps1 status -ClaudeCode` counts the sessions per device.
+5. Stop, so the gateway recording and the `device-log`/`anchors` folders are archived:
+
+   ```powershell
+   .\scripts\win\docker-demo.ps1 stop -ClaudeCode -DataRoot C:\My_projects_1\AIML_Proj\data
+   ```
+
+   Add `-Recording` to all actions to include L1 and L3. `stop` without `-ClaudeCode` refuses while a `claude-code` container exists. The login volume is mounted only at `/home/agent/.claude` in `claude-code`. It is not archived, and `down --volumes` keeps it. Removing it by hand (`docker volume rm anchorgate-demo-claude-login`) erases the saved credentials and other Claude configuration.
+
+If the relay process exits unexpectedly, the gateway logs one error, records `claude_gateway_exit_status` in `run.json` and carries on: only Claude Code stops working, and capture, sink, scoring and the dashboard keep running. A failed Claude capture still fails the gateway, like any other capture.
+
+To `rebuild` an archive that holds Claude traffic, set `ANCHORGATE_EXTRA_DEVICE_GATEWAYS=172.30.0.21,172.30.0.22` and `ANCHORGATE_AI_ENDPOINTS=172.30.0.2:11434`, and name the captures with `--pcap <archive>/pcap/*.pcap`.
 
 Anthropic documents `claude.com` and `claude.ai` for browser sign-in. The browser can additionally need `sso.claude.com`, `hcaptcha.com`, `*.hcaptcha.com` or `challenges.cloudflare.com`. The CLI exchanges and refreshes credentials at `platform.claude.com`. The first real sign-in is pending. If it reports a blocked CLI hostname, record the hostname alone for review. [Network access requirements](https://code.claude.com/docs/en/network-config#network-access-requirements).
 

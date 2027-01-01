@@ -340,7 +340,7 @@ To include HTTPS observations, set `ANCHORGATE_EXTRA_DEVICE_GATEWAYS` to the sam
 
 `scripts/win/ollama-hold.ps1 on [-Lan] [-Force]` checks the installed version and starts a detached server on loopback or the LAN. `status` reports the current setup. `off [-Force]` restores the tray app. `-Force` permits a restart with established connections.
 
-`scripts/win/docker-demo.ps1 start|status|stop [-Recording]` adds the `recording` Compose profile when requested. Pass the flag to all three actions for a run that includes `lookalike-l1` and `lookalike-l3`. Docker stores `ollama_version_start` and `ollama_version_stop` in `run.json`. Windows solo, LAN and Test 2 store `ollama_version` in `<database>.ollama.json`, with Test 2 also including it in `summary.json`. Failed version reads are JSON `null`.
+`scripts/win/docker-demo.ps1 build|start|status|stop [-Recording] [-ClaudeCode]` adds the `recording` Compose profile and the `docker-compose.claude.yml` override when requested; the two combine. Pass `-Recording` to `start`, `status` and `stop` for a run that includes `lookalike-l1` and `lookalike-l3`. `-ClaudeCode` adds the `claude-code` device (`172.30.0.17`), and `start` creates the external login volume `anchorgate-demo-claude-login` if it is missing; the launcher never removes it. `stop` without `-ClaudeCode` refuses while a `claude-code` container exists. Docker stores `ollama_version_start` and `ollama_version_stop` in `run.json`. Windows solo, LAN and Test 2 store `ollama_version` in `<database>.ollama.json`, with Test 2 also including it in `summary.json`. Failed version reads are JSON `null`.
 
 ### Test 2 NetBird mode
 

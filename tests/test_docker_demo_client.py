@@ -3,7 +3,9 @@ from pathlib import Path
 import re
 import runpy
 import shutil
+import sqlite3
 import subprocess
+import sys
 
 import pytest
 
@@ -129,6 +131,125 @@ function Invoke-RestMethod($Uri,$TimeoutSec,$Method,$ContentType,$Body,$Proxy) {
     if guard in {"tags", "warm", "loaded"}:
         assert "Running Ollama 0.40.99 differs from expected 0.40.26" in result.stdout
         assert "ollama app.exe is running and can update Ollama" in result.stdout
+
+
+FAKE_STACK = r"""
+$ErrorActionPreference='Stop'
+function docker {
+    $line=$args -join ' '
+    Add-Content -LiteralPath $env:FAKE_LOG -Value $line
+    $global:LASTEXITCODE=0
+    if ($line -like 'inspect *') { return 'healthy' }
+    if ($line -like 'ps -a -q --filter *') { if ($env:FAKE_CLAUDE_EXISTS) { return 'claude-id' }; return }
+    if ($line -like 'cp *:/data/. *') { Copy-Item -Recurse -Path "$env:FAKE_DATA/*" -Destination $args[2]; return }
+    if ($line -like 'cp *') { New-Item -ItemType Directory -Path $args[2] | Out-Null; return }
+    if ($line -like '* ps --services --status running') { return $env:FAKE_RUNNING -split ',' }
+    if ($line -like '*--profile recording ps -a -q lookalike-l1 lookalike-l3') { return }
+    if ($line -match ' ps( -a)? -q (\S+)$') { return "id-$($Matches[2])" }
+}
+function git { $global:LASTEXITCODE=0; return $env:FAKE_GIT_DIR }
+function Start-Sleep {}
+function Get-Process { [CmdletBinding()]param($Name) }
+function New-Object {
+    $socket=[pscustomobject]@{}
+    $socket | Add-Member ScriptMethod Dispose {}
+    $socket | Add-Member ScriptMethod Connect {
+        throw [Net.Sockets.SocketException]::new([int][Net.Sockets.SocketError]::ConnectionRefused)
+    }
+    $socket
+}
+function Invoke-RestMethod($Uri,$TimeoutSec,$Method,$ContentType,$Body,$Proxy) {
+    if ($Uri.EndsWith('/version')) { return @{version='0.40.26'} }
+    if ($Uri.EndsWith('/tags') -or $Uri.EndsWith('/ps')) { return @{models=@(@{name='qwen3:4b'})} }
+    if ($Uri.EndsWith('/generate')) { return @{done=$true} }
+    return @()
+}
+$switches=@{}
+foreach ($name in ($env:FAKE_SWITCHES -split ',' | Where-Object { $_ })) { $switches[$name]=$true }
+foreach ($action in ($env:FAKE_ACTIONS -split ',')) {
+    Add-Content -LiteralPath $env:FAKE_LOG -Value "== $action"
+    & ./scripts/win/docker-demo.ps1 $action @switches
+}
+"""
+
+
+def run_fake_launcher(tmp_path, shell, switches, actions, claude_exists=False):
+    """Run the launcher with every Docker, Ollama and socket call replaced by a PowerShell function."""
+    ps = shutil.which(shell)
+    git_dir = Path(sys.prefix).parent / ".git"
+    if not ps or not (git_dir.parent / ".venv/Scripts/python.exe").is_file():
+        pytest.skip("PowerShell or the Windows virtual environment is unavailable")
+    (tmp_path / "scripts/win").mkdir(parents=True)
+    for name in ("docker-demo.ps1", "ollama-demo.ps1"):
+        shutil.copy(ROOT / "scripts/win" / name, tmp_path / "scripts/win")
+    for source, target in (("docker/demo/ollama-version.txt", "docker/demo/ollama-version.txt"),):
+        (tmp_path / target).parent.mkdir(parents=True)
+        shutil.copy(ROOT / source, tmp_path / target)
+    # Stands in for the payload check; the read-only database check runs for real.
+    package = tmp_path / "src/anchorgate"
+    package.mkdir(parents=True)
+    (package / "__init__.py").touch()
+    (package / "cli.py").write_text("print('fake verify')\n")
+    (tmp_path / "data/models").mkdir(parents=True)
+    (tmp_path / "data/models/stage-i-hosted-candidate.joblib").touch()
+    recording = tmp_path / "gateway-data"
+    (recording / "pcap").mkdir(parents=True)
+    database = sqlite3.connect(recording / "demo-fake.sqlite")
+    database.execute("CREATE TABLE sessions (id)")
+    database.execute("INSERT INTO sessions VALUES (1)")
+    database.commit()
+    database.close()
+    clients = ["opencode", "ollama-chat", "emulator-a", "emulator-b", "emulator-c", "lookalike-l2",
+               "lookalike-l1", "lookalike-l3", "claude-code"]
+    log = tmp_path / "docker.log"
+    env = {**os.environ, "FAKE_LOG": str(log), "FAKE_DATA": str(recording), "FAKE_GIT_DIR": str(git_dir),
+           "FAKE_RUNNING": ",".join(clients), "FAKE_SWITCHES": ",".join(switches),
+           "FAKE_ACTIONS": ",".join(actions), "FAKE_CLAUDE_EXISTS": "1" if claude_exists else ""}
+    result = subprocess.run([ps, "-NoProfile", "-NonInteractive", "-Command", FAKE_STACK],
+                            cwd=tmp_path, capture_output=True, text=True, timeout=60, env=env)
+    return result, log.read_text(encoding="utf-8-sig").splitlines()
+
+
+@pytest.mark.parametrize("shell", ["powershell", "pwsh"])
+@pytest.mark.parametrize("switches", [[], ["ClaudeCode"], ["Recording", "ClaudeCode"]])
+def test_launcher_claude_code_switch(tmp_path, shell, switches):
+    enabled = "ClaudeCode" in switches
+    result, lines = run_fake_launcher(tmp_path, shell, switches, ["build", "start", "status", "stop"],
+                                      claude_exists=enabled)
+    assert result.returncode == 0, result.stdout + result.stderr
+    files = "compose -f docker-compose.demo.yml "
+    if enabled:
+        files += "-f docker-compose.claude.yml "
+    files += "-p anchorgate-demo "
+    # The recording guard of a stop without -Recording names only the base file.
+    composed = [line for line in lines if line.startswith("compose ") and not line.endswith("lookalike-l1 lookalike-l3")]
+    assert composed and all(line.startswith(files) for line in composed), composed
+    assert not [line for line in lines if "volume rm" in line or "volume prune" in line or ".claude " in line]
+    assert files + ("--profile recording " if "Recording" in switches else "") + "down --volumes" in lines
+    copies = [line for line in lines if line.startswith("cp id-claude-code:")]
+    creates = [line for line in lines if line.startswith("volume ")]
+    if enabled:
+        assert [line.split()[1] for line in copies] == [
+            "id-claude-code:/home/agent/anchors", "id-claude-code:/home/agent/device-log"]
+        assert creates == ["volume create anchorgate-demo-claude-login"]
+        assert lines.index(creates[0]) < next(i for i, line in enumerate(lines) if line.endswith(" up -d"))
+        assert "docker exec -it claude-code claude" in result.stdout
+        assert "claude-code" in next(line for line in composed if " stop opencode " in line)
+    else:
+        assert not copies and not creates
+        assert "claude-code" not in result.stdout
+        assert [line for line in lines if "claude-code" in line] == [
+            "ps -a -q --filter label=com.docker.compose.project=anchorgate-demo "
+            "--filter label=com.docker.compose.service=claude-code"]
+
+
+@pytest.mark.parametrize("shell", ["powershell", "pwsh"])
+@pytest.mark.parametrize("switches", [[], ["Recording"]])
+def test_launcher_stop_refuses_to_leave_claude_code_behind(tmp_path, shell, switches):
+    result, lines = run_fake_launcher(tmp_path, shell, switches, ["stop"], claude_exists=True)
+    assert result.returncode != 0
+    assert "stop -ClaudeCode" in result.stderr.replace("\n", "").replace("\r", "")
+    assert not [line for line in lines if " stop " in line or " down " in line or line.startswith("cp ")]
 
 
 def test_files_copied_into_linux_images_keep_lf_line_endings():
