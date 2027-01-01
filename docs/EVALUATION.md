@@ -115,3 +115,20 @@ The latest results and the checked paper numbers are in [results/p6/RESULTS.md](
 - **Correction:** the full 23-feature model's top-label benign false-alarm rate is **0.7%** (2/275), not 1.8%. The 1.8% (5/275) belongs to the 5-feature flow-statistics model.
 - **Do not mix score types:** top-label scores ignore `unknown` and `undecided`. The final-decision false-alarm rate is 0.4%.
 - **Known gap:** 95 of 100 flows to the upload port got no program name and were dropped before sessions were built, so class B's upload is mostly invisible to the model.
+
+## 9. Docker demo candidate
+
+Use the fixed [Docker candidate plan](../results/docker-candidate/PLAN.md) for a stopped, verified overnight recording. Run these steps from the repository root with the project virtual environment.
+
+| Command | Files to commit before continuing |
+|---|---|
+| `python scripts/docker_candidate.py manifest --recording <folder>` | `manifest.json` |
+| `python scripts/docker_candidate.py score-current` | `CURRENT_MODELS.md`, `current-models.csv`, `current-models.json` |
+| `python scripts/docker_candidate.py refit-check` | `refit.json`, if every Test 1 decision reproduced |
+| `python scripts/docker_candidate.py train` | `train.json`, including row counts, run shifts and bundle hashes |
+| `python scripts/docker_candidate.py choose` | `choice.json` |
+| `python scripts/docker_candidate.py check` | `test-opened.json`, `RESULTS.md` and the supporting CSV files |
+
+Reports go in `results/docker-candidate/`. Pass `--data-root <path>` before the command when the data lives outside the worktree. With fewer than four counted cycles, stop after scoring the frozen models. Keep both candidate bundles under the data root and out of Git. `check` records the single test opening before reading the selected test cycles. Candidate training and evaluation leave the live model in place.
+
+The pre-training audit reproduced all 1,585 local training and calibration rows across all 23 stored features within an absolute tolerance of `1e-9`. The 53 historical hosted rows also agreed at that tolerance across two capture replays. The hosted database stores outlier scores instead of feature vectors.
