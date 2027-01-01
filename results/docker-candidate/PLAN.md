@@ -80,7 +80,7 @@ Sessions from one run are not independent. Counts are given with the number of r
 
 ## Changes
 
-1 January 2027, 20:40, before any recording:
+1 January 2027, 20:20, before any recording:
 
 - The dry run uses all eight clients for about 80 to 90 s each. It is never used for training, calibration or testing.
 - A run succeeded if the client ended cleanly or at its planned time and at least one of its sessions has the right label. L1 and L3 wait 120 to 600 s between requests, so few sessions are expected from them. Their settings are not changed.
