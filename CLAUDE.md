@@ -28,11 +28,26 @@ Full context: `docs/PRD.md` and `docs/ARCHITECTURE.md`.
 
 ## 2. Repo map
 
-- `src/anchorgate/` contains Linux capture and routing, the Windows sensor (`run_windows.py`), device connection logging (`device_logger.py`), packet and session features, labeling, models, detection, SQLite storage, the FastAPI dashboard/API and the CLI.
-- `src/anchorgate/lab/` contains the mock services, lab CA, benign client, emulators and NetBird target validation.
-- `scripts/win/` contains solo, three-laptop and Test 2 entry points. `scripts/demo-device.sh` runs Linux devices. See `docs/TEST2.md` for capture and scheduling.
-- `docker-compose.yml` is the mock lab. `docker-compose.pi.yml` is the Pi deployment. `docs/DOCKER_DEMO.md` specifies the one-laptop demo.
-- `explainer/` is the offline explainer served by `scripts/win/explainer.ps1`. Tests are in `tests/`. Start with `docs/README.md` for other specs.
+```
+src/anchorgate/
+  capture.py, netsetup.py     Linux capture; container gateway NAT and routes
+  winpcap.py                  sanitizer and verify-no-payload
+  features/                   tls.py (SNI), flows.py (pcap -> packets -> flows), sessions.py (FEATURE_COLUMNS)
+  proclog.py, device_logger.py  which program owns a connection: on the gateway, on a remote device
+  host.py, legacy_attribution.py, tcp_observation.py, linux_tcp.py  joining those records to flows
+  labeling.py, anchor_match.py, run_windows.py  training labels from anchors and emulator run times
+  models/                     baseline.py (model bundle), conformal.py
+  detect.py, store.py, api.py, dashboard_data.py, static/  live detection, SQLite, REST API, dashboard
+  rebuild.py, breakglass.py, collections.py  rescoring, replay packages, evaluation-only recordings
+  cli.py                      all commands (spec: docs/API.md)
+  lab/                        clients.py (benign agent, emulators, guard), sink.py, netbird.py, mock_llm.py, certs.py
+scripts/win/                  solo (demo-solo.ps1), three laptops (demo-start.ps1), Test 2, firewall, explainer
+scripts/demo-device.sh        Linux or macOS demo device
+docker-compose.yml, docker-compose.pi.yml  older mock lab; Raspberry Pi deployment
+docs/                         start at docs/README.md; demo: DEMO.md, DOCKER_DEMO.md, TEST2.md
+explainer/                    separate offline explainer page
+tests/                        pytest; no network, root or Docker needed
+```
 
 ## 3. Commands
 
