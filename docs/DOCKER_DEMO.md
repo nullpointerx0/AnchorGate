@@ -83,3 +83,23 @@ Images are built beforehand. Ollama, the gateway, the dashboard and all clients 
 - Solo has named sessions for A (16), B (15) and L2 (15). It has none for C, OpenCode or plain prompts.
 - Solo ran A, B and L2 together. The feasibility test runs one client at a time, so Ollama answers faster.
 - Solo sampled program names every 0.25 s on Windows. A device logger samples every 1 s, so it misses more of B's short uploads. This is the same as in the three-laptop mode.
+
+## Overnight recording
+
+Run these commands from a checkout with the recording profile. Build the demo images beforehand and leave Ollama 0.40.26 serving `qwen3:4b`. The laptop needs at least 20 GB of free space. Start with the demo stack down and use a laptop on mains power.
+
+```powershell
+.\scripts\win\docker-overnight.ps1 dryrun
+.\scripts\win\docker-overnight.ps1 status
+.\scripts\win\docker-overnight.ps1 check -Folder '<path to the finished dryrun folder>'
+.\scripts\win\docker-overnight.ps1 start
+.\scripts\win\docker-overnight.ps1 stop
+```
+
+The dry run takes about 15 minutes. The full run schedules six cycles of eight ten-minute client slots, plus startup, pauses and archiving. The worker runs detached and requests that Windows stay awake. Use `-HardEnd` with an ISO 8601 timestamp and UTC offset to set the deadline. The default is nine hours after launch, or 30 minutes for a dry run. The worker skips cycles that cannot fit. `stop` interrupts the current client and asks the worker to archive the current cycle.
+
+The worker writes to `<DataRoot>/docker-demo/overnight-<UTC stamp>/` or `dryrun-<UTC stamp>/`. `plan.json` records the fixed seed and the client order. `runs.jsonl` records slot outcomes, prompt and task IDs, and the label check for each completed run. `cycles.json` records cycle verification. `status.json` tracks progress and `STATUS.md` summarizes the outcome. Failed stack operations preserve available evidence in `cycle-NN-failed`. Dry runs carry the `never_train` marker.
+
+Each cycle records both attribution samplers and uses legacy attribution for live verdicts. Offline replay compares the legacy session metadata and packet timelines with the archive. The labeler uses overlapping device anchors, whole-window `python3` run matches with a five-second end grace, and device and program matches for OpenCode and plain prompts. It includes sessions during the run whose label is empty. A counted cycle needs a verified archive and at least six successful runs with the expected label. The `check` command requires a clean result for all eight clients per planned cycle, checks header-only captures and scans stored files for built-in prompts or tasks.
+
+The overnight command uses `docker-compose.demo.yml` with the `recording` profile. The separate Claude Compose file and login volume are outside its scope. The runner refuses to begin when the demo project already has containers or an earlier recording volume.

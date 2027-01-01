@@ -147,6 +147,20 @@ anchorgate detect  --pcap-dir data/pcap --model data/models/baseline.joblib --db
 anchorgate serve   --db data/anchorgate.db --model data/models/baseline.joblib --pcap-dir data/pcap
 ```
 
+### Docker overnight runner
+
+`scripts/win/docker-overnight.ps1 start|dryrun|status|stop|check` wraps `scripts/docker_overnight.py`.
+
+| Option | Purpose |
+|---|---|
+| `-DataRoot` / `--data-root` | Data directory containing `models/`. Defaults to the main checkout's `data/` directory. |
+| `-HardEnd` / `--hard-end` | Deadline for `start` or `dryrun`, with an ISO 8601 UTC offset. |
+| `-Seed` / `--seed` | Reproduce the cycle order and prompt or task selection. |
+| `-Folder` / `--folder` | Finished recording to verify with `check`. Defaults to the most recent worker's folder. |
+| `-Python` | Override the Windows virtual environment interpreter. |
+
+`anchorgate.docker_recording.load_cycle(cycle_dir, runs=None, attribution="legacy", window_s=60.0)` returns a `Cycle` containing the archive path, its run rows, attributed packets and labelled sessions. `sessions_from_packets(cycle, packets, window_s=60.0)` rebuilds the same session columns after a packet-size edit. Sessions include `client`, `label`, `label_source`, `subtype`, `cycle`, `run_id` and the Boolean `full_window`. Unlabelled rows have empty `label` and `label_source`. A legacy replay mismatch issues a warning. Older standalone feasibility archives recover emulator intervals from the database and benign intervals from packet activity.
+
 ---
 
 ## 3. External REST API
