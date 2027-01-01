@@ -170,3 +170,24 @@ def test_hard_end_prevents_starting_an_incomplete_cycle(tmp_path, monkeypatch):
     assert runner.execute() == 1
     assert runner.stack_starts == 0
     assert "will not fit" in (runner.folder / "STATUS.md").read_text(encoding="utf-8")
+
+
+def test_dryrun_prompt_mix_at_each_second_of_a_minute(tmp_path):
+    runner = FakeRecorder(tmp_path)
+    runner.folder.mkdir(parents=True)
+    for fraction in (0, 1):
+        def duration(_device, _args, limit):
+            runner.clock.sleep(limit * fraction)
+            return 0
+
+        runner.client_command = duration
+        for second in range(60):
+            runner.clock.now = 1800 + second + 0.75
+            end = runner.clock.time() + 85
+            run = dict(device_id="ollama-chat", items=[])
+            assert runner.plain_prompts(run, end) == 0
+            items = run["items"]
+            assert {item["kind"] for item in items} == set(namespace["PROMPTS"])
+            assert all(35 <= item["start"] % 60 <= 50 for item in items if item["kind"] == "minute-crossing")
+            assert all(5 <= second["start"] - first["end"] <= 40 for first, second in zip(items, items[1:]))
+            assert runner.clock.time() <= end

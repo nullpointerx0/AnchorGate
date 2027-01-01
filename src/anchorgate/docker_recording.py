@@ -42,6 +42,11 @@ def _cycle_key(path: Path) -> int | str:
     return int(match[1]) if match else path.name
 
 
+def _runs_for(path: Path, runs: list[dict]) -> list[dict]:
+    keys = (str(_cycle_key(path)), path.name)
+    return [run for run in runs if str(run.get("cycle")) in keys]
+
+
 def _settings(window_s: float, attribution: str = "legacy", records: tuple | list = ()) -> Settings:
     endpoints = {"172.30.0.2:11434"}
     endpoints.update(f"{row['raddr']}:11434" for row in records_for(records, attribution) if row["rport"] == 11434)
@@ -73,7 +78,7 @@ def _archived_runs(path: Path, db_runs: list[dict], packets: pd.DataFrame) -> li
 
 def _labels(cycle: Cycle, sessions: pd.DataFrame, offsets: dict) -> pd.DataFrame:
     runs_by_device = defaultdict(list)
-    for run in cycle.runs:
+    for run in _runs_for(cycle.path, cycle.runs):
         if run.get("start") is not None and run.get("end") is not None and run["start"] <= run["end"]:
             runs_by_device[run["device_id"]].append(run)
     anchors = {}
@@ -108,7 +113,7 @@ def _labels(cycle: Cycle, sessions: pd.DataFrame, offsets: dict) -> pd.DataFrame
                 if not subtypes.empty:
                     subtype = subtypes.value_counts().index[0]
         if not source and device in BENIGN_PROGRAMS:
-            if row.process_name == BENIGN_PROGRAMS[device]:
+            if row.device_id == device and row.process_name == BENIGN_PROGRAMS[device]:
                 label, source = "benign", "process_name"
         elif not source and full_window and row.device_id == device and row.process_name == "python3":
             if row.pid and row.pid == run.get("pid"):
@@ -175,8 +180,7 @@ def load_cycle(cycle_dir: str | Path, runs: list[dict] | None = None, attributio
         packets = packets.assign(device_id=pd.Series(dtype=str), pid=pd.Series(dtype=int), process_name=pd.Series(dtype=str))
     if runs is None:
         runs = _archived_runs(path, db_runs, packets)
-    key = _cycle_key(path)
-    own_runs = [run for run in runs if str(run.get("cycle")) in (str(key), path.name)]
+    own_runs = _runs_for(path, runs)
     packets.attrs.update(clock_offsets={row["device_id"]: row["clock_offset"] for row in devices},
                          ai_endpoints=settings.ai_endpoints)
     sessions = build_sessions(packets, settings)

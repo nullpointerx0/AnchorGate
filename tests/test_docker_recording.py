@@ -24,7 +24,8 @@ def test_repeated_pids_and_unlabelled_sessions(tmp_path: Path):
         packet("emulator-c", "172.30.0.15", "python3", 65),
     ])
     cycle = Cycle(tmp_path / "cycle-01", [run("emulator-a", "A", 60, 115),
-                                          run("emulator-b", "B", 65, 170)], rows, pd.DataFrame())
+                                          run("emulator-b", "B", 65, 170),
+                                          run("emulator-b", "B", 60, 170, cycle=2)], rows, pd.DataFrame())
     sessions = sessions_from_packets(cycle, rows).set_index(["device_id", "process_name"])
     assert len(sessions) == 3
     a = sessions.loc[("emulator-a", "python3")]

@@ -17,7 +17,6 @@ import time
 import warnings
 from contextlib import closing, contextmanager
 from datetime import datetime, timezone
-from itertools import permutations
 from pathlib import Path
 from urllib.error import URLError
 from urllib.request import ProxyHandler, Request, build_opener
@@ -121,7 +120,19 @@ class StopRequested(Exception):
 def write_json(path: Path, data: dict | list) -> None:
     temporary = path.with_suffix(".tmp")
     temporary.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
-    temporary.replace(path)
+    replace_file(temporary, path)
+
+
+def replace_file(temporary: Path, path: Path) -> None:
+    for attempt in range(5):
+        try:
+            temporary.replace(path)
+            return
+        except PermissionError:
+            if attempt == 4:
+                raise
+            # Windows readers can briefly prevent an atomic replacement.
+            time.sleep(0.05)
 
 
 def read_json(path: Path) -> dict:
@@ -282,7 +293,7 @@ class Recorder:
         with temporary.open("w", encoding="utf-8") as file:
             for row in self.rows:
                 file.write(json.dumps(row) + "\n")
-        temporary.replace(self.folder / "runs.jsonl")
+        replace_file(temporary, self.folder / "runs.jsonl")
 
     def command(self, args: list[str], *, timeout: int, capture: bool = False) -> subprocess.CompletedProcess:
         try:
@@ -338,7 +349,7 @@ class Recorder:
     def wait_until(self, end: float) -> None:
         while self.clock.time() < end:
             self.poll()
-            self.clock.sleep(min(1.0, end - self.clock.time()))
+            self.clock.sleep(max(0.0, min(1.0, end - self.clock.time())))
 
     def preflight(self, result: dict) -> None:
         while (seen := self.watch()) is None:
@@ -434,38 +445,47 @@ class Recorder:
         finally:
             item["end"] = self.clock.time()
 
-    def prompt_schedule(self, start: float, end: float) -> list[tuple[float, str, int]]:
-        """Find room for all three kinds, including in the 85-second dry run."""
-        durations = ({"short": 7, "long": 10, "minute-crossing": 17} if self.plan["dry_run"]
-                     else {"short": 18, "long": 55, "minute-crossing": 65})
-        choices = list(permutations(durations))
-        self.rng.shuffle(choices)
-        for kinds in choices:
-            for before, after in ((self.rng.randint(5, 25), self.rng.randint(5, 25)), (5, 5)):
-                now, schedule = start, []
-                for kind, pause in zip(kinds, (before, after, 0)):
-                    if kind == "minute-crossing":
-                        minute = math.floor(now / 60) * 60
-                        target = max(now, minute + 44)
-                        now = target if target <= minute + 49 else minute + 60 + 44
-                    schedule.append((now, kind, durations[kind]))
-                    now += durations[kind] + pause
-                if now <= end - 1:
-                    return schedule
-        raise CycleFailure("No room for all three plain prompt kinds in this slot")
-
     def plain_prompts(self, run: dict, end: float) -> int:
         used = {kind: list(range(len(prompts))) for kind, prompts in PROMPTS.items()}
         for indices in used.values():
             self.rng.shuffle(indices)
-        schedule = self.prompt_schedule(self.clock.time(), end)
         results = []
-        for start, kind, limit in schedule:
-            self.wait_until(max(start, self.clock.time() + (5 if results else 0)))
+
+        def prompt(kind: str, limit: int) -> None:
             index = used[kind].pop()
             results.append(self.item(run, f"{kind}-{index + 1:02}", kind,
                                      ["ollama", "run", MODEL, PROMPTS[kind][index]], limit))
-        previous = schedule[-1][1]
+
+        # Reserve time for each kind in the dry run as well as in full slots.
+        dry = self.plan["dry_run"]
+        durations = {"short": 7 if dry else 18, "long": 10 if dry else 55}
+        start = self.clock.time()
+        minute = math.floor(start / 60) * 60
+        crossing = max(start, minute + 44)
+        if crossing > minute + 49:
+            crossing = minute + 60 + 44
+        if crossing - start > 35:
+            # Fill the wait for the next minute with the other two kinds.
+            before_crossing = self.rng.randint(18, 25)
+            long_start = crossing - before_crossing
+            prompt("short", min(durations["short"], math.floor(long_start - start) - 6))
+            self.wait_until(max(long_start, self.clock.time() + 5))
+            prompt("long", min(durations["long"], max(5, math.floor(crossing - self.clock.time()) - 7)))
+            self.wait_until(max(crossing, self.clock.time() + 5))
+            prompt("minute-crossing", 17 if dry else 65)
+            previous = "minute-crossing"
+        else:
+            self.wait_until(crossing)
+            prompt("minute-crossing", 17 if dry else 65)
+            kinds = list(durations)
+            self.rng.shuffle(kinds)
+            for index, kind in enumerate(kinds):
+                remaining = kinds[index:]
+                spare = math.floor(end - self.clock.time()) - sum(durations[key] for key in remaining)
+                pause = self.rng.randint(5, max(5, min(40, spare - 5 * (len(remaining) - 1) - 2)))
+                self.wait_until(self.clock.time() + pause)
+                prompt(kind, durations[kind])
+            previous = kinds[-1]
         while end - self.clock.time() > 12:
             start = self.clock.time() + self.rng.randint(5, 40)
             kinds = [kind for kind, remaining in used.items() if remaining and kind != previous]
@@ -483,9 +503,7 @@ class Recorder:
             else:
                 break
             self.wait_until(target)
-            index = used[kind].pop()
-            results.append(self.item(run, f"{kind}-{index + 1:02}", kind,
-                                     ["ollama", "run", MODEL, PROMPTS[kind][index]], limit))
+            prompt(kind, limit)
             previous = kind
         self.wait_until(end)
         return 0 if 0 in results else (124 if any(code in (124, 137) for code in results) else results[-1])
@@ -727,6 +745,8 @@ class Recorder:
             problems.append("The 20 GB free-space check failed.")
         lines = ["# Docker overnight recording", "", *(f"- {message}" for message in problems), "",
                  f"Completed {len(self.results)} of {self.plan['cycles']} cycles. {counted} counted.",
+                 f"Recorded {len(self.rows)} of {self.plan['cycles'] * len(CLIENTS)} planned client slots "
+                 f"of {self.plan['slot_seconds']} seconds each.",
                  f"Ollama at start and end: {self.initial_version or 'unavailable'} / {end_version or 'unavailable'}.",
                  f"Disk used: {total:,} bytes. Minimum free space: {self.min_free} bytes.",
                  f"Clean stop: {'yes' if self.clean else 'no'}. Containers left: {containers}.", ""]
@@ -741,7 +761,9 @@ class Recorder:
                 if row["cycle"] == result["cycle"]:
                     labels = ", ".join(f"{name} {count}" for name, count in row.get("labels", {}).items()) or "none"
                     detail = row["failure_reason"] or ("No session had the expected label." if row.get("right_label") is False else "")
-                    lines.append(f"- {row['client']}: {row['status']}, {row.get('sessions', 'unverified')} sessions, labels {labels}. {detail}".rstrip())
+                    elapsed = row["end"] - row["start"]
+                    lines.append(f"- {row['client']}: {row['status']}, {elapsed:.0f} s, "
+                                 f"{row.get('sessions', 'unverified')} sessions, labels {labels}. {detail}".rstrip())
             lines.append("")
         (self.folder / "STATUS.md").write_text("\n".join(lines), encoding="utf-8")
         write_json(self.folder / "summary.json", dict(never_train=self.plan["never_train"], counted_cycles=counted,
