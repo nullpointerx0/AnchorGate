@@ -396,7 +396,9 @@ def old_captures(data: Path, name: str, rows: pd.DataFrame):
 
 
 def old_shifted(data: Path, local: pd.DataFrame, shifts: dict[str, int], records: list[dict]) -> pd.DataFrame:
-    output = local.copy().set_index("session_id", drop=False, verify_integrity=True)
+    output = local.copy().set_index("session_id", drop=False)
+    if not output.index.is_unique:
+        raise ValueError("Duplicate old training/calibration session IDs")
     matched = set()
     settings = extraction_settings()
     for name, rows in local.groupby("collection"):
@@ -411,7 +413,9 @@ def old_shifted(data: Path, local: pd.DataFrame, shifts: dict[str, int], records
                                     validate="many_to_one")
             windows = packets.ts.floordiv(WINDOW).mul(WINDOW).isin(rows.window_start)
             packets = packets[windows]
-            rebuilt = build_sessions(packets, settings).set_index("session_id", verify_integrity=True)
+            rebuilt = build_sessions(packets, settings).set_index("session_id")
+            if not rebuilt.index.is_unique:
+                raise ValueError(f"Duplicate rebuilt session IDs for {name}")
             candidates = rebuilt.index.intersection(rows.session_id).difference(list(matched))
             exact = np.isclose(rebuilt.loc[candidates, FEATURE_COLUMNS], output.loc[candidates, FEATURE_COLUMNS],
                                rtol=0, atol=1e-9).all(axis=1)
@@ -588,9 +592,9 @@ def train_candidates(repo: Path, data: Path) -> None:
         by_run = draw_shifts((r["run_id"] for r in cycle.runs), rng)
         new_offsets[role].append({"cycle": entry["cycle"], "runs": by_run})
         before = labelled_cycle(cycle.sessions, entry)
-        offsets = before.set_index("session_id").run_id.map(by_run)
+        offsets = cycle.sessions.set_index("session_id").run_id.map(by_run)
         if offsets.isna().any():
-            raise ValueError("A labelled session has no recorded run")
+            raise ValueError("A cycle session has no recorded run")
         packets = apply_group_shifts(cycle.packets, offsets.astype(int).to_dict())
         after = labelled_cycle(rebuilt_cycle(cycle, packets), entry)
         plain[role].append(before)
