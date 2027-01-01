@@ -9,8 +9,8 @@ Network choices: phone hotspot using its Wi-Fi subnet; Windows Mobile Hotspot us
 ## Setup
 
 1. Connect all devices to the hotspot or trusted LAN. On the Windows gateway run `Get-NetIPAddress -InterfaceAlias Wi-Fi -AddressFamily IPv4` to verify the address. Install the project environment, Npcap/Wireshark and the demo model; install qwen3:4b and qwen3:8b beforehand.
-2. Use the running Ollama app with **Expose to network** enabled and context length 16384. Do not expose this service on an untrusted network. The start and check scripts verify that the app answers on the chosen interface.
-3. In Administrator PowerShell, at the repo root, run `./scripts/win/demo-firewall-on.ps1 -Subnet '192.168.1.0/24' -InterfaceAlias 'Wi-Fi'`. The default block aliases are `Ethernet` and `Ethernet 2`; specify `-BlockedInterfaceAlias` if these differ. Verify the firewall change before proceeding.
+2. In Administrator PowerShell, at the repo root, run `./scripts/win/demo-firewall-on.ps1 -Subnet '192.168.1.0/24' -InterfaceAlias 'Wi-Fi'`. The default block aliases are `Ethernet` and `Ethernet 2`; specify `-BlockedInterfaceAlias` if these differ. Verify the firewall change before proceeding.
+3. For the 5 January review, use the held Ollama server on the gateway. Run `./scripts/win/ollama-hold.ps1 on -Lan` in normal PowerShell for network clients. The start and check scripts verify that Ollama answers on the chosen interface.
 4. In normal PowerShell run `./scripts/win/demo-start.ps1 -Subnet '192.168.1.0/24' -InterfaceAlias 'Wi-Fi'`. It prints the firewall command, checks Ollama via the selected interface and loads qwen3:4b with a 30-minute keep-alive before starting any jobs. It then starts the logger, sink, server and capture, opens the dashboard and prints the database path. Run `./scripts/win/demo-check.ps1 -Subnet '192.168.1.0/24' -InterfaceAlias 'Wi-Fi'` and resolve any FAIL. The check reports whether 4b is loaded before and after testing 8b followed by 4b. Allow time for both models to answer.
 5. Set the device's project-local OpenCode provider base URL to `http://192.168.1.9:11434/v1`, as in DEPLOYMENT.md. On the device, run scripts from the project checkout; they start their own logger and print their own anchor directory. Allow a few seconds between launches.
 
@@ -40,7 +40,11 @@ Say: “Each row groups one program on one device over a 60-second window. Ancho
 
 Wait for `Recording ready to copy` before copying the single `.sqlite` file. If finalization fails, keep the `.sqlite`, `-wal` and `-shm` files together and replay only a stopped recording.
 
-Stop the device scripts with Ctrl+C. On the gateway run `./scripts/win/demo-stop.ps1`; it stops capture with final sanitization and then the other demo processes. In elevated PowerShell run `./scripts/win/demo-firewall-off.ps1`. The Ollama app can remain running. The dashboard also supports the gateway alone: `./scripts/win/demo-solo.ps1 -Subnet '192.168.1.0/24' -InterfaceAlias 'Wi-Fi'` runs a local OpenCode task and A, B and L2 using the loopback path. If the hotspot is unavailable, use a trusted Ethernet LAN or test on the gateway alone. Remote expected badges require the device logger to run with `--anchors`.
+Stop the device scripts with Ctrl+C. On the gateway run `./scripts/win/demo-stop.ps1` to finish sanitization and stop the demo processes. In elevated PowerShell run `./scripts/win/demo-firewall-off.ps1`. The dashboard also supports the gateway alone. `./scripts/win/demo-solo.ps1 -Subnet '192.168.1.0/24' -InterfaceAlias 'Wi-Fi'` runs a local OpenCode task and A, B and L2 using the loopback path. If the hotspot is unavailable, use a trusted Ethernet LAN or test on the gateway alone. Remote expected badges require the device logger to run with `--anchors`.
+
+Run `./scripts/win/ollama-hold.ps1 status` to see the current and expected versions, listener addresses, tray status, shortcut location and loaded model names. `on` checks the installed version against `docker/demo/ollama-version.txt`, holds the startup shortcut and runs the server on loopback. `on -Lan` binds the server to a network address. Existing firewall rules still decide who can connect. Both modes refuse a restart while client connections are established unless you pass `-Force`. After the review, `off` restores the startup shortcut and starts the tray app.
+
+Solo and LAN startup warn if the running Ollama version differs from the expected version or if the tray app can update it. Keep the `demo-*.sqlite.ollama.json` sidecar with the database. It contains the server version at startup, or JSON `null` if the version could not be read. Test 2 also records that version in the run directory's `summary.json`.
 
 ## Home LAN shift check (1 hour)
 
@@ -67,7 +71,7 @@ The report labels only sessions overlapping copied anchors; other sessions remai
 
 For the unattended overnight run, follow [TEST2.md](TEST2.md). The steps below are the manual version for one workload.
 
-Use two consenting lab devices in the same NetBird network. In the examples, the Windows gateway is `100.100.10.3` and the remote device is `100.100.10.2`. Substitute their actual NetBird IPv4 addresses. Check that Ollama is already exposed on the gateway and that both models and the demo bundle are installed. Both gateway scripts resolve the route to the remote peer and check that the NetBird service identifies the selected adapter and peer.
+Use two consenting lab devices in the same NetBird network. In the examples, the Windows gateway is `100.100.10.3` and the remote device is `100.100.10.2`. Substitute their actual NetBird IPv4 addresses. Check that the gateway uses `ollama-hold.ps1 on -Lan` and that both models and the demo bundle are installed. Both gateway scripts resolve the route to the remote peer and check that the NetBird service identifies the selected adapter and peer.
 
 First, in elevated PowerShell at the gateway checkout:
 

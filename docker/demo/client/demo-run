@@ -10,14 +10,15 @@ def command(args, role, gateway):
     seconds = args[0] if args else "600"
     if len(args) > 1 or not re.fullmatch(r"[0-9]{1,4}", seconds) or not 30 <= int(seconds) <= 3600:
         raise SystemExit("Usage: demo-run [seconds], an integer from 30 to 3600")
-    if role not in ("A", "B", "C", "L2"):
+    lookalike = role in ("L1", "L2", "L3")
+    if not lookalike and role not in ("A", "B", "C"):
         raise SystemExit("demo-run requires an emulator service")
     if not gateway:
         raise SystemExit("DEMO_GATEWAY is required")
     return [
-        "lab-client", "--role", "L" if role == "L2" else role,
-        "--target-host", gateway, "--model", "qwen3:4b", "--run-seconds", seconds,
-        *(["--subtype", "L2"] if role == "L2" else []),
+        "lab-client", "--role", "L" if lookalike else role,
+        "--target-host", gateway, "--run-seconds", seconds,
+        *(["--subtype", role] if lookalike else ["--model", "qwen3:4b"]),
     ]
 
 

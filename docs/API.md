@@ -320,6 +320,10 @@ For expected badges on remote emulator incidents, run the device logger with `--
 
 `ANCHORGATE_DEMO_MODEL` overrides the default model path for serve and the Windows demo recording and preflight scripts; an explicit serve `--model` takes precedence.
 
+`scripts/win/ollama-hold.ps1 on [-Lan] [-Force]` checks the installed version and starts a detached server on loopback or the LAN. `status` reports the current setup. `off [-Force]` restores the tray app. `-Force` permits a restart with established connections.
+
+`scripts/win/docker-demo.ps1 start|status|stop [-Recording]` adds the `recording` Compose profile when requested. Pass the flag to all three actions for a run that includes `lookalike-l1` and `lookalike-l3`. Docker stores `ollama_version_start` and `ollama_version_stop` in `run.json`. Windows solo, LAN and Test 2 store `ollama_version` in `<database>.ollama.json`, with Test 2 also including it in `summary.json`. Failed version reads are JSON `null`.
+
 ### Test 2 NetBird mode
 
 - Set `ANCHORGATE_NETBIRD_GATEWAY=<gateway-ip>` on the remote device to opt in to a single literal IPv4 gateway in `100.64.0.0/10`. Use the same address with `lab-client --target-host` and `device-logger --gateway`. The route must use the active NetBird interface and the local NetBird peer list must contain the gateway. The logger uses API port 8080. This mode uses the existing route and rejects emulator bind and resolve overrides.

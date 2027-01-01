@@ -1,5 +1,6 @@
 import os
 from pathlib import Path
+import re
 import runpy
 import shutil
 import subprocess
@@ -12,18 +13,21 @@ CLIENT = ROOT / "docker/demo/client"
 COMMAND = runpy.run_path(str(CLIENT / "demo-run"))["command"]
 
 
-@pytest.mark.parametrize("role", ["A", "B", "C", "L2"])
+@pytest.mark.parametrize("role", ["A", "B", "C", "L1", "L2", "L3"])
 def test_demo_run_command(role):
-    expected = [
-        "lab-client", "--role", "L" if role == "L2" else role,
-        "--target-host", "172.30.0.2", "--model", "qwen3:4b", "--run-seconds", "600",
-    ]
-    if role == "L2":
-        expected += ["--subtype", "L2"]
-    assert COMMAND([], role, "172.30.0.2") == expected
-    for seconds in ("30", "3600"):
-        expected[8] = seconds
-        assert COMMAND([seconds], role, "172.30.0.2") == expected
+    lookalike = role.startswith("L")
+    tail = ["--subtype", role] if lookalike else ["--model", "qwen3:4b"]
+    for args, seconds in (([], "600"), (["30"], "30"), (["3600"], "3600")):
+        assert COMMAND(args, role, "172.30.0.2") == [
+            "lab-client", "--role", "L" if lookalike else role,
+            "--target-host", "172.30.0.2", "--run-seconds", seconds, *tail,
+        ]
+
+
+def test_ollama_cli_pin_matches_recording_version():
+    expected = (ROOT / "docker/demo/ollama-version.txt").read_text().strip()
+    assert re.fullmatch(r"\d+\.\d+\.\d+", expected)
+    assert f"ARG OLLAMA_VERSION={expected}" in (CLIENT / "Dockerfile").read_text().splitlines()
 
 
 @pytest.mark.parametrize("args", [
@@ -69,6 +73,10 @@ def test_start_preflight_guards(tmp_path, guard, error, shell):
     work = tmp_path / "scripts/win"
     work.mkdir(parents=True)
     shutil.copy(ROOT / "scripts/win/docker-demo.ps1", work)
+    shutil.copy(ROOT / "scripts/win/ollama-demo.ps1", work)
+    pin = tmp_path / "docker/demo/ollama-version.txt"
+    pin.parent.mkdir(parents=True)
+    shutil.copy(ROOT / "docker/demo/ollama-version.txt", pin)
     if guard == "state":
         state = tmp_path / "data/demo-active/state.json"
         state.parent.mkdir(parents=True)
@@ -93,7 +101,9 @@ function New-Object {
     }
     $socket
 }
-function Invoke-RestMethod($Uri,$TimeoutSec,$Method,$ContentType,$Body) {
+function Get-Process { [CmdletBinding()]param($Name); return @{Name='ollama app'} }
+function Invoke-RestMethod($Uri,$TimeoutSec,$Method,$ContentType,$Body,$Proxy) {
+    if ($Uri.EndsWith('/version')) { return @{version='0.40.99'} }
     if ($Uri.EndsWith('/tags')) {
         if ($env:DEMO_GUARD -eq 'tags') { return @{models=@()} }
         return @{models=@(@{name='qwen3:4b'})}
@@ -115,6 +125,9 @@ function Invoke-RestMethod($Uri,$TimeoutSec,$Method,$ContentType,$Body) {
     )
     assert result.returncode != 0
     assert error in result.stderr, result.stdout + result.stderr
+    if guard in {"tags", "warm", "loaded"}:
+        assert "Running Ollama 0.40.99 differs from expected 0.40.26" in result.stdout
+        assert "ollama app.exe is running and can update Ollama" in result.stdout
 
 
 def test_files_copied_into_linux_images_keep_lf_line_endings():

@@ -2,7 +2,7 @@
 
 Status: parts marked **F** are built and tested (`results/docker-demo/FEASIBILITY.md`, 1 January 2027). Everything else waits for the user's go.
 
-Containers stand in for the client laptops. One gateway container sits between them and everything else. Solo mode (`demo-solo.ps1`) and the three-laptop mode (`demo-start.ps1`) are unchanged and remain the fallbacks.
+Containers stand in for the client laptops. One gateway container sits between them and everything else. Solo mode (`demo-solo.ps1`) and the three-laptop mode (`demo-start.ps1`) remain available as fallbacks.
 
 ```
  lab network 172.30.0.0/24 (internal, IPv4 only)          wan bridge        Windows
@@ -24,10 +24,10 @@ Containers stand in for the client laptops. One gateway container sits between t
 | Compose file, project | `docker-compose.demo.yml`, `anchorgate-demo` (the older mock lab `docker-compose.yml` is untouched) |
 | Lab network | `172.30.0.0/24`, `internal: true`, IPv6 off, no bridge address for the host |
 | Gateway on the lab | `172.30.0.2`: 11434 (Ollama, by DNAT), 18080 (sink), 8080 (device log and time) |
-| Service, container and device name | the names in the diagram; `hostname:` sets the dashboard name |
+| Service, container and device name | the names in the diagram, plus `lookalike-l1` at `172.30.0.18` and `lookalike-l3` at `172.30.0.19` in the `recording` profile |
 | Base | `python:3.13.17-slim-bookworm` with the exact package versions of the laptop's `.venv`, because the model bundle is a pickle |
 | Model bundle | `data/models/stage-i-hosted-candidate.joblib`, one file, mounted read-only in the gateway |
-| Recording | named volume `/data` in the gateway: `demo-<time>.sqlite`, `pcap/`, `proclog/` (empty), logs |
+| Recording | gateway volume `/data` contains `demo-<time>.sqlite`, `pcap/`, `proclog/` (empty), logs and `run.json` |
 | Kept copy | after stop, copied to a new folder `data/docker-demo/<run-id>/` |
 
 ## Decisions
@@ -57,6 +57,21 @@ Containers stand in for the client laptops. One gateway container sits between t
 Ollama stays on Windows. Docker Desktop forwards `host.docker.internal` to the Windows host through its own process. Checked on 1 January 2027: a container read `/api/version` with no firewall change. The `Block-Ollama-LAN` rule stays as it is.
 
 Docker Desktop ends the client's TCP connection and opens a new one on Windows. It can merge or split the streamed reply, so packet counts and burst timing may differ from the solo recording. The feasibility test measures this.
+
+The expected server version through the 5 January review is in `docker/demo/ollama-version.txt`. Use `./scripts/win/ollama-hold.ps1 status` to check the running version, listener, tray and models. The normal Docker demo uses the loopback hold. The Docker start command warns if the version differs or the tray app is running and can update Ollama.
+
+`run.json` records `ollama_version_start` and `ollama_version_stop` from the Windows server. A failed read is saved as JSON `null`. The gateway logs a warning when both versions are known and differ.
+
+## Recording profile
+
+Use `./scripts/win/docker-demo.ps1 start -Recording` to include the two additional benign look-alike services. Use `-Recording` with `status` and `stop` so the script reports their session counts and archives their anchors and device logs. The default profile starts six clients.
+
+```powershell
+docker exec -it lookalike-l1 demo-run 600
+docker exec -it lookalike-l3 demo-run 600
+```
+
+L1, L2 and L3 use their own default lab-client settings, including model selection. Have both `qwen3:4b` and `qwen3:8b` installed when running them.
 
 ## Claude Code (after feasibility)
 
