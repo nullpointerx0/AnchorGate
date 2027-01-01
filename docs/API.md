@@ -18,10 +18,13 @@ Rule: modules exchange **pandas DataFrames** for tables and **pydantic models** 
 
 ```python
 capture(iface: str, out_dir: str | Path, rotate_s: float = 60.0, duration_s: float | None = None) -> None
+capture_demo(iface: str, out_dir: str | Path, duration_s: float | None = None) -> None
 ```
 Captures every frame on `iface` until SIGTERM/SIGINT or `duration_s`. Writes `<iface>-<UTC stamp>-<ms>.pcap.part` and renames it to `.pcap` on rotation or stop. TLS handshake packets are kept up to 2048 bytes; other packets are truncated to 96 bytes. The original length is always recorded. On `lo`, duplicate outgoing copies are dropped.
 
 `RotatingPcapWriter(out_dir, rotate_s, prefix)` with `.write(ts, frame, orig_len)`, `.close() -> Path | None` and `.flush()` is reusable for synthetic data.
+
+`capture_demo` uses a kernel filter to retain only Ethernet, IPv4 and TCP headers on ports 11434 and 18080. It keeps the kernel timestamp and original frame length. It publishes complete `demo-ipv4_<time>.pcap` files at 60-second epoch boundaries, including during idle periods, and reports kernel drops on exit.
 
 ### 1.2 Network setup (Docker lab): `anchorgate.netsetup`
 
@@ -117,7 +120,7 @@ Every request writes exactly one anchor line (`schemas.Anchor`). New lab program
 
 | Command | Purpose | Key options |
 |---|---|---|
-| `capture` | Capture an interface to rotating pcaps (Linux, needs CAP_NET_RAW) | `--iface`, `--out-dir`, `--rotate 60`, `--duration` |
+| `capture` | Capture an interface to rotating pcaps (Linux, needs CAP_NET_RAW) | `--iface`, `--out-dir`, `--rotate 60`, `--duration`, `--header-only` (Docker demo, requires 60-second rotation) |
 | `gateway` | Docker lab gateway: forwarding + NAT (+ DNAT), then capture | `--lab-ip`, `--wan-ip`, `--dnat-to`, `--out-dir`, `--rotate` |
 | `sink` | Run inert loopback upload sink | `--port 18080` |
 | `proclog` | Log named TCP connection owners | `--out data/proclog`, `--attribution legacy\|lifetime\|both`, optional fixed `--interval` in seconds |

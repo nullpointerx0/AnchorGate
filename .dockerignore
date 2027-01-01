@@ -1,0 +1,23 @@
+# Allow the original lab and demo Dockerfiles the same small source context.
+**
+!Dockerfile
+!README.md
+!pyproject.toml
+!requirements/
+!requirements/base.txt
+!src/
+!src/**
+!docker/
+!docker/demo/
+!docker/demo/gateway/
+!docker/demo/gateway/**
+!docker/demo/client/
+!docker/demo/client/**
+**/.git
+**/.venv
+**/.ai
+**/__pycache__
+**/*.pyc
+**/*.joblib
+**/*.pcap*
+**/.env*

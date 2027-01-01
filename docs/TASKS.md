@@ -17,6 +17,8 @@ P5a Stage A backend: **doing** — local tests passed; home LAN check requires u
 
 Stage M (26 Dec 2026): M1 attribution setting, M2 NetBird peer, M4 explainer site: **done**. M3 unattended Test 2: **doing**; code and tests are merged, the live rehearsal and the overnight run remain. The AI-endpoint filter was measured and dropped (`results/m1/FILTER_COMPARISON.md`).
 
+One-laptop Docker demo gateway (T3): **done**. The gateway image, lab isolation, header-only capture and recording shutdown were checked on Docker Desktop. The complete six-client run remains part of the separate feasibility work.
+
 Sprint P3 prompt 04: **doing** — collection robustness and overnight settings implemented; the 30-minute collection and 10-minute live exit checks still require human verification. Prompt 05 remains draft.
 
 ---
