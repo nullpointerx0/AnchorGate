@@ -80,4 +80,12 @@ Sessions from one run are not independent. Counts are given with the number of r
 
 ## Changes
 
-None.
+1 January 2027, 20:40, before any recording:
+
+- The dry run uses all eight clients for about 80 to 90 s each. It is never used for training, calibration or testing.
+- A run succeeded if the client ended cleanly or at its planned time and at least one of its sessions has the right label. L1 and L3 wait 120 to 600 s between requests, so few sessions are expected from them. Their settings are not changed.
+- Run labels match on cycle, device and process id. Process ids repeat between containers. The existing rule for Windows recordings is unchanged.
+- The reply-size shift applies to packets of 50 to 1,399 bytes instead of 2 to 1,399. Smaller packets, such as the 5-byte end marker of a streamed reply, hold no reply data.
+- After the recording and before step 5, a file with the counted cycles, their role in the split and the hashes of their files is committed. Training reads only the cycles in that file.
+- Step 5 shows how the current models do on the test cycles. The candidate procedure is therefore frozen from that commit on.
+- The sanity refit on old rows only is also training, so it runs after step 5.
