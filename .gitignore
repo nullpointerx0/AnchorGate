@@ -13,3 +13,4 @@ __pycache__/
 codex-session-*.md
 /progress.md
 /dist/
+.ai/log/
