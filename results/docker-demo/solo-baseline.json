@@ -1,0 +1,819 @@
+{
+  "exactness": {
+    "stored": 84,
+    "rebuilt": 84,
+    "matched": 84,
+    "largest_difference": 0.0,
+    "tolerance": 1e-10
+  },
+  "stored_model": "p5-lightgbm-demo-1796749444",
+  "rescored_model": "stage-i-hosted-1796921491",
+  "roles": {
+    "A": {
+      "stored": {
+        "sessions": 16,
+        "named": 16,
+        "unnamed": 0,
+        "benign": 0,
+        "A": 16,
+        "B": 0,
+        "C": 0,
+        "undecided": 0,
+        "unknown": 0
+      },
+      "rescored": {
+        "sessions": 16,
+        "named": 16,
+        "unnamed": 0,
+        "benign": 0,
+        "A": 16,
+        "B": 0,
+        "C": 0,
+        "undecided": 0,
+        "unknown": 0
+      },
+      "statistics": [
+        {
+          "metric": "packets_per_burst",
+          "n": 112,
+          "median": 1.0,
+          "mean": 1.2946428571428572
+        },
+        {
+          "metric": "bursts_per_session",
+          "n": 16,
+          "median": 7.0
+        },
+        {
+          "metric": "payload_bytes_per_packet_up",
+          "n": 66,
+          "median": 216.0,
+          "p90": 216.0,
+          "max": 509.0,
+          "share_above_1448": 0.0
+        },
+        {
+          "metric": "burst_bytes_up",
+          "n": 33,
+          "median": 351.0,
+          "mean": 396.3333333333333
+        },
+        {
+          "metric": "payload_bytes_per_packet_down",
+          "n": 79,
+          "median": 1.0,
+          "p90": 483.0,
+          "max": 485.0,
+          "share_above_1448": 0.0
+        },
+        {
+          "metric": "burst_bytes_down",
+          "n": 79,
+          "median": 1.0,
+          "mean": 208.29113924050634
+        },
+        {
+          "metric": "n_packets",
+          "n": 16,
+          "median": 9.0
+        },
+        {
+          "metric": "bytes_up",
+          "n": 16,
+          "median": 702.0
+        },
+        {
+          "metric": "bytes_down",
+          "n": 16,
+          "median": 968.5
+        },
+        {
+          "metric": "active_frac",
+          "n": 16,
+          "median": 2.8113524119059248e-06
+        },
+        {
+          "metric": "burst_down_dur_mean",
+          "n": 16,
+          "median": 0.0
+        },
+        {
+          "metric": "req_gap_mean",
+          "n": 16,
+          "median": 27.237492561340332
+        }
+      ],
+      "features": {
+        "n_packets": {
+          "median": 9.0,
+          "iqr": 1.5
+        },
+        "n_flows": {
+          "median": 3.0,
+          "iqr": 1.0
+        },
+        "n_sni": {
+          "median": 0.0,
+          "iqr": 0.0
+        },
+        "ai_bytes_frac": {
+          "median": 1.0,
+          "iqr": 0.0
+        },
+        "bytes_up": {
+          "median": 702.0,
+          "iqr": 356.75
+        },
+        "bytes_down": {
+          "median": 968.5,
+          "iqr": 124.0
+        },
+        "down_up_ratio": {
+          "median": 1.3782051282051282,
+          "iqr": 0.09533528191551999
+        },
+        "n_bursts_up": {
+          "median": 2.0,
+          "iqr": 0.25
+        },
+        "n_bursts_down": {
+          "median": 5.0,
+          "iqr": 1.25
+        },
+        "burst_up_mean": {
+          "median": 351.0,
+          "iqr": 31.166666666666686
+        },
+        "burst_up_std": {
+          "median": 0.0,
+          "iqr": 44.076322693961465
+        },
+        "burst_up_max": {
+          "median": 351.0,
+          "iqr": 93.5
+        },
+        "burst_down_mean": {
+          "median": 194.0,
+          "iqr": 56.41250000000002
+        },
+        "burst_down_std": {
+          "median": 236.00844270057223,
+          "iqr": 12.960526378126644
+        },
+        "burst_down_max": {
+          "median": 483.0,
+          "iqr": 0.25
+        },
+        "burst_down_dur_mean": {
+          "median": 0.0,
+          "iqr": 0.0
+        },
+        "req_gap_mean": {
+          "median": 27.237492561340332,
+          "iqr": 20.108424723148346
+        },
+        "req_gap_std": {
+          "median": 0.0,
+          "iqr": 0.8066149353981018
+        },
+        "req_gap_cv": {
+          "median": 0.0,
+          "iqr": 0.028585692920844993
+        },
+        "req_gap_min": {
+          "median": 25.62426269054413,
+          "iqr": 33.1965754032135
+        },
+        "req_gap_max": {
+          "median": 31.853471875190735,
+          "iqr": 7.614131033420563
+        },
+        "req_size_slope": {
+          "median": 0.0,
+          "iqr": 4.7723168472862285e-15
+        },
+        "active_frac": {
+          "median": 2.8113524119059248e-06,
+          "iqr": 9.88443692525228e-07
+        }
+      }
+    },
+    "B": {
+      "stored": {
+        "sessions": 15,
+        "named": 15,
+        "unnamed": 0,
+        "benign": 0,
+        "A": 0,
+        "B": 11,
+        "C": 0,
+        "undecided": 4,
+        "unknown": 0
+      },
+      "rescored": {
+        "sessions": 15,
+        "named": 15,
+        "unnamed": 0,
+        "benign": 0,
+        "A": 0,
+        "B": 11,
+        "C": 0,
+        "undecided": 4,
+        "unknown": 0
+      },
+      "statistics": [
+        {
+          "metric": "packets_per_burst",
+          "n": 71,
+          "median": 1.0,
+          "mean": 1.4225352112676057
+        },
+        {
+          "metric": "bursts_per_session",
+          "n": 15,
+          "median": 5.0
+        },
+        {
+          "metric": "payload_bytes_per_packet_up",
+          "n": 30,
+          "median": 244.0,
+          "p90": 1460.0,
+          "max": 1460.0,
+          "share_above_1448": 0.3333333333333333
+        },
+        {
+          "metric": "burst_bytes_up",
+          "n": 10,
+          "median": 1921.0,
+          "mean": 1921.0
+        },
+        {
+          "metric": "payload_bytes_per_packet_down",
+          "n": 71,
+          "median": 1.0,
+          "p90": 1460.0,
+          "max": 1460.0,
+          "share_above_1448": 0.14084507042253522
+        },
+        {
+          "metric": "burst_bytes_down",
+          "n": 61,
+          "median": 1.0,
+          "mean": 303.6393442622951
+        },
+        {
+          "metric": "n_packets",
+          "n": 15,
+          "median": 8.0
+        },
+        {
+          "metric": "bytes_up",
+          "n": 15,
+          "median": 1921.0
+        },
+        {
+          "metric": "bytes_down",
+          "n": 15,
+          "median": 1810.0
+        },
+        {
+          "metric": "active_frac",
+          "n": 15,
+          "median": 1.247723897298177e-06
+        },
+        {
+          "metric": "burst_down_dur_mean",
+          "n": 15,
+          "median": 7.748603820800781e-07
+        },
+        {
+          "metric": "req_gap_mean",
+          "n": 15,
+          "median": 0.0
+        }
+      ],
+      "features": {
+        "n_packets": {
+          "median": 8.0,
+          "iqr": 3.5
+        },
+        "n_flows": {
+          "median": 2.0,
+          "iqr": 1.0
+        },
+        "n_sni": {
+          "median": 0.0,
+          "iqr": 0.0
+        },
+        "ai_bytes_frac": {
+          "median": 1.0,
+          "iqr": 0.0
+        },
+        "bytes_up": {
+          "median": 1921.0,
+          "iqr": 1921.0
+        },
+        "bytes_down": {
+          "median": 1810.0,
+          "iqr": 1867.5
+        },
+        "down_up_ratio": {
+          "median": 0.9880270692347736,
+          "iqr": 3.041124414367517
+        },
+        "n_bursts_up": {
+          "median": 1.0,
+          "iqr": 1.0
+        },
+        "n_bursts_down": {
+          "median": 4.0,
+          "iqr": 0.0
+        },
+        "burst_up_mean": {
+          "median": 1921.0,
+          "iqr": 1921.0
+        },
+        "burst_up_std": {
+          "median": 0.0,
+          "iqr": 0.0
+        },
+        "burst_up_max": {
+          "median": 1921.0,
+          "iqr": 1921.0
+        },
+        "burst_down_mean": {
+          "median": 451.25,
+          "iqr": 466.875
+        },
+        "burst_down_std": {
+          "median": 779.855876107887,
+          "iqr": 808.6512207837195
+        },
+        "burst_down_max": {
+          "median": 1807.0,
+          "iqr": 1867.5
+        },
+        "burst_down_dur_mean": {
+          "median": 7.748603820800781e-07,
+          "iqr": 9.834766387939453e-07
+        },
+        "req_gap_mean": {
+          "median": 0.0,
+          "iqr": 0.0
+        },
+        "req_gap_std": {
+          "median": 0.0,
+          "iqr": 0.0
+        },
+        "req_gap_cv": {
+          "median": 0.0,
+          "iqr": 0.0
+        },
+        "req_gap_min": {
+          "median": 0.0,
+          "iqr": 0.0
+        },
+        "req_gap_max": {
+          "median": 0.0,
+          "iqr": 0.0
+        },
+        "req_size_slope": {
+          "median": 0.0,
+          "iqr": 0.0
+        },
+        "active_frac": {
+          "median": 1.247723897298177e-06,
+          "iqr": 1.6848246256510418e-06
+        }
+      }
+    },
+    "L2": {
+      "stored": {
+        "sessions": 15,
+        "named": 15,
+        "unnamed": 0,
+        "benign": 15,
+        "A": 0,
+        "B": 0,
+        "C": 0,
+        "undecided": 0,
+        "unknown": 0
+      },
+      "rescored": {
+        "sessions": 15,
+        "named": 15,
+        "unnamed": 0,
+        "benign": 15,
+        "A": 0,
+        "B": 0,
+        "C": 0,
+        "undecided": 0,
+        "unknown": 0
+      },
+      "statistics": [
+        {
+          "metric": "packets_per_burst",
+          "n": 90,
+          "median": 1.0,
+          "mean": 1.2444444444444445
+        },
+        {
+          "metric": "bursts_per_session",
+          "n": 15,
+          "median": 6.0
+        },
+        {
+          "metric": "payload_bytes_per_packet_up",
+          "n": 44,
+          "median": 170.5,
+          "p90": 216.0,
+          "max": 216.0,
+          "share_above_1448": 0.0
+        },
+        {
+          "metric": "burst_bytes_up",
+          "n": 22,
+          "median": 341.0,
+          "mean": 341.0
+        },
+        {
+          "metric": "payload_bytes_per_packet_down",
+          "n": 68,
+          "median": 1.0,
+          "p90": 487.0,
+          "max": 487.0,
+          "share_above_1448": 0.0
+        },
+        {
+          "metric": "burst_bytes_down",
+          "n": 68,
+          "median": 1.0,
+          "mean": 158.08823529411765
+        },
+        {
+          "metric": "n_packets",
+          "n": 15,
+          "median": 7.0
+        },
+        {
+          "metric": "bytes_up",
+          "n": 15,
+          "median": 341.0
+        },
+        {
+          "metric": "bytes_down",
+          "n": 15,
+          "median": 491.0
+        },
+        {
+          "metric": "active_frac",
+          "n": 15,
+          "median": 2.189477284749349e-06
+        },
+        {
+          "metric": "burst_down_dur_mean",
+          "n": 15,
+          "median": 0.0
+        },
+        {
+          "metric": "req_gap_mean",
+          "n": 15,
+          "median": 0.0
+        }
+      ],
+      "features": {
+        "n_packets": {
+          "median": 7.0,
+          "iqr": 3.0
+        },
+        "n_flows": {
+          "median": 2.0,
+          "iqr": 0.0
+        },
+        "n_sni": {
+          "median": 0.0,
+          "iqr": 0.0
+        },
+        "ai_bytes_frac": {
+          "median": 1.0,
+          "iqr": 0.0
+        },
+        "bytes_up": {
+          "median": 341.0,
+          "iqr": 341.0
+        },
+        "bytes_down": {
+          "median": 491.0,
+          "iqr": 486.0
+        },
+        "down_up_ratio": {
+          "median": 1.434017595307918,
+          "iqr": 0.00513196480938416
+        },
+        "n_bursts_up": {
+          "median": 1.0,
+          "iqr": 1.0
+        },
+        "n_bursts_down": {
+          "median": 4.0,
+          "iqr": 1.0
+        },
+        "burst_up_mean": {
+          "median": 341.0,
+          "iqr": 0.0
+        },
+        "burst_up_std": {
+          "median": 0.0,
+          "iqr": 0.0
+        },
+        "burst_up_max": {
+          "median": 341.0,
+          "iqr": 0.0
+        },
+        "burst_down_mean": {
+          "median": 122.5,
+          "iqr": 72.92500000000001
+        },
+        "burst_down_std": {
+          "median": 210.4441731196186,
+          "iqr": 27.740366852937314
+        },
+        "burst_down_max": {
+          "median": 487.0,
+          "iqr": 0.5
+        },
+        "burst_down_dur_mean": {
+          "median": 0.0,
+          "iqr": 0.0
+        },
+        "req_gap_mean": {
+          "median": 0.0,
+          "iqr": 38.23772168159485
+        },
+        "req_gap_std": {
+          "median": 0.0,
+          "iqr": 0.0
+        },
+        "req_gap_cv": {
+          "median": 0.0,
+          "iqr": 0.0
+        },
+        "req_gap_min": {
+          "median": 0.0,
+          "iqr": 38.23772168159485
+        },
+        "req_gap_max": {
+          "median": 0.0,
+          "iqr": 38.23772168159485
+        },
+        "req_size_slope": {
+          "median": 0.0,
+          "iqr": 0.0
+        },
+        "active_frac": {
+          "median": 2.189477284749349e-06,
+          "iqr": 1.0848045349121091e-06
+        }
+      }
+    }
+  },
+  "no_solo_baseline": [
+    "C",
+    "OpenCode",
+    "plain prompts"
+  ],
+  "reference": {
+    "name": "Three-laptop LAN",
+    "exactness": {
+      "stored": 45,
+      "rebuilt": 45,
+      "matched": 45,
+      "largest_difference": 0.0,
+      "tolerance": 1e-10
+    },
+    "devices": {
+      "Gateway": {
+        "sessions": 35,
+        "statistics": [
+          {
+            "metric": "packets_per_burst",
+            "n": 1942,
+            "median": 1.0,
+            "mean": 3.773429454170958
+          },
+          {
+            "metric": "bursts_per_session",
+            "n": 35,
+            "median": 29.0
+          },
+          {
+            "metric": "payload_bytes_per_packet_up",
+            "n": 2639,
+            "median": 115.0,
+            "p90": 1400.0,
+            "max": 1400.0,
+            "share_above_1448": 0.0
+          },
+          {
+            "metric": "burst_bytes_up",
+            "n": 1101,
+            "median": 167.0,
+            "mean": 1387.8528610354224
+          },
+          {
+            "metric": "payload_bytes_per_packet_down",
+            "n": 4689,
+            "median": 1460.0,
+            "p90": 2920.0,
+            "max": 36500.0,
+            "share_above_1448": 0.7129451908722542
+          },
+          {
+            "metric": "burst_bytes_down",
+            "n": 841,
+            "median": 1460.0,
+            "mean": 9847.577883472057
+          },
+          {
+            "metric": "n_packets",
+            "n": 35,
+            "median": 63.0
+          },
+          {
+            "metric": "bytes_up",
+            "n": 35,
+            "median": 12708.0
+          },
+          {
+            "metric": "bytes_down",
+            "n": 35,
+            "median": 18052.0
+          },
+          {
+            "metric": "active_frac",
+            "n": 35,
+            "median": 0.0017902612686157226
+          },
+          {
+            "metric": "burst_down_dur_mean",
+            "n": 35,
+            "median": 0.001231578088575794
+          },
+          {
+            "metric": "req_gap_mean",
+            "n": 35,
+            "median": 2.077706456184387
+          }
+        ]
+      },
+      "Remote device 1": {
+        "sessions": 5,
+        "statistics": [
+          {
+            "metric": "packets_per_burst",
+            "n": 33,
+            "median": 1.0,
+            "mean": 1.2121212121212122
+          },
+          {
+            "metric": "bursts_per_session",
+            "n": 5,
+            "median": 7.0
+          },
+          {
+            "metric": "payload_bytes_per_packet_up",
+            "n": 14,
+            "median": 221.0,
+            "p90": 221.0,
+            "max": 509.0,
+            "share_above_1448": 0.0
+          },
+          {
+            "metric": "burst_bytes_up",
+            "n": 7,
+            "median": 356.0,
+            "mean": 409.42857142857144
+          },
+          {
+            "metric": "payload_bytes_per_packet_down",
+            "n": 26,
+            "median": 106.5,
+            "p90": 482.5,
+            "max": 483.0,
+            "share_above_1448": 0.0
+          },
+          {
+            "metric": "burst_bytes_down",
+            "n": 26,
+            "median": 106.5,
+            "mean": 231.23076923076923
+          },
+          {
+            "metric": "n_packets",
+            "n": 5,
+            "median": 9.0
+          },
+          {
+            "metric": "bytes_up",
+            "n": 5,
+            "median": 356.0
+          },
+          {
+            "metric": "bytes_down",
+            "n": 5,
+            "median": 968.0
+          },
+          {
+            "metric": "active_frac",
+            "n": 5,
+            "median": 4.3710072835286455e-08
+          },
+          {
+            "metric": "burst_down_dur_mean",
+            "n": 5,
+            "median": 0.0
+          },
+          {
+            "metric": "req_gap_mean",
+            "n": 5,
+            "median": 0.0
+          }
+        ]
+      },
+      "Remote device 2": {
+        "sessions": 5,
+        "statistics": [
+          {
+            "metric": "packets_per_burst",
+            "n": 28,
+            "median": 23.0,
+            "mean": 577.8571428571429
+          },
+          {
+            "metric": "bursts_per_session",
+            "n": 5,
+            "median": 6.0
+          },
+          {
+            "metric": "payload_bytes_per_packet_up",
+            "n": 81,
+            "median": 1460.0,
+            "p90": 5840.0,
+            "max": 27740.0,
+            "share_above_1448": 0.9012345679012346
+          },
+          {
+            "metric": "burst_bytes_up",
+            "n": 10,
+            "median": 5127.0,
+            "mean": 21877.0
+          },
+          {
+            "metric": "payload_bytes_per_packet_down",
+            "n": 16099,
+            "median": 227.0,
+            "p90": 231.0,
+            "max": 1460.0,
+            "share_above_1448": 0.0005590409342195168
+          },
+          {
+            "metric": "burst_bytes_down",
+            "n": 18,
+            "median": 116506.5,
+            "mean": 211374.66666666666
+          },
+          {
+            "metric": "n_packets",
+            "n": 5,
+            "median": 3298.0
+          },
+          {
+            "metric": "bytes_up",
+            "n": 5,
+            "median": 44561.0
+          },
+          {
+            "metric": "bytes_down",
+            "n": 5,
+            "median": 786803.0
+          },
+          {
+            "metric": "active_frac",
+            "n": 5,
+            "median": 0.9240348935127258
+          },
+          {
+            "metric": "burst_down_dur_mean",
+            "n": 5,
+            "median": 13.857852637767792
+          },
+          {
+            "metric": "req_gap_mean",
+            "n": 5,
+            "median": 0.9968167940775553
+          }
+        ]
+      }
+    }
+  }
+}
