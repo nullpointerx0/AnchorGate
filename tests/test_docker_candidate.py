@@ -61,6 +61,7 @@ def workflow(tmp_path, monkeypatch):
     root = data / "recording"
     root.mkdir()
     candidate.write_json(root / "plan.json", {"dry_run": False, "seed": 9})
+    candidate.write_json(root / "status.json", {"state": "finished"})
     runs, verified = [], []
     for number in range(1, 7):
         folder = root / f"cycle-{number:02}"
@@ -225,3 +226,12 @@ def test_hash_mismatch_refuses_cycle_before_open(workflow):
     with pytest.raises(ValueError, match="Missing or changed"):
         list(candidate.selected(manifest, runs, {"calibration"}))
     assert reads == []
+
+
+def test_manifest_refuses_recording_in_progress(workflow):
+    repo, _, root, out, reads = workflow
+    (root / "status.json").write_text('{"state": "recording"}', encoding="utf-8")
+    with pytest.raises(ValueError, match="still running"):
+        candidate.make_manifest(repo, root)
+    assert reads == []
+    assert not (out / "manifest.json").exists()

@@ -164,15 +164,24 @@ def cycle_roles(size: int) -> list[str]:
 def make_manifest(repo: Path, root: Path) -> None:
     root = root.resolve()
     reject_recording_paths(root)
-    plan_path, runs_path = (root / name for name in ("plan.json", "runs.jsonl"))
-    plan = read_json(plan_path)
-    no_recording_flags(plan, root)
+    plan_path, runs_path, verification, status_path = (
+        root / name for name in ("plan.json", "runs.jsonl", "cycles.json", "status.json")
+    )
+    root_files = [plan_path, runs_path]
+    no_recording_flags(read_json(plan_path), root)
+    if status_path.is_file():
+        root_files.append(status_path)
+        status = read_json(status_path)
+        no_recording_flags(status, status_path)
+        if status.get("state") != "finished":
+            raise ValueError(f"The overnight recorder is still running: {root}")
     runs = read_runs(runs_path)
     for run in runs:
         no_recording_flags(run, runs_path)
-    verification = root / "cycles.json"
-    verified = {row["cycle"]: row for row in read_json(verification)}
-    root_files = (plan_path, runs_path, verification)
+    verified = {}
+    if verification.is_file():
+        root_files.append(verification)
+        verified = {row["cycle"]: row for row in read_json(verification)}
     reject_recording_paths(*root_files)
     cycles = []
     folders = sorted((p for p in root.iterdir() if p.is_dir() and re.fullmatch(r"cycle-\d+", p.name)),
@@ -182,7 +191,9 @@ def make_manifest(repo: Path, root: Path) -> None:
         metadata = read_json(folder / "run.json")
         no_recording_flags(metadata, folder)
         number = int(folder.name[6:])
-        if verified.get(number, {}).get("verified") is not True:
+        result = verified.get(number, metadata)
+        no_recording_flags(result, verification)
+        if result.get("verified") is not True:
             continue
         own = [run for run in runs if run["cycle"] == number]
         clients = {run["client"] for run in own}
@@ -194,7 +205,7 @@ def make_manifest(repo: Path, root: Path) -> None:
         correct = set(replay.sessions.loc[replay.sessions.label.eq(replay.sessions.client.where(
             replay.sessions.client.isin(ATTACKS), "benign")), "run_id"])
         successes = sum(run["status"] == "ok" and run["run_id"] in correct for run in own)
-        if successes != verified[number]["successful_runs"]:
+        if result.get("successful_runs", successes) != successes:
             raise ValueError(f"Run success count disagrees with verification for {folder}")
         print(f"[docker-candidate] {folder.name}: {successes}/8 successful runs", flush=True)
         if successes >= 6:
@@ -215,9 +226,11 @@ def load_manifest(repo: Path) -> tuple[str, dict, list[dict]]:
     manifest = read_json(path)
     root = Path(manifest["recording"])
     reject_recording_paths(root)
-    for name in ("plan.json", "runs.jsonl", "cycles.json"):
-        checked(root / name, manifest["files"][name])
-    if [entry["role"] for entry in manifest["cycles"]] != cycle_roles(len(manifest["cycles"])):
+    for name, expected in manifest["files"].items():
+        checked(root / name, expected)
+    cycles = manifest["cycles"]
+    numbers = [int(entry["cycle"][6:]) for entry in cycles]
+    if numbers != sorted(set(numbers)) or [entry["role"] for entry in cycles] != cycle_roles(len(cycles)):
         raise ValueError("Manifest cycle roles disagree with the frozen split")
     no_recording_flags(read_json(root / "plan.json"), root)
     return manifest_id, manifest, read_runs(root / "runs.jsonl")
