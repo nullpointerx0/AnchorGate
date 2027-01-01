@@ -129,3 +129,9 @@ Each entry: context, decision, consequences. Add new ones at the bottom; never r
 - **Rebuild.** Results are built after capture stops, by `anchorgate.rebuild.rebuild_both_attributions` from `sanitized/`, the process log and the received device records: one set for `legacy` and one for `lifetime`. A sampler with no records at all is named in STATUS.md and the run is not plain `OK`; a sparse laptop process log is normal and only reported.
 - **Workload.** Seeded plan: a run starts every 120 s and lasts 190 s (rehearsal: every 60 s for 100 s), so at most two programs use the model at once. L1 and L3 send every 40 to 50 s instead of the scheduler's 120 to 600 s, so that short runs have traffic in each window.
 - **Limits.** The device has no cryptographic identity, as before. The laptop script cannot survive a reboot; it is started again by hand with the same start time.
+
+## ADR: One-laptop Docker demo gateway
+
+- Ollama and the inert sink use plaintext HTTP. A dedicated Linux socket filter copies only Ethernet, IPv4 and TCP headers for their two ports. Linux supplies the receive timestamp and original frame length. The IP total length stays intact for features, including on offloaded frames larger than the interface MTU.
+- The gateway applies default-drop filter tables before starting its three processes. Local Ollama health probes and lab connections enter the same DNAT chain through the local OUTPUT and lab PREROUTING hooks, respectively. Both use the WAN interface to reach Ollama on Windows.
+- On shutdown, the supervisor closes capture first and waits for SQLite to acknowledge every rotation from this run. It then stops serve and checkpoints the database before stopping the sink. A failed drain makes the container exit nonzero.

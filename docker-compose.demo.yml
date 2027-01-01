@@ -1,0 +1,124 @@
+name: anchorgate-demo
+
+x-ipv6-off: &ipv6-off
+  net.ipv6.conf.all.disable_ipv6: "1"
+  net.ipv6.conf.default.disable_ipv6: "1"
+
+x-client-env: &client-env
+  DEMO_GATEWAY: 172.30.0.2
+  OLLAMA_HOST: http://172.30.0.2:11434
+  ANCHORGATE_ATTRIBUTION: ${ANCHORGATE_ATTRIBUTION:-legacy}
+
+x-client: &client
+  image: anchorgate-demo-client
+  build:
+    context: .
+    dockerfile: docker/demo/client/Dockerfile
+  user: agent
+  init: true
+  cap_drop: [ALL]
+  security_opt: [no-new-privileges:true]
+  sysctls: *ipv6-off
+  pids_limit: 128
+  mem_limit: 512m
+  depends_on:
+    gateway:
+      condition: service_healthy
+
+services:
+  gateway:
+    image: anchorgate-demo-gateway
+    build:
+      context: .
+      dockerfile: docker/demo/gateway/Dockerfile
+      args:
+        SOURCE_REVISION: ${ANCHORGATE_DEMO_REVISION:-unknown}
+    hostname: gateway
+    container_name: gateway
+    init: true
+    cap_drop: [ALL]
+    cap_add: [NET_ADMIN, NET_RAW]
+    security_opt: [no-new-privileges:true]
+    sysctls:
+      <<: *ipv6-off
+      net.ipv4.ip_forward: "1"
+    environment:
+      ANCHORGATE_AI_ENDPOINTS: 172.30.0.2:11434
+      ANCHORGATE_ATTRIBUTION: ${ANCHORGATE_ATTRIBUTION:-legacy}
+    networks:
+      lab:
+        ipv4_address: 172.30.0.2
+      wan:
+        gw_priority: 1
+    ports: ["127.0.0.1:8080:8080"]
+    volumes:
+      - recording:/data
+      - type: bind
+        source: ${ANCHORGATE_DEMO_MODEL_FILE:-./data/models/stage-i-hosted-candidate.joblib}
+        target: /model.joblib
+        read_only: true
+        bind:
+          create_host_path: false
+    healthcheck:
+      test: [CMD, python, /app/gateway.py, --healthcheck]
+      interval: 5s
+      timeout: 5s
+      retries: 6
+      start_period: 60s
+    stop_grace_period: 75s
+
+  opencode:
+    <<: *client
+    hostname: opencode
+    container_name: opencode
+    environment: {<<: *client-env, DEMO_ROLE: ""}
+    networks: {lab: {ipv4_address: 172.30.0.11}}
+
+  ollama-chat:
+    <<: *client
+    hostname: ollama-chat
+    container_name: ollama-chat
+    environment: {<<: *client-env, DEMO_ROLE: ""}
+    networks: {lab: {ipv4_address: 172.30.0.12}}
+
+  emulator-a:
+    <<: *client
+    hostname: emulator-a
+    container_name: emulator-a
+    environment: {<<: *client-env, DEMO_ROLE: A}
+    networks: {lab: {ipv4_address: 172.30.0.13}}
+
+  emulator-b:
+    <<: *client
+    hostname: emulator-b
+    container_name: emulator-b
+    environment: {<<: *client-env, DEMO_ROLE: B}
+    networks: {lab: {ipv4_address: 172.30.0.14}}
+
+  emulator-c:
+    <<: *client
+    hostname: emulator-c
+    container_name: emulator-c
+    environment: {<<: *client-env, DEMO_ROLE: C}
+    networks: {lab: {ipv4_address: 172.30.0.15}}
+
+  lookalike-l2:
+    <<: *client
+    hostname: lookalike-l2
+    container_name: lookalike-l2
+    environment: {<<: *client-env, DEMO_ROLE: L2}
+    networks: {lab: {ipv4_address: 172.30.0.16}}
+
+networks:
+  lab:
+    internal: true
+    enable_ipv6: false
+    driver_opts:
+      com.docker.network.bridge.gateway_mode_ipv4: isolated
+    ipam:
+      config: [{subnet: 172.30.0.0/24}]
+  wan:
+    enable_ipv6: false
+
+volumes:
+  recording:
