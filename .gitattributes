@@ -1,1 +1,3 @@
 scripts/test2-*.sh text eol=lf
+# Copied into Linux images: a CRLF shebang line does not run
+docker/demo/** text eol=lf

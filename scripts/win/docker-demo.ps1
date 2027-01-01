@@ -49,6 +49,13 @@ function Wait-Gateway {
     throw 'Gateway did not become healthy within 90 seconds. Check its compose logs.'
 }
 
+function Assert-ClientsRunning {
+    Start-Sleep -Seconds 3
+    $running=@(Invoke-Compose ps --services --status running)
+    $dead=@($clients | Where-Object { $_ -notin $running })
+    if ($dead) { throw "Clients not running: $($dead -join ', '). Check their compose logs." }
+}
+
 function Get-VerificationPython {
     $python=Join-Path $root '.venv/Scripts/python.exe'
     if (Test-Path -LiteralPath $python -PathType Leaf) { return $python }
@@ -90,6 +97,7 @@ try {
             if ($model -notin @($loaded.models.name)) { throw "Ollama did not list $model as loaded." }
             Invoke-Compose up -d
             Wait-Gateway
+            Assert-ClientsRunning
             Write-Host "[demo] Dashboard $dashboard"
             foreach ($service in @('emulator-a','emulator-b','emulator-c','lookalike-l2')) {
                 Write-Host "docker exec -it $service demo-run 600"

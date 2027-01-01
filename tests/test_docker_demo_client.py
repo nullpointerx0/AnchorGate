@@ -115,3 +115,9 @@ function Invoke-RestMethod($Uri,$TimeoutSec,$Method,$ContentType,$Body) {
     )
     assert result.returncode != 0
     assert error in result.stderr, result.stdout + result.stderr
+
+
+def test_files_copied_into_linux_images_keep_lf_line_endings():
+    """A CRLF shebang line makes the container exit with "No such file or directory"."""
+    rules = (ROOT / ".gitattributes").read_text(encoding="utf-8").splitlines()
+    assert "docker/demo/** text eol=lf" in rules
