@@ -16,7 +16,9 @@ Wi-Fi captures TCP 443 only into `data/pcap/raw/`, snaplen 2048. Once closed, sa
 
 `anchorgate rebuild` writes per attribution a session CSV with `session_id`, `device_id`, `client_ip`, `process_name`, `pid`, `window_start`, `window_end`, `decision`, `top_label`, `outlier_score` and `role`: the role of the anchors in that window (`L1`-`L3` for look-alikes); else `<role> (no anchor in window)` when the same device and PID have anchors of exactly one role, as when a request did not finish; else `no anchor: <program>`. `comparison.csv` joins them on the session, with `role_`, `decision_`, `top_label_` and `outlier_score_` suffixed by the attribution; an empty cell means the session does not exist under that attribution.
 
-These logs contain connection metadata. Local or remote ports 11434 and 18080, ports in `ANCHORGATE_AI_ENDPOINTS`, and remote port 443 for the case-insensitive `ANCHORGATE_PROCLOG_PROCESSES` allow-list are eligible. The default allow-list is `codex,codex.exe,opencode,opencode.exe,claude,claude.exe,node.exe,python.exe,ollama.exe,ollama app.exe`.
+Host logs contain connection metadata. Local or remote ports 11434 and 18080, ports in `ANCHORGATE_AI_ENDPOINTS`, and remote port 443 for the case-insensitive `ANCHORGATE_PROCLOG_PROCESSES` allow-list are eligible. The default allow-list is `codex,codex.exe,opencode,opencode.exe,claude,claude.exe,node.exe,python.exe,ollama.exe,ollama app.exe`.
+
+Device `rport` is one of 11434, 18080 or 443. Only 443 requires `raddr` to appear in `ANCHORGATE_EXTRA_DEVICE_GATEWAYS`, an empty-by-default list of IPv4 addresses. Port 443 uses the existing integer column in `device_connections` and the same tuple and timestamp fields in both attribution streams.
 
 ## 2. Anchor log (lab only)
 
@@ -182,6 +184,8 @@ After anchor overlap, a completed A/B/C/L emulator run may label a session whose
 ## P5a demo capture and device attribution
 
 `demo-ipv4_*.pcap` and `demo-ipv6_*.pcap` contain header-only Ethernet EN10MB snapshots for TCP 11434/18080 (54 and 74 bytes respectively). Capture rejects malformed TCP headers and unsupported link types; IPv6 extension headers and non-first fragments are excluded. No demo-port payload is written. Existing separate hosted TCP 443 capture retains its documented sanitizer and raw-rotation policy. Device connection records carry device id, OS, source IP, PID, process name, local/remote IP and port, timestamp and round-trip clock-offset estimate. Gateway storage corrects timestamps by adding the offset. Demo live sessions group by device, process and PID in the existing window and use the same 23 feature calculations; packet-level latest tuple attribution is bounded to one hour. Short connections may be missed between one-second logger polls.
+
+The Docker Claude override also writes Ethernet `demo-claude_*.pcap` rotations with the same epoch boundaries and packet timestamps. It retains the TCP headers and any ClientHello prefix permitted by the hosted sanitizer. The gateway applies that rule in memory before writing the packet. The archived `run.json` includes the enabled HTTPS address list in `extra_device_gateways`, and `claude_gateway_exit_status` only if the TLS relay exited unexpectedly.
 
 ## Test 2 NetBird collection
 

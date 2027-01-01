@@ -20,5 +20,5 @@ RUN pip install --no-cache-dir --no-deps --only-binary=:all: -r requirements.txt
  && chmod 0755 /usr/local/bin/anchorgate
 
 COPY src /app/src
-COPY docker/demo/gateway/gateway.py /app/gateway.py
+COPY docker/demo/gateway/gateway.py docker/demo/gateway/claude_gateway.py /app/
 ENTRYPOINT ["python", "/app/gateway.py"]

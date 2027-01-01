@@ -21,6 +21,7 @@ from importlib.metadata import version
 from pathlib import Path
 
 from anchorgate import __version__
+from anchorgate.config import DEMO_CLAUDE_HOSTS, extra_device_gateways
 from anchorgate.netsetup import DEMO_GATEWAY, setup_demo_gateway
 
 
@@ -32,6 +33,8 @@ CAPTURE_PID = Path("/run/anchorgate-demo-capture.pid")
 API = "http://127.0.0.1:8080"
 OLLAMA = f"http://{DEMO_GATEWAY}:11434"
 CAPTURE_READY = "[capture] header-only ready "
+CLAUDE_CAPTURE_READY = "[capture] claude-https ready "
+CLAUDE_RELAY = Path("/app/claude_gateway.py")
 LOG = logging.getLogger("gateway")
 HTTP = urllib.request.build_opener(urllib.request.ProxyHandler({}))
 
@@ -71,9 +74,11 @@ def healthcheck() -> None:
         raise RuntimeError("Ollama did not report its version")
 
 
-def _launch(name: str, *args: str, ready: threading.Event | None = None) -> subprocess.Popen:
+def _launch(name: str, *args: str, ready: threading.Event | None = None,
+            ready_line: str = CAPTURE_READY, script: Path | None = None) -> subprocess.Popen:
+    entry = [str(script)] if script else ["-m", "anchorgate.cli", name]
     child = subprocess.Popen(
-        [sys.executable, "-m", "anchorgate.cli", name, *args],
+        [sys.executable, *entry, *args],
         stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
         encoding="utf-8", errors="replace", start_new_session=True,
     )
@@ -86,7 +91,7 @@ def _launch(name: str, *args: str, ready: threading.Event | None = None) -> subp
                     LOG.info("%s", line)
                 else:
                     LOG.info("[%s] %s", name, line)
-                if ready is not None and line.startswith(CAPTURE_READY):
+                if ready is not None and line.startswith(ready_line):
                     ready.set()
 
     threading.Thread(target=forward_logs, name=f"{name}-logs").start()
@@ -95,8 +100,21 @@ def _launch(name: str, *args: str, ready: threading.Event | None = None) -> subp
 
 def _require_running(children: dict[str, subprocess.Popen]) -> None:
     for name, child in children.items():
-        if (code := child.poll()) is not None:
+        # The Claude relay is optional; _drop_exited_relay handles its exit.
+        if name != "claude-gateway" and (code := child.poll()) is not None:
             raise RuntimeError(f"{name} exited unexpectedly (status {code})")
+
+
+def _drop_exited_relay(children: dict[str, subprocess.Popen], record: dict) -> None:
+    """Record an exited Claude relay once and carry on without it."""
+    relay = children.get("claude-gateway")
+    if relay is None or (code := relay.poll()) is None:
+        return
+    del children["claude-gateway"]
+    LOG.error("[gateway] claude-gateway exited unexpectedly (status %s); Claude Code is unavailable, "
+              "everything else keeps running", code)
+    record["claude_gateway_exit_status"] = code
+    _write_metadata(record)
 
 
 def _wait_ready(
@@ -129,7 +147,7 @@ def _stop(name: str, child: subprocess.Popen | None, timeout: float) -> bool:
         child.kill()
         child.wait()
         return False
-    if code not in (0, -signal.SIGTERM) or (name == "capture" and code != 0):
+    if code not in (0, -signal.SIGTERM) or (name in {"capture", "claude-capture"} and code != 0):
         LOG.error("[gateway] %s exited with status %s", name, code)
         return False
     return True
@@ -164,7 +182,9 @@ def _finish_db(db: Path) -> None:
 
 def _shutdown(children: dict[str, subprocess.Popen], db: Path, previous: set[Path]) -> bool:
     CAPTURE_PID.unlink(missing_ok=True)
-    ok = _stop("capture", children.get("capture"), 5)
+    ok = _stop("claude-gateway", children.get("claude-gateway"), 5)
+    ok = _stop("claude-capture", children.get("claude-capture"), 5) and ok
+    ok = _stop("capture", children.get("capture"), 5) and ok
     serve = children.get("serve")
     if serve and "capture" in children:
         new_files = {str(p) for p in set(PCAPS.glob("*.pcap")) - previous}
@@ -235,6 +255,11 @@ def run() -> int:
     try:
         lab, record["host_ipv4"] = setup_demo_gateway()
         record["ollama_version_start"] = _ollama_version()
+        https_gateways = extra_device_gateways()
+        if https_gateways:
+            if https_gateways != DEMO_CLAUDE_HOSTS.keys():
+                raise RuntimeError("Claude demo requires exactly its two configured IPv4 gateway aliases")
+            record["extra_device_gateways"] = sorted(https_gateways)
         _write_metadata(record)
         if not MODEL.is_file():
             raise RuntimeError(f"model file is missing at {MODEL}")
@@ -249,14 +274,32 @@ def run() -> int:
             children["capture"] = _launch("capture", "--iface", lab, "--out-dir", str(PCAPS),
                                           "--header-only", ready=ready)
             if _wait_ready("capture", ready.is_set, children, stopping, 10):
-                CAPTURE_PID.write_text(str(children["capture"].pid), encoding="ascii")
+                if https_gateways:
+                    https_ready = threading.Event()
+                    children["claude-capture"] = _launch(
+                        "capture", "--iface", lab, "--out-dir", str(PCAPS), "--claude-https",
+                        ready=https_ready, ready_line=CLAUDE_CAPTURE_READY,
+                    )
+                    if _wait_ready("claude capture", https_ready.is_set, children, stopping, 10):
+                        relay_ready = threading.Event()
+                        relay = children["claude-gateway"] = _launch(
+                            "claude-gateway", lab, record["host_ipv4"], script=CLAUDE_RELAY,
+                            ready=relay_ready, ready_line="[claude-gateway] relay ready ",
+                        )
+                        _wait_ready("claude gateway", lambda: relay_ready.is_set() or relay.poll() is not None,
+                                    children, stopping, 10)
+                        _drop_exited_relay(children, record)
+                if not stopping.is_set():
+                    CAPTURE_PID.write_text(str(children["capture"].pid), encoding="ascii")
         while not stopping.wait(0.2):
+            _drop_exited_relay(children, record)
             _require_running(children)
         _require_running(children)
-    except (OSError, RuntimeError, SystemExit) as exc:
+    except (OSError, RuntimeError, SystemExit, ValueError) as exc:
         LOG.error("[gateway] %s", exc)
         result = 1
     finally:
+        _drop_exited_relay(children, record)
         if not _shutdown(children, db, previous):
             result = 1
         if record["host_ipv4"] is not None:

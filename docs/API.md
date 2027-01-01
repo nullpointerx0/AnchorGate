@@ -26,6 +26,8 @@ Captures every frame on `iface` until SIGTERM/SIGINT or `duration_s`. Writes `<i
 
 `capture_demo` uses a kernel filter to retain only Ethernet, IPv4 and TCP headers on ports 11434 and 18080. It keeps the kernel timestamp and original frame length. It publishes complete `demo-ipv4_<time>.pcap` files at 60-second epoch boundaries, including during idle periods, and reports kernel drops on exit.
 
+With `--claude-https`, `capture_claude` uses a separate kernel filter for the Claude demo peer and its two HTTPS gateway aliases. It applies the hosted Ethernet sanitizer in memory before writing `demo-claude_<time>.pcap`, retaining TCP headers and the allowed ClientHello prefix. Both streams use 60-second epoch boundaries and `verify-no-payload` reads both from one directory.
+
 ### 1.2 Network setup (Docker lab): `anchorgate.netsetup`
 
 ```python
@@ -120,7 +122,7 @@ Every request writes exactly one anchor line (`schemas.Anchor`). New lab program
 
 | Command | Purpose | Key options |
 |---|---|---|
-| `capture` | Capture an interface to rotating pcaps (Linux, needs CAP_NET_RAW) | `--iface`, `--out-dir`, `--rotate 60`, `--duration`, `--header-only` (Docker demo, requires 60-second rotation) |
+| `capture` | Capture an interface to rotating pcaps (Linux, needs CAP_NET_RAW) | `--iface`, `--out-dir`, `--rotate 60`, `--duration`, `--header-only` or `--claude-https` (Docker demo, requires 60-second rotation) |
 | `gateway` | Docker lab gateway: forwarding + NAT (+ DNAT), then capture | `--lab-ip`, `--wan-ip`, `--dnat-to`, `--out-dir`, `--rotate` |
 | `sink` | Run inert loopback upload sink | `--port 18080` |
 | `proclog` | Log named TCP connection owners | `--out data/proclog`, `--attribution legacy\|lifetime\|both`, optional fixed `--interval` in seconds |
@@ -288,7 +290,7 @@ In `both` mode `--interval` sets the lifetime logger's fixed sleep for `proclog`
 
 #### `anchorgate rebuild`
 
-`anchorgate rebuild --model <bundle> --out <new folder> --proclog data/proclog --recording <demo.sqlite> [--device-log <files or folders>] [--anchors <folders>]` rebuilds one recorded run once per attribution. The captures default to those the recording processed. The recording is opened read-only and must have been stopped with `demo-stop`. The command writes `legacy.sqlite` and `lifetime.sqlite` (both open with `serve --replay`), one session CSV each, `comparison.csv` and `summary.md`. Anchors only name the role in those tables. It fails unless `--allow-missing-streams` is given when a sampler recorded nothing within 5 s of the captured packets: for the process log, for any registered device that sent traffic or has records, and for any other machine that used gateway ports 11434 or 18080. The check shows that a sampler ran during the run, not that it ran for all of it. Run it with the recording's `ANCHORGATE_*` settings. The same operation is `anchorgate.rebuild.rebuild_both_attributions`.
+`anchorgate rebuild --model <bundle> --out <new folder> --proclog data/proclog --recording <demo.sqlite> [--device-log <files or folders>] [--anchors <folders>]` rebuilds one recorded run once per attribution. The captures default to those the recording processed. The recording is opened read-only and must have been stopped with `demo-stop`. The command writes `legacy.sqlite` and `lifetime.sqlite` (both open with `serve --replay`), one session CSV each, `comparison.csv` and `summary.md`. Anchors only name the role in those tables. It fails unless `--allow-missing-streams` is given when a sampler recorded nothing within 5 s of the captured packets: for the process log, for any registered device that sent traffic or has records, and for any other machine that used gateway ports 11434 or 18080 or a configured HTTPS alias. The check shows whether a sampler ran during the capture interval. Run it with the recording's `ANCHORGATE_*` settings. For a Docker Claude archive, set `ANCHORGATE_EXTRA_DEVICE_GATEWAYS` to the comma-separated `extra_device_gateways` in `run.json` and pass the archived PCAP paths with `--pcap`. Docker has an empty host process log, so use `--allow-missing-streams` and check the reported device coverage. The same operation is `anchorgate.rebuild.rebuild_both_attributions`.
 
 #### Logger timing
 
@@ -330,13 +332,15 @@ For expected badges on remote emulator incidents, run the device logger with `--
 
 `anchorgate device-logger --gateway <gateway-ip> [--api-port 8080] [--interval 1] [--poll-interval 0.025]` polls TCP connections directed to the gateway on 11434 or 18080. In the default `legacy` mode it takes one psutil sample and posts it every `--interval` seconds, and a failed post drops that sample; the rest of this paragraph describes `lifetime` and `both`. The default snapshot delay is 25 ms on Windows and Linux. macOS uses psutil and defaults to the POST interval. The logger checks its clock against `GET /api/v1/time` and independently posts up to 500 connection records and 500 run markers per request to `POST /api/v1/devices/{device_id}/proclog`. Failed batches remain queued in memory for retry while the logger runs. The batch carries OS, source IP, clock offset and connection metadata. The gateway verifies the source IP and applies the offset to both ends of an observed lifetime if the optional `seen_until` field is supplied. Each record may also carry the optional `observer` field, `legacy` or `lifetime`, which a logger in `both` mode sets; it is stored as sent. `GET /api/v1/devices` returns gateway and registered devices. `anchorgate serve --demo --proclog data/proclog ...` groups by device and PID. `anchorgate sink --demo` listens on all available interfaces. Restrict the demo API to the trusted subnet with the firewall scripts.
 
+To include HTTPS observations, set `ANCHORGATE_EXTRA_DEVICE_GATEWAYS` to the same comma-separated set of IPv4 addresses on the logger and `serve`. Both samplers accept TCP 443 only for those remote addresses. `POST /api/v1/devices/{device_id}/proclog` rejects the entire batch with HTTP 422 if a record reports port 443 for an unconfigured address. The setting defaults to empty. The Docker Claude override sets it to `172.30.0.21,172.30.0.22`.
+
 `anchorgate lab-client --role A --target-host <gateway-ip>` uses the selected gateway for Ollama and sink. LAN demo targets use literal RFC1918 IPv4 addresses on a directly connected non-VPN subnet. Proxy and MCP settings are ignored or refused in explicit gateway modes. Anchors include hostname, PID and model.
 
 `ANCHORGATE_DEMO_MODEL` overrides the default model path for serve and the Windows demo recording and preflight scripts; an explicit serve `--model` takes precedence.
 
 `scripts/win/ollama-hold.ps1 on [-Lan] [-Force]` checks the installed version and starts a detached server on loopback or the LAN. `status` reports the current setup. `off [-Force]` restores the tray app. `-Force` permits a restart with established connections.
 
-`scripts/win/docker-demo.ps1 start|status|stop [-Recording]` adds the `recording` Compose profile when requested. Pass the flag to all three actions for a run that includes `lookalike-l1` and `lookalike-l3`. Docker stores `ollama_version_start` and `ollama_version_stop` in `run.json`. Windows solo, LAN and Test 2 store `ollama_version` in `<database>.ollama.json`, with Test 2 also including it in `summary.json`. Failed version reads are JSON `null`.
+`scripts/win/docker-demo.ps1 build|start|status|stop [-Recording] [-ClaudeCode]` adds the `recording` Compose profile and the `docker-compose.claude.yml` override when requested; the two combine. Pass `-Recording` to `start`, `status` and `stop` for a run that includes `lookalike-l1` and `lookalike-l3`. `-ClaudeCode` adds the `claude-code` device (`172.30.0.17`), and `start` creates the external login volume `anchorgate-demo-claude-login` if it is missing; the launcher never removes it. `stop` without `-ClaudeCode` refuses while a `claude-code` container exists. Docker stores `ollama_version_start` and `ollama_version_stop` in `run.json`. Windows solo, LAN and Test 2 store `ollama_version` in `<database>.ollama.json`, with Test 2 also including it in `summary.json`. Failed version reads are JSON `null`.
 
 ### Test 2 NetBird mode
 

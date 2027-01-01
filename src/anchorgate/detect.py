@@ -69,7 +69,8 @@ class Detector:
                     print(f"[detect] warning: no device record was made for {mode} attribution; "
                           "check ANCHORGATE_ATTRIBUTION on the devices", flush=True)
                 packets = attribute_device_packets(packets, stored, self.store.devices(),
-                                                   self.gateway_id or socket.gethostname(), mode)
+                                                   self.gateway_id or socket.gethostname(), mode,
+                                                   extra_gateways=self.settings.extra_device_gateways)
                 endpoints = set(self.settings.ai_endpoints)
                 endpoints.update(f"{r['raddr']}:{r['rport']}" for r in records if r['rport'] == 11434)
                 settings = replace(self.settings, ai_endpoints=sorted(endpoints))
@@ -100,7 +101,7 @@ class Detector:
                 "outlier_score": row["outlier_score"],
                 "model_version": self.version,
                 "pcap_file": str(path),
-                'provider': provider(subset),
+                'provider': provider(subset, settings.extra_device_gateways),
                 'packet_timeline': timeline(subset, row['window_start']),
                 'explanation': explain(self.bundle, row, row['top_label']) if 'clf' in self.bundle else [],
                 'iforest_threshold': self.bundle.get('iforest_threshold'),

@@ -22,24 +22,28 @@ def _address(encoded: str, version: int) -> Address:
     return Address(str(getattr(ip, "ipv4_mapped", None) or ip), int(port, 16))
 
 
-def matching_sockets(text: str, version: int, gateway: str, ports: set[int]) -> dict:
+def matching_sockets(text: str, version: int, gateway: str, ports: set[int],
+                     extra_gateways: frozenset[str] = frozenset()) -> dict:
     sockets = {}
     for line in text.splitlines()[1:]:
         fields = line.split()
         if len(fields) < 10 or fields[3] in ("06", "07", "0A") or fields[9] == "0":
             continue  # TIME_WAIT, CLOSE, LISTEN, or no socket inode
-        if int(fields[2].rsplit(":", 1)[1], 16) not in ports:
+        port = int(fields[2].rsplit(":", 1)[1], 16)
+        if port not in ports and (port != 443 or not extra_gateways):
             continue
         remote = _address(fields[2], version)
-        if remote.ip == gateway:
+        if (remote.ip == gateway and port in ports) or (port == 443 and remote.ip in extra_gateways):
             sockets[(int(fields[9]), _address(fields[1], version), remote)] = fields[3]
     return sockets
 
 
 class LinuxTcpOwners:
-    def __init__(self, gateway: str, ports: set[int], proc: Path = Path("/proc")) -> None:
+    def __init__(self, gateway: str, ports: set[int], proc: Path = Path("/proc"),
+                 *, extra_gateways: frozenset[str] = frozenset()) -> None:
         self.gateway = gateway
         self.ports = ports
+        self.extra_gateways = extra_gateways
         self.proc = proc
         self.version = ipaddress.ip_address(gateway).version
         self.cached: dict[tuple, tuple[int, str] | None] = {}
@@ -66,14 +70,17 @@ class LinuxTcpOwners:
     def connections(self):
         table = "tcp" if self.version == 4 else "tcp6"
         rows = matching_sockets((self.proc / "net" / table).read_text(encoding="ascii"),
-                                self.version, self.gateway, self.ports)
+                                self.version, self.gateway, self.ports, self.extra_gateways)
+        if self.version == 6 and self.extra_gateways:
+            ipv4 = (self.proc / "net" / "tcp").read_text(encoding="ascii")
+            rows.update(matching_sockets(ipv4, 4, self.gateway, self.ports, self.extra_gateways))
         if self.version == 4:
             try:
                 mapped = (self.proc / "net" / "tcp6").read_text(encoding="ascii")
             except FileNotFoundError:
                 pass
             else:
-                rows.update(matching_sockets(mapped, 6, self.gateway, self.ports))
+                rows.update(matching_sockets(mapped, 6, self.gateway, self.ports, self.extra_gateways))
         now = time.monotonic()
         due = {key for key, (_, retry_at) in self.retries.items() if key in rows and now >= retry_at}
         lookups = (rows.keys() - self.cached.keys()) | due

@@ -23,11 +23,15 @@ import time
 from collections.abc import Callable
 from pathlib import Path
 
+from anchorgate.config import DEMO_CLAUDE_CLIENT, DEMO_CLAUDE_HOSTS
+from anchorgate.winpcap import _sanitize_network_frame
+
 ETH_P_ALL = 0x0003
 PACKET_OUTGOING = 4
 HEADER_SNAP = 96  # eth(14) + ip(<=60) + tcp(<=60) worst case is larger, 96 covers common cases
 FULL_SNAP = 2048
 DEMO_SNAP = 14 + 60 + 60
+CLAUDE_SNAP = 14 + 65535  # Ethernet plus the largest IPv4 datagram
 _SOL_PACKET = 263
 _PACKET_STATISTICS = 6
 _PACKET_AUXDATA = 8
@@ -111,13 +115,14 @@ class RotatingPcapWriter:
 
 class DemoPcapWriter(RotatingPcapWriter):
     snaplen = DEMO_SNAP
+    prefix_name = "demo-ipv4"
 
     def __init__(self, out_dir: str | Path):
         super().__init__(out_dir, rotate_s=60.0)
 
     def _filename(self, now: float) -> str:
         # A restarted process or a late packet can open another file in the same slot.
-        return f"demo-ipv4_{time.time_ns()}.pcap.part"
+        return f"{self.prefix_name}_{time.time_ns()}.pcap.part"
 
     def write_header(self, ts_ns: int, frame: bytes, orig_len: int) -> None:
         sec, ns = divmod(ts_ns, 1_000_000_000)
@@ -126,6 +131,11 @@ class DemoPcapWriter(RotatingPcapWriter):
         if self._fh is None:
             self._open(sec)
         self._write_record(sec, ns // 1000, frame, orig_len)
+
+
+class ClaudePcapWriter(DemoPcapWriter):
+    snaplen = CLAUDE_SNAP
+    prefix_name = "demo-claude"
 
 
 def demo_tcp_header(frame: bytes, original_length: int) -> bytes | None:
@@ -147,14 +157,31 @@ def demo_tcp_header(frame: bytes, original_length: int) -> bytes | None:
     return frame[:end]
 
 
-def _attach_demo_filter(sock: socket.socket) -> None:
-    """Attach classic BPF that returns the Ethernet + IPv4 + TCP header length."""
+def _attach_filter(sock: socket.socket, ops: list) -> None:
     class Instruction(ctypes.Structure):
         _fields_ = [("code", ctypes.c_ushort), ("jt", ctypes.c_ubyte),
                     ("jf", ctypes.c_ubyte), ("k", ctypes.c_uint32)]
 
     class Program(ctypes.Structure):
         _fields_ = [("len", ctypes.c_ushort), ("filter", ctypes.POINTER(Instruction))]
+
+    labels = {}
+    steps = []
+    for op in ops:
+        if isinstance(op, str):
+            labels[op] = len(steps)
+        else:
+            steps.append(op)
+    instructions = (Instruction * len(steps))()
+    for i, (code, value, *branches) in enumerate(steps):
+        jumps = [labels[label] - i - 1 if label else 0 for label in branches or (None, None)]
+        instructions[i] = Instruction(code, *jumps, value)
+    program = Program(len(instructions), instructions)
+    sock.setsockopt(socket.SOL_SOCKET, 26, bytes(program))  # Linux SO_ATTACH_FILTER
+
+
+def _attach_demo_filter(sock: socket.socket) -> None:
+    """Attach classic BPF that returns the Ethernet + IPv4 + TCP header length."""
 
     # Linux classic BPF opcodes. X holds the IP header length until the final check.
     ld_byte, ld_half, ld_ind_byte, ld_ind_half, ldx_ihl = 0x30, 0x28, 0x50, 0x48, 0xb1
@@ -178,25 +205,42 @@ def _attach_demo_filter(sock: socket.socket) -> None:
         "reject",
         (ret_k, 0),
     ]
-    labels = {}
-    steps = []
-    for op in ops:
-        if isinstance(op, str):
-            labels[op] = len(steps)
-        else:
-            steps.append(op)
-    instructions = (Instruction * len(steps))()
-    for i, (code, value, *branches) in enumerate(steps):
-        jumps = [labels[label] - i - 1 if label else 0 for label in branches or (None, None)]
-        instructions[i] = Instruction(code, *jumps, value)
-    program = Program(len(instructions), instructions)
-    sock.setsockopt(socket.SOL_SOCKET, 26, bytes(program))  # Linux SO_ATTACH_FILTER
+    _attach_filter(sock, ops)
 
 
-def _receive_demo_frame(sock: socket.socket) -> tuple[int, bytes, int] | None:
+def _attach_claude_filter(sock: socket.socket) -> None:
+    """Copy only the lab-side IPv4 TCP packets between Claude and its aliases."""
+    client = int.from_bytes(socket.inet_aton(DEMO_CLAUDE_CLIENT), "big")
+    aliases = [int.from_bytes(socket.inet_aton(ip), "big") for ip in DEMO_CLAUDE_HOSTS]
+    ld_word, ld_half, ld_byte, ldx_ihl, ld_ind_half = 0x20, 0x28, 0x30, 0xb1, 0x48
+    jeq, jge, jset, and_k, ret_k = 0x15, 0x35, 0x45, 0x54, 0x06
+    _attach_filter(sock, [
+        (ld_half, 12), (jeq, 0x0800, None, "reject"),
+        (ld_byte, 14), (and_k, 15), (jge, 5, None, "reject"),
+        (ld_byte, 23), (jeq, 6, None, "reject"),
+        (ld_half, 20), (jset, 0x1fff, "reject", None),
+        (ld_word, 26), (jeq, client, "to_alias", None),
+        *((jeq, ip, "to_client", None) for ip in aliases),
+        (ret_k, 0),
+        "to_alias",
+        (ld_word, 30),
+        *((jeq, ip, "check_dport", None) for ip in aliases),
+        (ret_k, 0),
+        "check_dport",
+        (ldx_ihl, 14), (ld_ind_half, 16), (jeq, 443, "accept", "reject"),
+        "to_client",
+        (ld_word, 30), (jeq, client, None, "reject"),
+        (ldx_ihl, 14), (ld_ind_half, 14), (jeq, 443, "accept", "reject"),
+        "accept", (ret_k, CLAUDE_SNAP),
+        "reject", (ret_k, 0),
+    ])
+
+
+def _receive_demo_frame(sock: socket.socket, snaplen: int = DEMO_SNAP,
+                        sanitize: Callable[[bytes, int], bytes | None] = demo_tcp_header) -> tuple[int, bytes, int] | None:
     # The filter limits copied data. PACKET_AUXDATA preserves the pre-filter frame
     # length, which can be larger than the interface MTU for offloaded traffic.
-    frame, ancillary, flags, _ = sock.recvmsg(DEMO_SNAP, socket.CMSG_SPACE(20) + socket.CMSG_SPACE(16))
+    frame, ancillary, flags, _ = sock.recvmsg(snaplen, socket.CMSG_SPACE(20) + socket.CMSG_SPACE(16))
     if flags & (socket.MSG_TRUNC | socket.MSG_CTRUNC):
         raise RuntimeError("truncated header or metadata from the demo capture socket")
     timestamp = original_length = None
@@ -208,12 +252,13 @@ def _receive_demo_frame(sock: socket.socket) -> tuple[int, bytes, int] | None:
             original_length = struct.unpack_from("=I", data, 4)[0]
     if timestamp is None or original_length is None:
         raise RuntimeError("missing kernel timestamp or original frame length")
-    header = demo_tcp_header(frame, original_length)
+    header = sanitize(frame, original_length)
     return (timestamp, header, original_length) if header is not None else None
 
 
 def _capture_demo_loop(
     sock: socket.socket, writer: DemoPcapWriter, stopped: Callable[[], bool], deadline: float,
+    receive: Callable[[socket.socket], tuple[int, bytes, int] | None] = _receive_demo_frame,
 ) -> None:
     while not stopped():
         remaining = deadline - time.monotonic()
@@ -224,7 +269,7 @@ def _capture_demo_loop(
         slot_remaining = writer.rotate_s - now % writer.rotate_s
         sock.settimeout(min(0.25, remaining, slot_remaining))
         try:
-            packet = _receive_demo_frame(sock)
+            packet = receive(sock)
         except socket.timeout:
             if writer.due(time.time()):
                 writer.close()
@@ -237,6 +282,22 @@ def _capture_demo_loop(
 
 def capture_demo(iface: str, out_dir: str | Path, duration_s: float | None = None) -> None:
     """Capture only IPv4 TCP headers for the one-laptop Docker demo."""
+    _capture_scoped(iface, DemoPcapWriter(out_dir), duration_s, _attach_demo_filter,
+                    _receive_demo_frame, "header-only")
+
+
+def capture_claude(iface: str, out_dir: str | Path, duration_s: float | None = None) -> None:
+    """Sanitize Claude HTTPS in memory before writing the first capture byte."""
+    def receive(sock: socket.socket) -> tuple[int, bytes, int] | None:
+        return _receive_demo_frame(sock, CLAUDE_SNAP, _sanitize_network_frame)
+
+    _capture_scoped(iface, ClaudePcapWriter(out_dir), duration_s, _attach_claude_filter,
+                    receive, "claude-https")
+
+
+def _capture_scoped(iface: str, writer: DemoPcapWriter, duration_s: float | None,
+                    attach_filter: Callable[[socket.socket], None],
+                    receive: Callable[[socket.socket], tuple[int, bytes, int] | None], label: str) -> None:
     stopped = False
 
     def stop(*_: object) -> None:
@@ -247,15 +308,14 @@ def capture_demo(iface: str, out_dir: str | Path, duration_s: float | None = Non
     signal.signal(signal.SIGINT, stop)
     # Create with protocol 0 so nothing can be queued before the filter is installed.
     with socket.socket(socket.AF_PACKET, socket.SOCK_RAW, 0) as sock:
-        _attach_demo_filter(sock)
+        attach_filter(sock)
         sock.setsockopt(socket.SOL_SOCKET, _SO_TIMESTAMPNS_NEW, 1)
         sock.setsockopt(_SOL_PACKET, _PACKET_AUXDATA, 1)
         sock.bind((iface, ETH_P_ALL))
-        writer = DemoPcapWriter(out_dir)
         deadline = math.inf if duration_s is None else time.monotonic() + duration_s
-        print(f"[capture] header-only ready iface={iface} out={out_dir} rotate=60s", flush=True)
+        print(f"[capture] {label} ready iface={iface} out={writer.out_dir} rotate=60s", flush=True)
         try:
-            _capture_demo_loop(sock, writer, lambda: stopped, deadline)
+            _capture_demo_loop(sock, writer, lambda: stopped, deadline, receive)
         finally:
             done = writer.close()
             packets, drops = struct.unpack("=II", sock.getsockopt(_SOL_PACKET, _PACKET_STATISTICS, 8))

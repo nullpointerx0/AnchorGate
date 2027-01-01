@@ -141,9 +141,9 @@ def _lifetime_flows(flows: pd.DataFrame, records: list[dict]) -> pd.DataFrame:
 
 
 def attribute_device_packets(packets: pd.DataFrame, records: list[dict], devices: list[dict], gateway_id: str,
-                             attribution: str = "legacy") -> pd.DataFrame:
+                             attribution: str = "legacy", *, extra_gateways: frozenset[str] = frozenset()) -> pd.DataFrame:
     """Give device packets an owner from clock-corrected device observations; local packets keep theirs."""
-    records = records_for(records, attribution)
+    records = records_for([r for r in records if r.get('rport') != 443 or r['raddr'] in extra_gateways], attribution)
     if join_mode(attribution) == "legacy":
         return legacy_attribution.attribute_device_packets(packets, records, devices, gateway_id)
     return _lifetime_device_packets(packets, records, devices, gateway_id)

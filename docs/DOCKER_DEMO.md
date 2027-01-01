@@ -13,7 +13,7 @@ Containers stand in for the client laptops. One gateway container sits between t
  │ emulator-b    │.14 ├─────►│ capture (lab side)   │──────────────►│ Ollama :11434  │
  │ emulator-c    │.15 │      │ sink :18080          │               └────────────────┘
  │ lookalike-l2  │.16 │      │ serve :8080          │──► 127.0.0.1:8080 (dashboard)
- │ claude-code   │.17 ┘      └──────────────────────┘──► Claude hosts only (later)
+ │ claude-code   │.17 ┘      └──────────────────────┘──► Claude hosts (opt-in)
  └───────────────┘
 ```
 
@@ -73,14 +73,56 @@ docker exec -it lookalike-l3 demo-run 600
 
 L1, L2 and L3 use their own default lab-client settings, including model selection. Have both `qwen3:4b` and `qwen3:8b` installed when running them.
 
-## Claude Code (after feasibility)
+## Claude Code (optional)
 
-- **Login.** Own named volume, `CLAUDE_CONFIG_DIR` pointing into it. The user logs in once inside the container by opening the printed URL in the laptop browser and pasting the code back. Nothing is copied or mounted from the laptop. Nothing goes into the image, git or logs. Removing the volume removes the login.
-- **Hosts.** Anthropic's network page lists `api.anthropic.com` and `platform.claude.com` for use, and `claude.ai` and `claude.com` for login in the browser. The container gets the first two only, unless a login test shows it needs more. `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1` and `DISABLE_AUTOUPDATER=1` turn off telemetry and updates.
-- **Enforcing it.** Each allowed host gets its own extra gateway address on the lab network (`172.30.0.21`, `.22`) through `extra_hosts`. The gateway forwards TCP 443 from `172.30.0.17` at those addresses to the real host, which it looks up itself and refreshes. Any other name does not resolve and any other address has no route. Nothing is decrypted and the client-side capture still sees the SNI. Limit: a front-end address can serve other sites of the same provider.
-- **Capture.** TCP 443 goes through the existing raw folder and `sanitize --watch`, which keeps only the ClientHello. The raw folder is a tmpfs.
-- **Change needed first.** The device logger and its API accept only ports 11434 and 18080, so Claude Code sessions would have no program name. Adding 443 for these gateway addresses is a code change to approve with step 4.
-- **Sample project.** A small invented project inside the image.
+Use `docker-compose.claude.yml` over `docker-compose.demo.yml` to add the `claude-code` device at `172.30.0.17`. The image builds on the demo client, includes the small invented `stats.py` project and checks the SHA-256 of Claude Code `2.1.348` against Anthropic's release manifest. `DISABLE_AUTOUPDATER=1` disables background updates, `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1` suppresses optional traffic, and `ENABLE_CLAUDEAI_MCP_SERVERS=false` disables account connectors. [Binary integrity](https://code.claude.com/docs/en/setup#binary-integrity-and-code-signing), [environment variables](https://code.claude.com/docs/en/env-vars).
+
+- `api.anthropic.com` maps to `172.30.0.21` and `platform.claude.com` to `172.30.0.22`. The gateway accepts TCP 443 on these aliases only from `172.30.0.17`. It verifies that the visible ClientHello SNI matches the alias before opening an upstream TCP connection and leaves TLS end to end. Each minute the gateway re-resolves the two names and checks their public IPv4 destinations. An alias with no reachable destination stays closed and its reason is logged. The TLS relay can see SNI. HTTP host and path remain encrypted, including on a shared upstream address.
+- The client can post metadata to the gateway API on `172.30.0.2:8080`. Its access to the gateway's Ollama and sink ports is blocked. The isolated lab network supplies no default route, IPv6 is disabled, and the Claude client uses static host entries with no external DNS forwarding.
+- `demo-claude_*.pcap` files contain TCP headers and the first ClientHello record prefix allowed by the hosted sanitizer. Raw frames stay in memory and both streams publish complete files on the same 60-second clock boundaries. The existing `demo-ipv4_*.pcap` files continue to hold only headers. Run `verify-no-payload` on the whole `pcap/` directory.
+- Both device attribution modes accept 443 only for `ANCHORGATE_EXTRA_DEVICE_GATEWAYS`, which the override sets on the gateway and the Claude device. The dashboard displays the program `claude`, the device `claude-code`, and the observed server names in the provider field. The default Compose file uses no 443 capture or forwarding.
+
+### First sign-in on 2 January
+
+Run these in PowerShell at the repository root. `-DataRoot` is the folder that holds `models/`; leave it out when that is the checkout's own `data/`. The launcher adds `docker-compose.claude.yml`, and `-ClaudeCode` is needed on every action.
+
+1. Build (needs internet; can be done in advance):
+
+   ```powershell
+   .\scripts\win\docker-demo.ps1 build -ClaudeCode
+   ```
+
+2. Start. This creates the volume `anchorgate-demo-claude-login` if it is missing and prints the command that opens Claude Code:
+
+   ```powershell
+   .\scripts\win\docker-demo.ps1 start -ClaudeCode -DataRoot C:\My_projects_1\AIML_Proj\data
+   docker logs gateway
+   ```
+
+   Look for `:443 ready` for each host. The dashboard stays available at `http://127.0.0.1:8080` if either host is closed.
+
+3. Log in, from a private interactive terminal: `docker exec -it claude-code claude auth login`. If Claude directs you to `/login`, run `docker exec -it claude-code claude` and enter `/login`. Open the displayed URL in the laptop browser, sign in there and paste the one-time code into the container when prompted. Keep the URL and code out of logs and recordings. [Authentication](https://code.claude.com/docs/en/authentication#log-in-to-claude-code), [CLI commands](https://code.claude.com/docs/en/cli-reference).
+4. Check: start a sample session with `docker exec -it claude-code claude` and ask about `stats.py`. Look for `claude-code` and `claude` on the dashboard after the next capture rotation and watcher poll. Authentication and model requests may appear in different windows. `.\scripts\win\docker-demo.ps1 status -ClaudeCode` counts the sessions per device.
+5. Stop, so the gateway recording and the `device-log`/`anchors` folders are archived:
+
+   ```powershell
+   .\scripts\win\docker-demo.ps1 stop -ClaudeCode -DataRoot C:\My_projects_1\AIML_Proj\data
+   ```
+
+   Add `-Recording` to all actions to include L1 and L3. `stop` without `-ClaudeCode` refuses while a `claude-code` container exists. The login volume is mounted only at `/home/agent/.claude` in `claude-code`. It is not archived, and `down --volumes` keeps it. Removing it by hand (`docker volume rm anchorgate-demo-claude-login`) erases the saved credentials and other Claude configuration.
+
+If the relay process exits unexpectedly, the gateway logs one error, records `claude_gateway_exit_status` in `run.json` and carries on: only Claude Code stops working, and capture, sink, scoring and the dashboard keep running. A failed Claude capture still fails the gateway, like any other capture.
+
+To `rebuild` an archive that holds Claude traffic, set `ANCHORGATE_EXTRA_DEVICE_GATEWAYS=172.30.0.21,172.30.0.22` and `ANCHORGATE_AI_ENDPOINTS=172.30.0.2:11434`. Name the captures, because the recording's own `/data/pcap` paths do not exist outside the container, and allow the missing host process log. PowerShell does not expand `*.pcap` for `python`, so list the files:
+
+```powershell
+$a = '<archive folder>'
+python -m anchorgate.cli rebuild --model <model.joblib> --out <new folder> --proclog "$a\proclog" --recording (Get-Item "$a\demo-*.sqlite").FullName --pcap (Get-ChildItem "$a\pcap\*.pcap").FullName --allow-missing-streams
+```
+
+Anthropic documents `claude.com` and `claude.ai` for browser sign-in. The browser can additionally need `sso.claude.com`, `hcaptcha.com`, `*.hcaptcha.com` or `challenges.cloudflare.com`. The CLI exchanges and refreshes credentials at `platform.claude.com`. The first real sign-in is pending. If it reports a blocked CLI hostname, record the hostname alone for review. [Network access requirements](https://code.claude.com/docs/en/network-config#network-access-requirements).
+
+For a local rehearsal with the built images and Ollama already running, set `ANCHORGATE_DEMO_MODEL_FILE` and run `python tests/docker_claude_smoke.py` with the worktree's `src` on `PYTHONPATH`. It owns `anchorgate-demo` for the run and uses a throwaway certificate and a separate test volume.
 
 ## Without internet
 

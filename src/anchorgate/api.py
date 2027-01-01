@@ -18,6 +18,7 @@ from fastapi import FastAPI, HTTPException, Query, Request
 from fastapi.responses import PlainTextResponse, HTMLResponse, FileResponse
 
 from anchorgate import __version__
+from anchorgate.config import extra_device_gateways
 from anchorgate.detect import Detector
 from anchorgate.schemas import Alert, DetectRequest, DetectResponse, Health, SessionPrediction, Status, Metrics, DeviceBatch, DeviceInfo
 from anchorgate.store import Store
@@ -25,6 +26,7 @@ from anchorgate.store import Store
 
 def create_app(db_path: str, model_path: str | None, pcap_dir: str, watch: bool = True, poll_s: float = 5.0, proclog: str | None = None, session_key: str = "ip", runs_log: str = "data/runs.jsonl", only_new: bool = False, demo_mode: bool = False, replay: bool = False, gateway_ip: str | None = None) -> FastAPI:
     app = FastAPI(title="AnchorGate API", version=__version__)
+    https_gateways = extra_device_gateways()
     excluded_pcaps = {p.resolve() for p in Path(pcap_dir).glob("*.pcap")} if only_new else set()
     store = Store(db_path, readonly=replay, wal=not replay)
     state: dict = {"detector": None}
@@ -50,6 +52,8 @@ def create_app(db_path: str, model_path: str | None, pcap_dir: str, watch: bool 
             raise HTTPException(status_code=422, detail='invalid device id')
         if any(record.laddr != batch.device_ip for record in batch.records):
             raise HTTPException(status_code=422, detail='connection source does not match device IP')
+        if any(record.rport == 443 and record.raddr not in https_gateways for record in batch.records):
+            raise HTTPException(status_code=422, detail='HTTPS connection target is not a configured device gateway')
         if any(run.end < run.start for run in batch.runs):
             raise HTTPException(status_code=422, detail='run ends before it starts')
         if request.client:

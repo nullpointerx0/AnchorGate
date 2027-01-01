@@ -2,7 +2,8 @@ param(
     [Parameter(Mandatory=$true)][ValidateSet('build','start','status','stop')][string]$Action,
     [ValidateSet('legacy','both','lifetime')][string]$Attribution='legacy',
     [string]$DataRoot,
-    [switch]$Recording
+    [switch]$Recording,
+    [switch]$ClaudeCode
 )
 $ErrorActionPreference='Stop'
 $root=(Resolve-Path (Join-Path $PSScriptRoot '../..')).Path
@@ -18,6 +19,14 @@ if ($Recording) {
     $clients+=$recordingClients
     $ips+=@('172.30.0.18','172.30.0.19')
 }
+$composeFiles=@('-f','docker-compose.demo.yml')
+# The login volume is external to Compose, so "down --volumes" keeps it. Never remove it here.
+$claudeVolume='anchorgate-demo-claude-login'
+if ($ClaudeCode) {
+    $composeFiles+=@('-f','docker-compose.claude.yml')
+    $clients+='claude-code'
+    $ips+='172.30.0.17'
+}
 $dashboard='http://127.0.0.1:8080'
 $ollama='http://127.0.0.1:11434'
 $model='qwen3:4b'
@@ -28,7 +37,7 @@ function Invoke-Docker {
 }
 
 function Invoke-Compose {
-    Invoke-Docker compose -f docker-compose.demo.yml -p anchorgate-demo @profile @args
+    Invoke-Docker compose @composeFiles -p anchorgate-demo @profile @args
 }
 
 function Test-DashboardPort {
@@ -106,6 +115,7 @@ try {
             if (-not $warm.done) { throw "Ollama did not finish loading $model." }
             $loaded=Invoke-RestMethod "$ollama/api/ps" -TimeoutSec 5
             if ($model -notin @($loaded.models.name)) { throw "Ollama did not list $model as loaded." }
+            if ($ClaudeCode) { Invoke-Docker volume create $claudeVolume | Out-Null }
             Invoke-Compose up -d
             Wait-Gateway
             Assert-ClientsRunning
@@ -115,6 +125,7 @@ try {
             }
             Write-Host 'docker exec -it ollama-chat ollama run qwen3:4b'
             Write-Host 'docker exec -it opencode opencode'
+            if ($ClaudeCode) { Write-Host 'docker exec -it claude-code claude' }
         }
         'status' {
             Invoke-Compose ps -a
@@ -138,6 +149,9 @@ try {
         'stop' {
             if (-not $Recording -and (Invoke-Docker compose -f docker-compose.demo.yml -p anchorgate-demo --profile recording ps -a -q @recordingClients)) {
                 throw 'Recording clients exist. Run docker-demo.ps1 stop -Recording to include them in the archive.'
+            }
+            if (-not $ClaudeCode -and (Invoke-Docker ps -a -q --filter 'label=com.docker.compose.project=anchorgate-demo' --filter 'label=com.docker.compose.service=claude-code')) {
+                throw 'A claude-code container exists. Run docker-demo.ps1 stop -ClaudeCode to include it in the archive.'
             }
             $archive=$null
             try {

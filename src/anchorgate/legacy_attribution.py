@@ -23,14 +23,11 @@ from typing import TYPE_CHECKING
 
 import psutil
 
+from anchorgate.config import device_target, extra_device_gateways
 from anchorgate.proclog import DEFAULT_PROCESSES
 
 if TYPE_CHECKING:  # the device logger runs where pandas is not installed
     import pandas as pd
-
-# The two ports the device logger reports.
-PORTS = {11434, 18080}
-
 
 def attribute_flows(flows: pd.DataFrame, anchors: pd.DataFrame, records: list[dict]) -> pd.DataFrame:
     """Choose the latest matching local process observation; ignore anchors.
@@ -166,8 +163,9 @@ def _connections(system: str):
 
 
 def batches(gateway: str, now: float, connections) -> dict[str, list[dict]]:
-    """Keep only connections directed to the configured gateway's two demo ports."""
+    """Keep the configured gateway connections as sampled by the legacy logger."""
     target = str(ipaddress.ip_address(gateway)); by_ip = defaultdict(list)
+    extras = extra_device_gateways()
     for connection, name in connections:
         if not connection.laddr or not connection.raddr or not connection.pid or not name:
             continue
@@ -176,7 +174,7 @@ def batches(gateway: str, now: float, connections) -> dict[str, list[dict]]:
             remote = str(ipaddress.ip_address(connection.raddr.ip))
         except ValueError:
             continue
-        if remote != target or connection.raddr.port not in PORTS:
+        if not device_target(remote, connection.raddr.port, target, extras):
             continue
         by_ip[local].append(dict(ts=now,pid=connection.pid,process_name=name,laddr=local,
                                  lport=connection.laddr.port,raddr=remote,rport=connection.raddr.port))

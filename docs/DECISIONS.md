@@ -135,3 +135,9 @@ Each entry: context, decision, consequences. Add new ones at the bottom; never r
 - Ollama and the inert sink use plaintext HTTP. A dedicated Linux socket filter copies only Ethernet, IPv4 and TCP headers for their two ports. Linux supplies the receive timestamp and original frame length. The IP total length stays intact for features, including on offloaded frames larger than the interface MTU.
 - The gateway applies default-drop filter tables before starting its three processes. Local Ollama health probes and lab connections enter the same DNAT chain through the local OUTPUT and lab PREROUTING hooks, respectively. Both use the WAN interface to reach Ollama on Windows.
 - On shutdown, the supervisor closes capture first and waits for SQLite to acknowledge every rotation from this run. It then stops serve and checkpoints the database before stopping the sink. A failed drain makes the container exit nonzero.
+
+## ADR: Opt-in Claude Code for the Docker demo
+
+- Use an isolated Compose override with a pinned Claude Code binary and a dedicated external login volume. The recording volume and copied device folders hold connection metadata and sanitized captures. The user's sign-in runs through `docker exec` and the laptop browser.
+- Assign one lab-side alias to each permitted HTTPS host. The gateway enforces the Claude device source, alias, TCP port and visible ClientHello name. A layer-4 relay can check the name before opening the upstream socket and leaves TLS end to end. The gateway refreshes the resolved destinations and disables an alias when DNS or connectivity fails. Shared HTTPS addresses may serve other HTTP virtual hosts inside the encrypted stream.
+- Reuse the hosted sanitizer on the lab side before writing each HTTPS packet. Raw TCP payload exists only in memory. Align both capture streams to the existing epoch boundaries and score both through the normal session builder.
