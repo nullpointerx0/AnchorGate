@@ -14,7 +14,8 @@ try {
     & "$PSScriptRoot/demo-start.ps1" -Subnet $Subnet -InterfaceAlias $InterfaceAlias -Solo
     $started=$true
     $state=Get-Content (Join-Path $root 'data/demo-active/state.json') -Raw | ConvertFrom-Json
-    @{database=$state.database;anchors=$env:ANCHORGATE_ANCHOR_DIR} | ConvertTo-Json | Set-Content -Encoding UTF8 (Join-Path $root 'data/demo-active/last-solo.json')
+    @{database=$state.database;anchors=$env:ANCHORGATE_ANCHOR_DIR;ollama_version=$state.ollama_version} |
+        ConvertTo-Json | Set-Content -Encoding UTF8 (Join-Path $root 'data/demo-active/last-solo.json')
     $deadline=(Get-Date).AddMinutes($Minutes)
     # Use the same local OpenCode configuration as the break-glass recorder.
     $children+=Start-Process 'powershell.exe' -ArgumentList @('-NoProfile','-ExecutionPolicy','Bypass','-File',"`"$PSScriptRoot/demo-device.ps1`"",'-Role','benign','-Gateway','127.0.0.1') -WorkingDirectory $root -WindowStyle Hidden -PassThru

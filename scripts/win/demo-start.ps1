@@ -12,6 +12,7 @@ param(
 )
 $ErrorActionPreference='Stop'
 $root=(Resolve-Path (Join-Path $PSScriptRoot '../..')).Path
+. "$PSScriptRoot/ollama-demo.ps1"
 Set-Location $root
 $cli=Join-Path $root '.venv/Scripts/anchorgate.exe'
 $netbirdMode=$PSCmdlet.ParameterSetName -eq 'NetBird'
@@ -31,8 +32,18 @@ if ($netbirdMode) {
     Write-Host "[demo] Admin firewall command (run separately in elevated PowerShell):"
     Write-Host ".\scripts\win\demo-firewall-on.ps1 -Subnet `"$Subnet`" -InterfaceAlias `"$InterfaceAlias`""
 }
-$ollamaAddress=if ($netbirdMode) { '127.0.0.1' } else { $ip }
-try { $null=Invoke-RestMethod -Uri "http://${ollamaAddress}:11434/api/tags" -TimeoutSec 5 -Proxy $null } catch { throw "FAIL: Ollama app is not reachable at http://${ollamaAddress}:11434. In the running Ollama app enable Settings > Expose to network, keep context at 16384, and retry. $($_.Exception.Message)" }
+$ollamaAddress=if ($netbirdMode -or $Solo) { '127.0.0.1' } else { $ip }
+try { $null=Invoke-RestMethod -Uri "http://${ollamaAddress}:11434/api/tags" -TimeoutSec 5 -Proxy $null } catch {
+    if (-not $Solo -and (Test-OllamaLoopbackOnly @(Get-OllamaListenAddresses))) {
+        throw 'FAIL: Ollama listens only on loopback. Use .\scripts\win\ollama-hold.ps1 on -Lan for network clients.'
+    }
+    throw "FAIL: Ollama is not reachable at http://${ollamaAddress}:11434. $($_.Exception.Message)"
+}
+if ($netbirdMode -and (Test-OllamaLoopbackOnly @(Get-OllamaListenAddresses))) {
+    Write-Warning '[demo] Ollama listens only on loopback. Use .\scripts\win\ollama-hold.ps1 on -Lan for network clients.'
+}
+$ollamaVersion=Get-OllamaServerVersion "http://${ollamaAddress}:11434"
+Write-OllamaDemoWarnings $ollamaVersion
 $stateDir=Join-Path $root 'data/demo-active'
 if (Test-Path (Join-Path $stateDir 'state.json')) { throw 'A demo state file already exists. Run demo-stop.ps1 before starting another demo.' }
 try {
@@ -61,6 +72,7 @@ if ($netbirdMode) {
     @{
         collection='test2-netbird'; never_train=$true; run_id=$runId; peer_ip=$PeerIP
         gateway_ip=$ip; interface=$InterfaceAlias; started=[DateTime]::UtcNow.ToString('o'); ended=$null
+        ollama_version=$ollamaVersion
     } | ConvertTo-Json | Set-Content -Encoding UTF8 (Join-Path $runDir 'summary.json')
 }
 $stopFile=Join-Path $runDir 'capture.stop'
@@ -90,6 +102,7 @@ try {
         $env:ANCHORGATE_AI_ENDPOINTS="${ip}:11434"
     }
     $db=Join-Path $runDir ('demo-'+(Get-Date -Format 'yyyyMMdd-HHmmss')+'.sqlite')
+    @{ollama_version=$ollamaVersion} | ConvertTo-Json | Set-Content -LiteralPath "$db.ollama.json" -Encoding UTF8
     if ($Test2RunId) { Save-Test2State }
     # The Test 2 supervisor sets its recording flags in one place (scripts/test2_common.py).
     $proclogExtra=@()
@@ -123,7 +136,7 @@ try {
     Start-Sleep -Seconds 3
     foreach ($job in $jobs) { if (-not (Get-Process -Id $job.pid -ErrorAction SilentlyContinue)) { throw "$($job.name) stopped during startup; inspect its log." } }
     @{ jobs=$jobs; stop_file=$stopFile; database=$db; gateway_ip=$ip; uplink=$UplinkInterface
-       run_dir=$runDir; peer_ip=$PeerIP; interface=$InterfaceAlias } |
+       run_dir=$runDir; peer_ip=$PeerIP; interface=$InterfaceAlias; ollama_version=$ollamaVersion } |
         ConvertTo-Json -Depth 5 | Set-Content -Encoding UTF8 $activeState
     Write-Host "[demo] Gateway: $ip; database: $db; logs: $runDir"
     if (-not $NoBrowser) { Start-Process 'http://127.0.0.1:8080/' }

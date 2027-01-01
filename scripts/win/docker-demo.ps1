@@ -1,13 +1,23 @@
 param(
     [Parameter(Mandatory=$true)][ValidateSet('build','start','status','stop')][string]$Action,
     [ValidateSet('legacy','both','lifetime')][string]$Attribution='legacy',
-    [string]$DataRoot
+    [string]$DataRoot,
+    [switch]$Recording
 )
 $ErrorActionPreference='Stop'
 $root=(Resolve-Path (Join-Path $PSScriptRoot '../..')).Path
+. "$PSScriptRoot/ollama-demo.ps1"
 if (-not $DataRoot) { $DataRoot=Join-Path $root 'data' }
 $DataRoot=$ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($DataRoot)
 $clients=@('opencode','ollama-chat','emulator-a','emulator-b','emulator-c','lookalike-l2')
+$ips=@('172.30.0.11','172.30.0.12','172.30.0.13','172.30.0.14','172.30.0.15','172.30.0.16')
+$recordingClients=@('lookalike-l1','lookalike-l3')
+$profile=@()
+if ($Recording) {
+    $profile=@('--profile','recording')
+    $clients+=$recordingClients
+    $ips+=@('172.30.0.18','172.30.0.19')
+}
 $dashboard='http://127.0.0.1:8080'
 $ollama='http://127.0.0.1:11434'
 $model='qwen3:4b'
@@ -18,7 +28,7 @@ function Invoke-Docker {
 }
 
 function Invoke-Compose {
-    Invoke-Docker compose -f docker-compose.demo.yml -p anchorgate-demo @args
+    Invoke-Docker compose -f docker-compose.demo.yml -p anchorgate-demo @profile @args
 }
 
 function Test-DashboardPort {
@@ -88,6 +98,7 @@ try {
             if (-not (Test-Path -LiteralPath $env:ANCHORGATE_DEMO_MODEL_FILE -PathType Leaf)) {
                 throw "Model bundle not found at $env:ANCHORGATE_DEMO_MODEL_FILE. Set -DataRoot to the folder containing models."
             }
+            Write-OllamaDemoWarnings (Get-OllamaServerVersion $ollama)
             $tags=Invoke-RestMethod "$ollama/api/tags" -TimeoutSec 5
             if ($model -notin @($tags.models.name)) { throw "Ollama does not have $model." }
             $body=@{model=$model;stream=$false;keep_alive='30m'} | ConvertTo-Json
@@ -99,7 +110,7 @@ try {
             Wait-Gateway
             Assert-ClientsRunning
             Write-Host "[demo] Dashboard $dashboard"
-            foreach ($service in @('emulator-a','emulator-b','emulator-c','lookalike-l2')) {
+            foreach ($service in ($clients | Where-Object { $_ -like 'emulator-*' -or $_ -like 'lookalike-*' })) {
                 Write-Host "docker exec -it $service demo-run 600"
             }
             Write-Host 'docker exec -it ollama-chat ollama run qwen3:4b'
@@ -110,7 +121,6 @@ try {
             try {
                 $health=Invoke-RestMethod "$dashboard/api/v1/health" -TimeoutSec 5
                 $health | ConvertTo-Json -Compress
-                $ips=@('172.30.0.11','172.30.0.12','172.30.0.13','172.30.0.14','172.30.0.15','172.30.0.16')
                 $sessions=Invoke-RestMethod "$dashboard/api/v1/sessions?limit=2147483647" -TimeoutSec 10
                 for ($i=0; $i -lt $clients.Count; $i++) {
                     [pscustomobject]@{Device=$clients[$i]; Sessions=@($sessions | Where-Object client_ip -eq $ips[$i]).Count}
@@ -126,6 +136,9 @@ try {
             }
         }
         'stop' {
+            if (-not $Recording -and (Invoke-Docker compose -f docker-compose.demo.yml -p anchorgate-demo --profile recording ps -a -q @recordingClients)) {
+                throw 'Recording clients exist. Run docker-demo.ps1 stop -Recording to include them in the archive.'
+            }
             $archive=$null
             try {
                 $python=Get-VerificationPython

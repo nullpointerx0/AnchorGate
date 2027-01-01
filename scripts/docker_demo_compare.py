@@ -33,7 +33,8 @@ DEMO_MODEL = Path("models/stage-i-hosted-candidate.joblib")
 OLD_MODEL = Path("models/p5-demo-lightgbm.joblib")
 ROLES = ("A", "B", "L2", "C", "OpenCode", "plain prompts")
 CLIENT_ROLES = {
-    "emulator-a": "A", "emulator-b": "B", "lookalike-l2": "L2",
+    "emulator-a": "A", "emulator-b": "B",
+    "lookalike-l1": "L1", "lookalike-l2": "L2", "lookalike-l3": "L3",
     "emulator-c": "C", "opencode": "OpenCode", "ollama-chat": "plain prompts",
     "claude-code": "Claude Code",
 }
@@ -255,12 +256,15 @@ def expected_role(folder: Path, device: str, runs: list[dict]) -> str:
     for source in sorted(anchor_folders):
         anchors = load_anchors(source)
         found.update(subtype or label for subtype, label in zip(anchors.subtype, anchors.label))
-    aliases = {"benign-L2": "L2", "L": "L2", "C1": "C", "C2": "C", **CLIENT_ROLES}
+    device_role = CLIENT_ROLES.get(device)
+    aliases = {"benign-L1": "L1", "benign-L2": "L2", "benign-L3": "L3",
+               "L": device_role if device_role in {"L1", "L2", "L3"} else "L2",
+               "C1": "C", "C2": "C", **CLIENT_ROLES}
     if len(found) > 1 and found & {"L1", "L2", "L3"}:
         found.discard("L")
     roles = {aliases.get(role, role) for role in found}
     if not roles or roles == {"benign"}:
-        return CLIENT_ROLES.get(device, "benign" if roles else "n/a")
+        return device_role or ("benign" if roles else "n/a")
     return ", ".join(sorted(roles))
 
 

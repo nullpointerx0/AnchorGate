@@ -17,6 +17,15 @@ from conftest import _frame
 main = runpy.run_path(str(Path(__file__).parents[1] / "scripts/docker_demo_compare.py"))["main"]
 
 
+@pytest.mark.parametrize("role", ["L1", "L2", "L3"])
+@pytest.mark.parametrize("reported", [None, "L", "benign"])
+def test_expected_role_for_lookalike_devices(tmp_path, role, reported):
+    expected_role = main.__globals__["expected_role"]
+    device = f"lookalike-{role.lower()}"
+    runs = [{"device_id": device, "role": reported}] if reported else []
+    assert expected_role(tmp_path, device, runs) == role
+
+
 @pytest.fixture
 def model(tmp_path):
     x = pd.DataFrame({"n_packets": [1.0, 2.0, 3.0]})

@@ -1039,6 +1039,10 @@ def test_dry_run_through_real_start_stop_restarts_and_rebuild(tmp_path, tiny_mod
     assert json.loads(environment) == {'proclog': ['both'], 'sink': ['both'], 'serve': ['both', 'both']}
     run = Path(status['run_directory'])
     state = json.loads((run / 'startup-state.json').read_text(encoding='utf-8-sig'))
+    summary = json.loads((run / 'summary.json').read_text(encoding='utf-8-sig'))
+    sidecar = Path(state['database'] + '.ollama.json')
+    assert summary['ollama_version'] == '0.40.26'
+    assert json.loads(sidecar.read_text(encoding='utf-8-sig'))['ollama_version'] == '0.40.26'
     assert '--interval' not in next(job['args'] for job in state['jobs'] if job['name'] == 'proclog')
     assert (run / 'rebuild/legacy.sqlite').is_file() and (run / 'rebuild/lifetime.sqlite').is_file()
     assert any('_r02_' in p.name for p in (run / 'pcap').glob('*.pcap')) and (run / 'events.log').is_file()
