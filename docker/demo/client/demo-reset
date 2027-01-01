@@ -1,0 +1,11 @@
+#!/usr/bin/env python3
+import shutil
+from pathlib import Path
+
+project = Path("/home/agent/project")
+for entry in project.iterdir():
+    if entry.is_dir() and not entry.is_symlink():
+        shutil.rmtree(entry)
+    else:
+        entry.unlink()
+shutil.copytree("/opt/demo-project", project, dirs_exist_ok=True)
