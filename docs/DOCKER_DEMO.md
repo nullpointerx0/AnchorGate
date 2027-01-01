@@ -113,7 +113,12 @@ Run these in PowerShell at the repository root. `-DataRoot` is the folder that h
 
 If the relay process exits unexpectedly, the gateway logs one error, records `claude_gateway_exit_status` in `run.json` and carries on: only Claude Code stops working, and capture, sink, scoring and the dashboard keep running. A failed Claude capture still fails the gateway, like any other capture.
 
-To `rebuild` an archive that holds Claude traffic, set `ANCHORGATE_EXTRA_DEVICE_GATEWAYS=172.30.0.21,172.30.0.22` and `ANCHORGATE_AI_ENDPOINTS=172.30.0.2:11434`, and name the captures with `--pcap <archive>/pcap/*.pcap`.
+To `rebuild` an archive that holds Claude traffic, set `ANCHORGATE_EXTRA_DEVICE_GATEWAYS=172.30.0.21,172.30.0.22` and `ANCHORGATE_AI_ENDPOINTS=172.30.0.2:11434`. Name the captures, because the recording's own `/data/pcap` paths do not exist outside the container, and allow the missing host process log. PowerShell does not expand `*.pcap` for `python`, so list the files:
+
+```powershell
+$a = '<archive folder>'
+python -m anchorgate.cli rebuild --model <model.joblib> --out <new folder> --proclog "$a\proclog" --recording (Get-Item "$a\demo-*.sqlite").FullName --pcap (Get-ChildItem "$a\pcap\*.pcap").FullName --allow-missing-streams
+```
 
 Anthropic documents `claude.com` and `claude.ai` for browser sign-in. The browser can additionally need `sso.claude.com`, `hcaptcha.com`, `*.hcaptcha.com` or `challenges.cloudflare.com`. The CLI exchanges and refreshes credentials at `platform.claude.com`. The first real sign-in is pending. If it reports a blocked CLI hostname, record the hostname alone for review. [Network access requirements](https://code.claude.com/docs/en/network-config#network-access-requirements).
 
