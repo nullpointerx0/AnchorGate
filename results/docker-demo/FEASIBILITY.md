@@ -7,7 +7,7 @@ One client ran at a time. Nothing was tuned or retrained.
 
 A session is one program in one 60 s window. Every session had the right device and program name.
 
-| Client | Sessions | Named | Docker verdicts | Solo recording (10 Dec, same model) |
+| Client | Sessions | Named | Docker verdicts | Solo recording (10 Dec, rescored with the demo model) |
 |---|---:|---:|---|---|
 | OpenCode (1 task, 222 s, no internet) | 5 | 5 | 5 benign | none |
 | Plain prompts (6) | 9 | 9 | 8 benign, **1 B** | none |
@@ -16,6 +16,7 @@ A session is one program in one 60 s window. Every session had the right device 
 | Emulator C (420 s) | 8 | 8 | 7 C, 1 undecided | none |
 | Look-alike L2 (420 s) | 8 | 8 | 8 benign | 15 benign |
 
+The solo recording was scored live with an older model; those stored verdicts are identical.
 Total 45 sessions: 9 undecided, 0 unknown. `legacy` and `lifetime` attribution gave the same verdicts in the compared windows.
 `feasibility-verdicts.csv` lists 7 sessions for C because its time range ends before the last window.
 
@@ -48,6 +49,16 @@ Consequences:
 - The model depends on exact reply sizes for A. This is a limitation to state in the paper.
 - Ollama moved through 0.40.19, .24, .25 and .26 between 10 and 25 December. Another update can shift verdicts again.
 
+## Options for A
+
+None was applied. The Docker effect on keep-alive probes matters here: today's larger replies hide it for L2.
+
+| Option | Effect | Cost |
+|---|---|---|
+| Keep the model and Ollama as they are | B, C, L2 and OpenCode as above; A shows `undecided` | A is not identified in any mode |
+| Return to Ollama 0.40.19 and hold updates | By replay, A is identified again in all modes | In Docker, L2 drops to 2 benign and 6 undecided; in solo L2 stays benign. Needs an install |
+| Train a separate candidate on recordings from the current setup | The only option that can address both the reply size and the hidden probes | New recordings, an evaluation split by time, and approval. Not a replacement until it is checked |
+
 ## The plain prompt called B
 
 That window holds only the last 4 seconds of a long reply, with no request in it, because the reply crossed a minute boundary. C's undecided session is the same kind of leftover (one packet). Docker is not needed for this to happen.
@@ -63,7 +74,8 @@ That window holds only the last 4 seconds of a long reply, with no request in it
 | A, median bursts per session | 7 | 4 |
 | Keep-alive probes (1 byte every 15 s on an idle connection) | visible | not visible |
 
-- Docker did not split or merge bursts in a way that changed a verdict. Packets are cut at other places, but the features use bursts.
+- For A, B and L2, which use short non-streamed replies, splitting or merging did not change a verdict. Packets are cut at other places, but the features use bursts.
+- Streamed replies are where the proxy could merge or split packets. C, OpenCode and plain prompts stream, and have no recording without Docker to compare with. This is not measured.
 - Docker Desktop's proxy hides Windows keep-alive probes. Removing them from the solo recording leaves A at 16 A, turns 8 of 15 L2 sessions undecided and removes B's 4 undecided idle windows.
 - B's 25 KB uploads are missing from its sessions in both recordings. In Docker all 7 uploads are in the capture, each lasted under 1 ms, and neither sampler caught one. Earlier tests (`results/m1/RESULTS.md`) showed that the current model gets worse on B when uploads are attributed, so B's 7 of 7 rests partly on this gap.
 
