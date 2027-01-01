@@ -1,6 +1,6 @@
 # Docker demo: client devices and the gateway on one laptop
 
-Status: design, 1 January 2027. Step 3 (feasibility) builds the parts marked **F**. Everything else waits for the user's go after the feasibility report.
+Status: parts marked **F** are built and tested (`results/docker-demo/FEASIBILITY.md`, 1 January 2027). Everything else waits for the user's go.
 
 Containers stand in for the client laptops. One gateway container sits between them and everything else. Solo mode (`demo-solo.ps1`) and the three-laptop mode (`demo-start.ps1`) are unchanged and remain the fallbacks.
 

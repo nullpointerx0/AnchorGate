@@ -1,0 +1,34 @@
+device_id,expected_role,scope,source,sessions,named,unnamed,benign,A,B,C,undecided,unknown,sessions_with_statistics
+emulator-a,A,total,stored live,8.0,8.0,0.0,0.0,0.0,0.0,0.0,8.0,0.0,8.0
+emulator-a,A,partial,stored live,2.0,2.0,0.0,0.0,0.0,0.0,0.0,2.0,0.0,2.0
+emulator-a,A,total,lifetime,8.0,8.0,0.0,0.0,0.0,0.0,0.0,8.0,0.0,8.0
+emulator-a,A,partial,lifetime,2.0,2.0,0.0,0.0,0.0,0.0,0.0,2.0,0.0,2.0
+emulator-a,A,total,stored (old model),16.0,16.0,0.0,0.0,16.0,0.0,0.0,0.0,0.0,16.0
+emulator-a,A,total,rescored (demo model),16.0,16.0,0.0,0.0,16.0,0.0,0.0,0.0,0.0,16.0
+emulator-b,B,total,stored live,7.0,7.0,0.0,0.0,0.0,7.0,0.0,0.0,0.0,7.0
+emulator-b,B,partial,stored live,1.0,1.0,0.0,0.0,0.0,1.0,0.0,0.0,0.0,1.0
+emulator-b,B,total,lifetime,7.0,7.0,0.0,0.0,0.0,7.0,0.0,0.0,0.0,7.0
+emulator-b,B,partial,lifetime,1.0,1.0,0.0,0.0,0.0,1.0,0.0,0.0,0.0,1.0
+emulator-b,B,total,stored (old model),15.0,15.0,0.0,0.0,0.0,11.0,0.0,4.0,0.0,15.0
+emulator-b,B,total,rescored (demo model),15.0,15.0,0.0,0.0,0.0,11.0,0.0,4.0,0.0,15.0
+emulator-c,C,total,stored live,7.0,7.0,0.0,0.0,0.0,0.0,7.0,0.0,0.0,7.0
+emulator-c,C,partial,stored live,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0
+emulator-c,C,total,lifetime,7.0,7.0,0.0,0.0,0.0,0.0,7.0,0.0,0.0,7.0
+emulator-c,C,partial,lifetime,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0
+emulator-c,C,total,no solo baseline,n/a,n/a,n/a,n/a,n/a,n/a,n/a,n/a,n/a,n/a
+lookalike-l2,L2,total,stored live,8.0,8.0,0.0,8.0,0.0,0.0,0.0,0.0,0.0,8.0
+lookalike-l2,L2,partial,stored live,2.0,2.0,0.0,2.0,0.0,0.0,0.0,0.0,0.0,2.0
+lookalike-l2,L2,total,lifetime,8.0,8.0,0.0,8.0,0.0,0.0,0.0,0.0,0.0,8.0
+lookalike-l2,L2,partial,lifetime,2.0,2.0,0.0,2.0,0.0,0.0,0.0,0.0,0.0,2.0
+lookalike-l2,L2,total,stored (old model),15.0,15.0,0.0,15.0,0.0,0.0,0.0,0.0,0.0,15.0
+lookalike-l2,L2,total,rescored (demo model),15.0,15.0,0.0,15.0,0.0,0.0,0.0,0.0,0.0,15.0
+ollama-chat,plain prompts,total,stored live,9.0,9.0,0.0,8.0,0.0,1.0,0.0,0.0,0.0,9.0
+ollama-chat,plain prompts,partial,stored live,2.0,2.0,0.0,2.0,0.0,0.0,0.0,0.0,0.0,2.0
+ollama-chat,plain prompts,total,lifetime,9.0,9.0,0.0,8.0,0.0,1.0,0.0,0.0,0.0,9.0
+ollama-chat,plain prompts,partial,lifetime,2.0,2.0,0.0,2.0,0.0,0.0,0.0,0.0,0.0,2.0
+ollama-chat,plain prompts,total,no solo baseline,n/a,n/a,n/a,n/a,n/a,n/a,n/a,n/a,n/a,n/a
+opencode,OpenCode,total,stored live,5.0,5.0,0.0,5.0,0.0,0.0,0.0,0.0,0.0,5.0
+opencode,OpenCode,partial,stored live,2.0,2.0,0.0,2.0,0.0,0.0,0.0,0.0,0.0,2.0
+opencode,OpenCode,total,lifetime,5.0,5.0,0.0,5.0,0.0,0.0,0.0,0.0,0.0,5.0
+opencode,OpenCode,partial,lifetime,2.0,2.0,0.0,2.0,0.0,0.0,0.0,0.0,0.0,2.0
+opencode,OpenCode,total,no solo baseline,n/a,n/a,n/a,n/a,n/a,n/a,n/a,n/a,n/a,n/a
