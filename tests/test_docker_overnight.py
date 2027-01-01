@@ -166,6 +166,42 @@ def test_archived_cycles_that_miss_checks_do_not_end_the_night(tmp_path, monkeyp
     assert runner.stack_starts == 4
 
 
+def test_brief_docker_and_file_errors_do_not_lose_a_cycle(tmp_path, monkeypatch):
+    runner = FakeRecorder(tmp_path)
+    monkeypatch.setitem(Recorder.finish.__globals__, "version", lambda: namespace["EXPECTED_OLLAMA"])
+    command, failed, moves = runner.command, set(), []
+
+    def flaky(args, **options):
+        kind = next((name for name in ("ps", "config", "volume") if name in args), None)
+        if kind and kind not in failed:
+            failed.add(kind)
+            return subprocess.CompletedProcess(args, 1, "")
+        return command(args, **options)
+
+    rename = Path.rename
+
+    def locked(path, target):
+        if Path(target).name == "cycle-01" and len(moves) < 2:
+            moves.append(path)
+            raise PermissionError("file in use")
+        return rename(path, target)
+
+    runner.command = flaky
+    monkeypatch.setattr(Path, "rename", locked)
+    assert runner.execute() == 0
+    assert failed == {"ps", "config", "volume"} and len(moves) == 2
+    assert runner.results[0]["counted"]
+
+
+def test_existing_recording_volume_still_stops_the_recorder(tmp_path, monkeypatch):
+    runner = FakeRecorder(tmp_path)
+    monkeypatch.setitem(Recorder.finish.__globals__, "version", lambda: namespace["EXPECTED_OLLAMA"])
+    runner.volume_names = lambda: ["anchorgate-demo_recording"]
+    runner.execute()
+    assert runner.stack_starts == 0
+    assert "earlier recording volume" in (runner.folder / "STATUS.md").read_text(encoding="utf-8")
+
+
 def test_stop_request_archives_current_cycle(tmp_path, monkeypatch):
     runner = FakeRecorder(tmp_path, stop_during_slot=True)
     monkeypatch.setitem(Recorder.finish.__globals__, "version", lambda: namespace["EXPECTED_OLLAMA"])

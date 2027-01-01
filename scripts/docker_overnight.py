@@ -378,10 +378,28 @@ class Recorder:
         preflight["model_loaded"] = True
         self.log(f"Preflight: {MODEL} loaded")
 
+    def retry(self, action, attempts: int = 4):
+        """Repeat a read-only Docker query, because one brief failure must not end the night."""
+        for attempt in range(1, attempts + 1):
+            try:
+                return action()
+            except (CycleFailure, ValueError):
+                if attempt == attempts:
+                    raise
+                self.log(f"Docker query failed, attempt {attempt} of {attempts}")
+                self.wait_until(self.clock.time() + 20)
+
+    def volume_names(self) -> list[str]:
+        result = self.command(["docker", "volume", "ls", "--format", "{{.Name}}"], timeout=20, capture=True)
+        if result.returncode:
+            raise CycleFailure("Could not list the Docker volumes")
+        return (result.stdout or "").splitlines()
+
     def assert_stack_idle(self) -> None:
         try:
-            active = self.compose("ps", "-a", "-q", capture=True)
-            config = json.loads(self.compose("config", "--format", "json", capture=True))
+            active = self.retry(lambda: self.compose("ps", "-a", "-q", capture=True))
+            config = self.retry(lambda: json.loads(self.compose("config", "--format", "json", capture=True)))
+            existing = self.retry(self.volume_names)
         except (CycleFailure, ValueError) as exc:
             raise Halt("Could not verify that the demo stack and its volumes are safe to use") from exc
         if active.strip():
@@ -391,12 +409,8 @@ class Recorder:
         if unsafe:
             raise Halt("The demo Compose file contains an additional managed volume")
         recording = (volumes.get("recording") or {}).get("name", "anchorgate-demo_recording")
-        try:
-            existing = self.command(["docker", "volume", "ls", "--format", "{{.Name}}"], timeout=20, capture=True)
-        except CycleFailure as exc:
-            raise Halt("Could not check for an existing recording volume") from exc
-        if existing.returncode or recording in (existing.stdout or "").splitlines():
-            raise Halt("Could not confirm the absence of an earlier recording volume")
+        if recording in existing:
+            raise Halt("An earlier recording volume is present")
 
     def clean_clients(self, devices=tuple(CLIENTS)) -> None:
         for device in devices:
@@ -580,11 +594,15 @@ class Recorder:
         if len(new_archives) != 1:
             raise CycleFailure(f"Docker demo stop created {len(new_archives)} identifiable archives")
         target = self.folder / f"cycle-{cycle:02}"
-        try:
-            new_archives.pop().rename(target)
-        except OSError:
-            raise CycleFailure("Could not move the new archive into this recording") from None
-        return target
+        source = new_archives.pop()
+        for attempt in range(10):
+            try:
+                source.rename(target)
+                return target
+            except OSError:
+                # A virus scan can hold a new file open for a moment.
+                self.clock.sleep(3)
+        raise CycleFailure("Could not move the new archive into this recording")
 
     def recover(self, cycle: int, previous: set[Path]) -> bool:
         self.state(state="recovering")
