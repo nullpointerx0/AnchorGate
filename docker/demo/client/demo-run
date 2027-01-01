@@ -17,8 +17,8 @@ def command(args, role, gateway):
         raise SystemExit("DEMO_GATEWAY is required")
     return [
         "lab-client", "--role", "L" if lookalike else role,
-        "--target-host", gateway, "--run-seconds", seconds,
-        *(["--subtype", role] if lookalike else ["--model", "qwen3:4b"]),
+        "--target-host", gateway, "--model", "qwen3:4b", "--run-seconds", seconds,
+        *(["--subtype", role] if lookalike else []),
     ]
 
 

@@ -16,11 +16,12 @@ COMMAND = runpy.run_path(str(CLIENT / "demo-run"))["command"]
 @pytest.mark.parametrize("role", ["A", "B", "C", "L1", "L2", "L3"])
 def test_demo_run_command(role):
     lookalike = role.startswith("L")
-    tail = ["--subtype", role] if lookalike else ["--model", "qwen3:4b"]
+    # Without --model a look-alike picks its model at random.
+    tail = ["--subtype", role] if lookalike else []
     for args, seconds in (([], "600"), (["30"], "30"), (["3600"], "3600")):
         assert COMMAND(args, role, "172.30.0.2") == [
             "lab-client", "--role", "L" if lookalike else role,
-            "--target-host", "172.30.0.2", "--run-seconds", seconds, *tail,
+            "--target-host", "172.30.0.2", "--model", "qwen3:4b", "--run-seconds", seconds, *tail,
         ]
 
 
