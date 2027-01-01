@@ -19,57 +19,39 @@ There are three threat classes plus benign traffic:
 
 Full context: `docs/PRD.md` and `docs/ARCHITECTURE.md`.
 
-## 1b. This week (5-11 Dec 2026): read docs/WEEK_PLAN.md
+## 1b. Demo and current work
 
-- Mode: **Windows host sensor on one laptop**, not a gateway. Sessions are grouped by client process.
-- Work comes from `prompts/NN_*.md`, one prompt at a time. Do exactly what the prompt asks; do not start the next prompt.
-- Training uses the shared local endpoint (Ollama, 127.0.0.1:11434). Hosted-provider traffic is test-only.
-- External datasets are benign-only and must go through our own pipeline.
-- Finish every task with a report: files changed, `pytest` output, the outputs the prompt asks for, and anything you could not do.
+- The goal for the 5 January 2027 review is the one-laptop Docker demo designed in `docs/DOCKER_DEMO.md`. Its client containers sit behind a gateway container and use Ollama on Windows. Solo and three-laptop modes are fallbacks.
+- Solo mode uses a Windows host sensor and groups sessions by client process. In three-laptop mode, remote devices use a device logger to report connection and process metadata to the Windows sensor.
+- The user assigns work through the orchestrator. See `.ai/board.md`, `.ai/handoff.md` and the git-ignored `.ai/log/<task-id>.md` in the main checkout. `docs/WEEK_PLAN.md` and `prompts/` are historical.
+- Training uses the shared local Ollama endpoint. Hosted-provider traffic is test-only. External datasets are benign-only and must go through our pipeline.
 
 ## 2. Repo map
 
-```
-src/anchorgate/
-  capture.py            raw AF_PACKET capture -> rotating pcaps
-  netsetup.py           Docker-lab gateway NAT/DNAT + client routes (pyroute2)
-  features/tls.py       ClientHello SNI parser
-  features/flows.py     pcap -> packet table -> flow table
-  features/sessions.py  packets -> session feature table (FEATURE_COLUMNS)
-  labeling.py           anchors -> session/flow labels
-  models/baseline.py    starter model bundle (GBM + conformal + isolation forest)
-  models/conformal.py   split conformal prediction
-  detect.py             deploy-time pipeline: pcap -> predictions -> alerts
-  store.py              SQLite (sessions, alerts, processed files)
-  api.py                FastAPI REST API
-  cli.py                `anchorgate` command
-  lab/mock_llm.py       mock LLM / MCP / upload services (TLS)
-  lab/clients.py        benign agent + emulators A/B/C (write anchors)
-  lab/certs.py          throwaway lab CA
-tests/                  pytest, no network or root needed
-scripts/                local_smoke.py (native), docker_smoke.sh (Docker)
-docker-compose.yml      local lab (gateway + mock services + 5 clients)
-docker-compose.pi.yml   Raspberry Pi deployment
-docs/                   all specs; start at docs/README.md
-```
+- `src/anchorgate/` contains Linux capture and routing, the Windows sensor (`run_windows.py`), device connection logging (`device_logger.py`), packet and session features, labeling, models, detection, SQLite storage, the FastAPI dashboard/API and the CLI.
+- `src/anchorgate/lab/` contains the mock services, lab CA, benign client, emulators and NetBird target validation.
+- `scripts/win/` contains solo, three-laptop and Test 2 entry points. `scripts/demo-device.sh` runs Linux devices. See `docs/TEST2.md` for capture and scheduling.
+- `docker-compose.yml` is the mock lab. `docker-compose.pi.yml` is the Pi deployment. `docs/DOCKER_DEMO.md` specifies the one-laptop demo.
+- `explainer/` is the offline explainer served by `scripts/win/explainer.ps1`. Tests are in `tests/`. Start with `docs/README.md` for other specs.
 
 ## 3. Commands
 
-```bash
-pip install -e ".[dev]"                     # dev install (Python 3.10+)
-python -m pytest -q                         # unit tests, must pass before every commit
-sudo python3 scripts/local_smoke.py --minutes 3   # native end-to-end test (Linux, root)
-./scripts/docker_smoke.sh 6                 # Docker end-to-end test
-anchorgate --help                           # all CLI commands (spec: docs/API.md)
+The package requires Python 3.10+. The Windows demo environment and the Docker demo design use Python 3.13.17. Activate the assigned environment and set `PYTHONPATH` to this worktree's `src` before running:
+
+```text
+python -m anchorgate.cli --help
+python -m pytest -q
 ```
+
+On Windows, run `.\scripts\win\demo-solo.ps1` for solo mode. Follow the runbook for three-laptop mode and Test 2. The legacy smoke scripts are `scripts/local_smoke.py` (Linux, requires root) and `scripts/docker_smoke.sh` (requires Docker). Follow the approval rules in `AGENTS.md` before running commands that need restricted actions.
 
 ## 4. How to pick up work
 
-1. Open `docs/TASKS.md`. Pick the lowest-numbered task whose status is `todo` and whose dependencies are `done`, unless a human assigned you one.
-2. Read the docs listed in that task's "Read first" field.
-3. Implement, with tests. Meet every acceptance criterion.
-4. Update the task status in `docs/TASKS.md`, and update any doc your change affects (see section 7).
-5. Keep each change focused on one task. Do not refactor unrelated code.
+1. Read the assignment, its required docs and the shared handoff. Read the task log and branch diff before resuming another agent's work.
+2. Work in your own worktree and branch. Meet the acceptance criteria and update the affected docs. Keep changes focused on the assigned task.
+3. Append each step, commands, results and next action to the assigned log in the main checkout. Keep secrets, tokens, prompts and model replies out of logs.
+4. Commit each step locally. Use `WIP:` while tests fail. Never push. Only the orchestrator edits the board and merges.
+5. Report files changed, test output, commit and outstanding checks.
 
 ## 5. Hard safety rules (never break these)
 
@@ -77,8 +59,10 @@ These come from `docs/EMULATION_AND_ETHICS.md`. If a task seems to need breaking
 
 - **No real malware.** Never download, write or run real malware, exploits or droppers.
 - **Emulators never execute anything.** Received "commands" are logged and discarded.
-- **Emulators only talk to reserved test hosts** (`*.test`, `localhost`) or the team's own accounts, after the ethics checklist is signed. The guard in `lab/clients.py` (`Lab._guard`) enforces the first part; do not weaken it.
-- **No traffic capture of people who have not agreed.** Capture only on the lab network: the Pi hotspot or the Docker lab.
+- **Restrict emulator targets.** `Lab._guard` allows `*.test`, `localhost`, `127.0.0.1`, `::1` or the single explicit gateway accepted by `validate_demo_target`. The demo target is literal IPv4. It may be loopback (`127.0.0.1`) or an RFC1918 address on a directly connected, active non-VPN subnet, excluding the network and broadcast addresses.
+- **NetBird is opt-in for the consenting Test 2 pair.** The gateway must be the single team-owned IPv4 in `100.64.0.0/10` named by `ANCHORGATE_NETBIRD_GATEWAY`, use the active NetBird route, appear in the local peer list and differ from the device's own addresses. Demo gateway requests go to Ollama and the inert sink with proxies and MCP disabled. NetBird also forbids bind and resolve overrides. Do not weaken the guard or its refusal test.
+- **Real-provider emulation requires separate reviewed code and explicit human approval.** Follow the team account, spending limit, provider terms, rate limit, inert content and signed ethics checklist in `docs/EMULATION_AND_ETHICS.md` section 2.2. Only the benign lab role may opt into real hosts today, with `ANCHORGATE_ALLOW_REAL_ENDPOINTS=1`.
+- **Capture only consenting traffic in the lab.** Use the Pi hotspot, isolated Docker lab or consenting Windows demo devices. Opted-in Test 2 capture is limited to TCP 11434/18080 headers for the defined pair and is excluded from training.
 - **No secrets in the repo.** API keys come from environment variables or a git-ignored `.env`. Never print or log them.
 - **No decryption.** Do not add TLS interception or MITM. The whole point is metadata-only detection.
 - **Never commit pcaps, anchors or models** (`data/` is git-ignored).
@@ -103,7 +87,7 @@ A task is done only when all of these hold:
 - [ ] New or changed columns or features are in `docs/DATA_SPEC.md`.
 - [ ] New or changed models or metrics are in `docs/ML_SPEC.md` / `docs/EVALUATION.md`.
 - [ ] Significant design choices are recorded in `docs/DECISIONS.md`.
-- [ ] The task's status is updated in `docs/TASKS.md`.
+- [ ] The task log records results and the orchestrator updates `.ai/board.md`.
 
 ## 8. Things that are easy to get wrong
 
