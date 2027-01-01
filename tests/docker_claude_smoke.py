@@ -95,6 +95,28 @@ def ollama_check() -> None:
            "import json,urllib.request; assert json.load(urllib.request.urlopen('http://172.30.0.2:11434/api/version', timeout=2))['version']; print('PASS local Ollama via gateway')")
 
 
+# The mock relay runs as "python /test.py <lab> <host>"; the supervisor as "python /test.py gateway".
+KILL_RELAY = """
+import glob, os, signal
+for path in glob.glob('/proc/[0-9]*/cmdline'):
+    argv = open(path, 'rb').read().split(b'\\0')
+    if argv[1:2] == [b'/test.py'] and argv[2] != b'gateway':
+        os.kill(int(path.split('/')[2]), signal.SIGKILL)
+"""
+
+
+def relay_exit_check() -> None:
+    docker("exec", "gateway", "python", "-c", KILL_RELAY)
+    wait_for(lambda: "claude-gateway exited unexpectedly" in docker("logs", "gateway", quiet=True), "relay exit log")
+    time.sleep(2)
+    assert docker("inspect", "--format", "{{.State.Running}}", "gateway", quiet=True) == "true"
+    docker("exec", "gateway", "python", "/app/gateway.py", "--healthcheck")
+    assert api("status")["model_loaded"]
+    ollama_check()
+    assert docker("logs", "gateway", quiet=True).count("claude-gateway exited unexpectedly") == 1
+    print("PASS relay exit logged once; gateway, Ollama path and dashboard keep running", flush=True)
+
+
 def main() -> None:
     existing = docker("ps", "-aq", "--filter", "label=com.docker.compose.project=anchorgate-demo", quiet=True)
     if existing:
@@ -150,7 +172,12 @@ def main() -> None:
                  "upstream loss closing both aliases")
         blocked(CLAUDE_CLIENT, *aliases)
         print("PASS refresh closes both HTTPS aliases after upstream loss", flush=True)
+        relay_exit_check()
         archive(mock, output / "archive")
+        recorded = json.loads((output / "archive" / "run.json").read_text(encoding="utf-8"))
+        assert (recorded["exit_status"], recorded["claude_gateway_exit_status"]) == (0, -9)
+        assert recorded["ollama_version_start"] and recorded["ollama_version_stop"]
+        print("PASS clean archive after relay exit; run.json records it", flush=True)
         docker(*mock, "down", "--volumes")
         docker("volume", "inspect", volume, quiet=True)
 

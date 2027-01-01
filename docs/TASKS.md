@@ -19,7 +19,7 @@ Stage M (26 Dec 2026): M1 attribution setting, M2 NetBird peer, M4 explainer sit
 
 One-laptop Docker demo gateway (T3): **done**. The gateway image, lab isolation, header-only capture and recording shutdown were checked on Docker Desktop. The complete six-client run remains part of the separate feasibility work.
 
-Claude Code Docker override (T7): **done for mocks**. Both gateway aliases, device attribution, payload checks, offline start and persistent login volume were exercised locally. The account sign-in and launcher integration are separate steps.
+Claude Code Docker override (T7): **done for mocks**, with the `-ClaudeCode` launcher switch. Both gateway aliases, device attribution, payload checks, offline start, relay exit and the persistent login volume were exercised locally, plus one launcher start and stop without a login. The account sign-in is the remaining step.
 
 Sprint P3 prompt 04: **doing** — collection robustness and overnight settings implemented; the 30-minute collection and 10-minute live exit checks still require human verification. Prompt 05 remains draft.
 
