@@ -149,6 +149,20 @@ anchorgate detect  --pcap-dir data/pcap --model data/models/baseline.joblib --db
 anchorgate serve   --db data/anchorgate.db --model data/models/baseline.joblib --pcap-dir data/pcap
 ```
 
+### Docker overnight runner
+
+`scripts/win/docker-overnight.ps1 start|dryrun|status|stop|check` wraps `scripts/docker_overnight.py`.
+
+| Option | Purpose |
+|---|---|
+| `-DataRoot` / `--data-root` | Data directory containing `models/`. Defaults to the main checkout's `data/` directory. |
+| `-HardEnd` / `--hard-end` | Deadline for `start` or `dryrun`, with an ISO 8601 UTC offset. |
+| `-Seed` / `--seed` | Reproduce the cycle order and prompt or task selection. |
+| `-Folder` / `--folder` | Finished recording to verify with `check`. Defaults to the most recent worker's folder. |
+| `-Python` | Override the Windows virtual environment interpreter. |
+
+`anchorgate.docker_recording.load_cycle(cycle_dir, runs=None, attribution="legacy", window_s=60.0)` returns a `Cycle` containing the archive path, its run rows, attributed packets and labelled sessions. `sessions_from_packets(cycle, packets, window_s=60.0)` rebuilds the same session columns after a packet-size edit. Sessions include `client`, `label`, `label_source`, `subtype`, `cycle`, `run_id` and the Boolean `full_window`. Unlabelled rows have empty `label` and `label_source`. A legacy replay mismatch issues a warning. Older standalone feasibility archives recover emulator intervals from the database and benign intervals from packet activity.
+
 ---
 
 ## 3. External REST API
@@ -323,6 +337,10 @@ To include HTTPS observations, set `ANCHORGATE_EXTRA_DEVICE_GATEWAYS` to the sam
 `anchorgate lab-client --role A --target-host <gateway-ip>` uses the selected gateway for Ollama and sink. LAN demo targets use literal RFC1918 IPv4 addresses on a directly connected non-VPN subnet. Proxy and MCP settings are ignored or refused in explicit gateway modes. Anchors include hostname, PID and model.
 
 `ANCHORGATE_DEMO_MODEL` overrides the default model path for serve and the Windows demo recording and preflight scripts; an explicit serve `--model` takes precedence.
+
+`scripts/win/ollama-hold.ps1 on [-Lan] [-Force]` checks the installed version and starts a detached server on loopback or the LAN. `status` reports the current setup. `off [-Force]` restores the tray app. `-Force` permits a restart with established connections.
+
+`scripts/win/docker-demo.ps1 start|status|stop [-Recording]` adds the `recording` Compose profile when requested. Pass the flag to all three actions for a run that includes `lookalike-l1` and `lookalike-l3`. Docker stores `ollama_version_start` and `ollama_version_stop` in `run.json`. Windows solo, LAN and Test 2 store `ollama_version` in `<database>.ollama.json`, with Test 2 also including it in `summary.json`. Failed version reads are JSON `null`.
 
 ### Test 2 NetBird mode
 

@@ -3,9 +3,11 @@ from __future__ import annotations
 import json
 import os
 import shutil
+import signal
 import socket
 import struct
 import subprocess
+import runpy
 from pathlib import Path
 
 import pytest
@@ -19,6 +21,55 @@ from conftest import _frame
 CLIENT = "172.30.0.11"
 GATEWAY = netsetup.DEMO_GATEWAY
 MARKER = b"DEMO_HEADER_TEST_PAYLOAD"
+ROOT = Path(__file__).resolve().parents[1]
+
+
+@pytest.mark.parametrize(("versions", "expected"), [
+    ([{"version": "0.40.26"}, {"version": "0.40.27"}], ("0.40.26", "0.40.27")),
+    ([ConnectionRefusedError(), {"version": "0.40.26"}], (None, "0.40.26")),
+    ([{"version": "0.40.26"}, ValueError("invalid JSON")], ("0.40.26", None)),
+])
+def test_recording_ollama_versions(tmp_path, monkeypatch, caplog, versions, expected):
+    run = runpy.run_path(str(ROOT / "docker/demo/gateway/gateway.py"))["run"]
+    scope = run.__globals__
+    model = tmp_path / "model.joblib"
+    model.touch()
+    stop_handlers = {}
+    replies = iter(versions)
+    result_order = []
+
+    def get_json(url):
+        assert url == f"http://{GATEWAY}:11434/api/version"
+        result_order.append("version")
+        reply = next(replies)
+        if isinstance(reply, Exception):
+            raise reply
+        return reply
+
+    def shutdown(*_):
+        result_order.append("shutdown")
+        return True
+
+    def wait_ready(name, *_):
+        if name == "capture":
+            stop_handlers[signal.SIGTERM]()
+            return False
+        return True
+
+    monkeypatch.setattr(signal, "signal", stop_handlers.__setitem__)
+    for key, value in {
+        "DATA": tmp_path, "PCAPS": tmp_path / "pcap", "PROCLOG": tmp_path / "proclog",
+        "CAPTURE_PID": tmp_path / "capture.pid", "MODEL": model,
+        "_get_json": get_json, "setup_demo_gateway": lambda: ("lab", "192.168.65.254"),
+        "_launch": lambda *_args, **_kwargs: object(), "_wait_ready": wait_ready,
+        "_require_running": lambda _: None, "_shutdown": shutdown,
+    }.items():
+        monkeypatch.setitem(scope, key, value)
+    assert run() == 0
+    metadata = json.loads((tmp_path / "run.json").read_text())
+    assert (metadata["ollama_version_start"], metadata["ollama_version_stop"]) == expected
+    assert result_order == ["version", "shutdown", "version"]
+    assert ("Ollama version changed" in caplog.text) == all(expected)
 
 
 def frame_with_options() -> bytes:
@@ -180,12 +231,14 @@ def test_firewall_reapply_keeps_single_nat_hook_and_docker_rules(monkeypatch):
     assert {rule[0] for rule in inserted} == {"PREROUTING", "OUTPUT", "POSTROUTING"}
 
 
-def test_compose_isolation_and_client_contract():
+@pytest.mark.parametrize("recording", [False, True])
+def test_compose_isolation_and_client_contract(recording):
     if not shutil.which("docker"):
         pytest.skip("docker compose config is unavailable")
     compose = Path(__file__).resolve().parents[1] / "docker-compose.demo.yml"
     result = subprocess.run(
-        ["docker", "compose", "-f", str(compose), "config", "--format", "json"],
+        ["docker", "compose", "-f", str(compose),
+         *(["--profile", "recording"] if recording else []), "config", "--format", "json"],
         capture_output=True, text=True, timeout=10,
         env={**os.environ, "ANCHORGATE_ATTRIBUTION": "both", "ANCHORGATE_DEMO_MODEL_FILE": ""},
     )
@@ -217,8 +270,12 @@ def test_compose_isolation_and_client_contract():
     assert Path(model["source"]).name == "stage-i-hosted-candidate.joblib"
     client_roles = {"opencode": "", "ollama-chat": "", "emulator-a": "A",
                     "emulator-b": "B", "emulator-c": "C", "lookalike-l2": "L2"}
+    ips = dict(zip(client_roles, range(11, 17)))
+    if recording:
+        client_roles.update({"lookalike-l1": "L1", "lookalike-l3": "L3"})
+        ips.update({"lookalike-l1": 18, "lookalike-l3": 19})
     assert set(services) == {"gateway", *client_roles}
-    for ip_end, (name, role) in enumerate(client_roles.items(), 11):
+    for name, role in client_roles.items():
         client = services[name]
         assert not client.get("ports") and not client.get("volumes")
         assert client["container_name"] == client["hostname"] == name
@@ -230,7 +287,8 @@ def test_compose_isolation_and_client_contract():
         assert client["depends_on"]["gateway"]["condition"] == "service_healthy"
         assert client["image"] == "anchorgate-demo-client"
         assert client["build"]["dockerfile"] == "docker/demo/client/Dockerfile"
-        assert client["networks"] == {"lab": {"ipv4_address": f"172.30.0.{ip_end}"}}
+        assert client["networks"] == {"lab": {"ipv4_address": f"172.30.0.{ips[name]}"}}
+        assert client.get("profiles", []) == (["recording"] if ips[name] >= 18 else [])
         assert client["environment"] == {
             "DEMO_ROLE": role, "DEMO_GATEWAY": GATEWAY,
             "OLLAMA_HOST": f"http://{GATEWAY}:11434", "ANCHORGATE_ATTRIBUTION": "both",

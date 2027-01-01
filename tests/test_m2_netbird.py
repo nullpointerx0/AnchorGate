@@ -469,6 +469,9 @@ def test_netbird_start_without_browser_and_check_use_run_directory(tmp_path):
 
     model = tmp_path / "demo.joblib"
     joblib.dump(dict(clf=None, iforest=None, qhat=None, features=[]), model)
+    pin = tmp_path / "docker/demo/ollama-version.txt"
+    pin.parent.mkdir(parents=True)
+    shutil.copyfile(ROOT / "docker/demo/ollama-version.txt", pin)
     commands = "param($Python,$Model)\n" + _ROUTE_MOCKS + r"""
 'function Assert-NetBirdFirewall($Adapter) {}' | Set-Content "$PSScriptRoot/netbird-firewall.ps1"
 $env:ANCHORGATE_DEMO_MODEL=$Model
@@ -477,6 +480,7 @@ function Invoke-RestMethod {
     param($Uri,$Method,$ContentType,$Body,$TimeoutSec,$Proxy)
     if ($Uri -notmatch '^http://127\.0\.0\.1:') { throw "Unexpected endpoint $Uri" }
     if ($Uri.EndsWith('/generate')) { return @{done=$true;response='OK'} }
+    if ($Uri.EndsWith('/version')) { return @{version='0.40.26'} }
     if ($Uri.EndsWith('/status')) { return @{model_loaded=$true;model_version='mock'} }
     return @{models=@(@{name='qwen3:4b'},@{name='qwen3:8b'})}
 }
@@ -492,7 +496,7 @@ function Start-Process {
     $global:demoMockCalls+=@{args=$ArgumentList; out=$RedirectStandardOutput}
     [pscustomobject]@{Id=$global:demoMockCalls.Count;StartTime=(Get-Date)}
 }
-function Get-Process { [CmdletBinding()]param($Id); [pscustomobject]@{Id=$Id} }
+function Get-Process { [CmdletBinding()]param($Id,$Name); if (-not $Name) { [pscustomobject]@{Id=$Id} } }
 function Start-Sleep { param($Seconds) }
 function Get-PSDrive { param($Name); [pscustomobject]@{Free=100GB} }
 function Get-CimInstance {
@@ -508,7 +512,7 @@ Set-Content 'src/anchorgate/static/fonts/GeistMono.ttf' 'stub'
 & "$PSScriptRoot/demo-check.ps1" -PeerIP '100.100.10.2' -Python $Python
 Write-Host (ConvertTo-Json -InputObject $global:demoMockCalls -Depth 5 -Compress)
 """
-    result = _run_mock_powershell(tmp_path, ["demo-start.ps1", "demo-check.ps1", "subnet.ps1"],
+    result = _run_mock_powershell(tmp_path, ["demo-start.ps1", "demo-check.ps1", "subnet.ps1", "ollama-demo.ps1"],
                                   commands, sys.executable, str(model))
     calls, = [json.loads(line) for line in result.splitlines() if line.startswith("[{")]
     assert len(calls) == 4
@@ -521,5 +525,8 @@ Write-Host (ConvertTo-Json -InputObject $global:demoMockCalls -Depth 5 -Compress
     assert run.parent.name == summary["collection"] == "test2-netbird"
     assert summary["never_train"] is True and summary["peer_ip"] == PEER
     assert Path(state["database"]).parent == run
+    assert state["ollama_version"] == summary["ollama_version"] == "0.40.26"
+    version_file = Path(state["database"] + ".ollama.json")
+    assert json.loads(version_file.read_text(encoding="utf-8-sig")) == {"ollama_version": "0.40.26"}
     assert all(Path(call["out"]).parent == run for call in calls)
     assert "OKNetBirdcapture" in "".join(result.split())

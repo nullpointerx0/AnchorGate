@@ -2,7 +2,7 @@
 
 Status: parts marked **F** are built and tested (`results/docker-demo/FEASIBILITY.md`, 1 January 2027). Everything else waits for the user's go.
 
-Containers stand in for the client laptops. One gateway container sits between them and everything else. Solo mode (`demo-solo.ps1`) and the three-laptop mode (`demo-start.ps1`) are unchanged and remain the fallbacks.
+Containers stand in for the client laptops. One gateway container sits between them and everything else. Solo mode (`demo-solo.ps1`) and the three-laptop mode (`demo-start.ps1`) remain available as fallbacks.
 
 ```
  lab network 172.30.0.0/24 (internal, IPv4 only)          wan bridge        Windows
@@ -24,10 +24,10 @@ Containers stand in for the client laptops. One gateway container sits between t
 | Compose file, project | `docker-compose.demo.yml`, `anchorgate-demo` (the older mock lab `docker-compose.yml` is untouched) |
 | Lab network | `172.30.0.0/24`, `internal: true`, IPv6 off, no bridge address for the host |
 | Gateway on the lab | `172.30.0.2`: 11434 (Ollama, by DNAT), 18080 (sink), 8080 (device log and time) |
-| Service, container and device name | the names in the diagram; `hostname:` sets the dashboard name |
+| Service, container and device name | the names in the diagram, plus `lookalike-l1` at `172.30.0.18` and `lookalike-l3` at `172.30.0.19` in the `recording` profile |
 | Base | `python:3.13.17-slim-bookworm` with the exact package versions of the laptop's `.venv`, because the model bundle is a pickle |
 | Model bundle | `data/models/stage-i-hosted-candidate.joblib`, one file, mounted read-only in the gateway |
-| Recording | named volume `/data` in the gateway: `demo-<time>.sqlite`, `pcap/`, `proclog/` (empty), logs |
+| Recording | gateway volume `/data` contains `demo-<time>.sqlite`, `pcap/`, `proclog/` (empty), logs and `run.json` |
 | Kept copy | after stop, copied to a new folder `data/docker-demo/<run-id>/` |
 
 ## Decisions
@@ -57,6 +57,21 @@ Containers stand in for the client laptops. One gateway container sits between t
 Ollama stays on Windows. Docker Desktop forwards `host.docker.internal` to the Windows host through its own process. Checked on 1 January 2027: a container read `/api/version` with no firewall change. The `Block-Ollama-LAN` rule stays as it is.
 
 Docker Desktop ends the client's TCP connection and opens a new one on Windows. It can merge or split the streamed reply, so packet counts and burst timing may differ from the solo recording. The feasibility test measures this.
+
+The expected server version through the 5 January review is in `docker/demo/ollama-version.txt`. Use `./scripts/win/ollama-hold.ps1 status` to check the running version, listener, tray and models. The normal Docker demo uses the loopback hold. The Docker start command warns if the version differs or the tray app is running and can update Ollama.
+
+`run.json` records `ollama_version_start` and `ollama_version_stop` from the Windows server. A failed read is saved as JSON `null`. The gateway logs a warning when both versions are known and differ.
+
+## Recording profile
+
+Use `./scripts/win/docker-demo.ps1 start -Recording` to include the two additional benign look-alike services. Use `-Recording` with `status` and `stop` so the script reports their session counts and archives their anchors and device logs. The default profile starts six clients.
+
+```powershell
+docker exec -it lookalike-l1 demo-run 600
+docker exec -it lookalike-l3 demo-run 600
+```
+
+L1, L2 and L3 use their own default lab-client settings, including model selection. Have both `qwen3:4b` and `qwen3:8b` installed when running them.
 
 ## Claude Code (after feasibility)
 
@@ -105,3 +120,23 @@ Images are built beforehand. Ollama, the gateway, the dashboard and all clients 
 - Solo has named sessions for A (16), B (15) and L2 (15). It has none for C, OpenCode or plain prompts.
 - Solo ran A, B and L2 together. The feasibility test runs one client at a time, so Ollama answers faster.
 - Solo sampled program names every 0.25 s on Windows. A device logger samples every 1 s, so it misses more of B's short uploads. This is the same as in the three-laptop mode.
+
+## Overnight recording
+
+Run these commands from a checkout with the recording profile. Build the demo images beforehand and leave Ollama 0.40.26 serving `qwen3:4b`. The laptop needs at least 20 GB of free space. Start with the demo stack down and use a laptop on mains power.
+
+```powershell
+.\scripts\win\docker-overnight.ps1 dryrun
+.\scripts\win\docker-overnight.ps1 status
+.\scripts\win\docker-overnight.ps1 check -Folder '<path to the finished dryrun folder>'
+.\scripts\win\docker-overnight.ps1 start
+.\scripts\win\docker-overnight.ps1 stop
+```
+
+The dry run takes about 15 minutes. The full run schedules six cycles of eight ten-minute client slots, plus startup, pauses and archiving. The worker runs detached and requests that Windows stay awake. Use `-HardEnd` with an ISO 8601 timestamp and UTC offset to set the deadline. The default is nine hours after launch, or 30 minutes for a dry run. The worker skips cycles that cannot fit. `stop` interrupts the current client and asks the worker to archive the current cycle.
+
+The worker writes to `<DataRoot>/docker-demo/overnight-<UTC stamp>/` or `dryrun-<UTC stamp>/`. `plan.json` records the fixed seed and the client order. `runs.jsonl` records slot outcomes, prompt and task IDs, and the label check for each completed run. `cycles.json` records cycle verification. `status.json` tracks progress and `STATUS.md` summarizes the outcome. Failed stack operations preserve available evidence in `cycle-NN-failed`. Dry runs carry the `never_train` marker.
+
+Each cycle records both attribution samplers and uses legacy attribution for live verdicts. Offline replay compares the legacy session metadata and packet timelines with the archive. The labeler uses overlapping device anchors, whole-window `python3` run matches with a five-second end grace, and device and program matches for OpenCode and plain prompts. It includes sessions during the run whose label is empty. A counted cycle needs a verified archive and at least six successful runs with the expected label. The `check` command requires a clean result for all eight clients per planned cycle, checks header-only captures and scans stored files for built-in prompts or tasks.
+
+The overnight command uses `docker-compose.demo.yml` with the `recording` profile. The separate Claude Compose file and login volume are outside its scope. The runner refuses to begin when the demo project already has containers or an earlier recording volume.

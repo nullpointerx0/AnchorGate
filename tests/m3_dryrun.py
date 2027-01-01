@@ -30,6 +30,7 @@ function Find-NetBirdDemoAdapter($PeerIP,$InterfaceAlias) {{
 function Invoke-RestMethod {{
     param([Parameter(Position=0)]$Uri,$Method,$ContentType,$Body,$TimeoutSec,$Proxy)
     if ($Uri -match 'generate') {{ return [pscustomobject]@{{done=$true}} }}
+    if ($Uri -match '/api/version') {{ return [pscustomobject]@{{version='0.40.26'}} }}
     if ($Uri -match '/api/status|/api/v1/status') {{ return [pscustomobject]@{{model_loaded=$true}} }}
     [pscustomobject]@{{ models=@([pscustomobject]@{{name='qwen3:4b'}}) }}
 }}
@@ -151,8 +152,11 @@ else:
 def build_root(root: Path) -> None:
     win = root / 'scripts/win'
     win.mkdir(parents=True)
-    for name in ('demo-start.ps1', 'demo-stop.ps1'):
+    for name in ('demo-start.ps1', 'demo-stop.ps1', 'ollama-demo.ps1'):
         shutil.copyfile(REPO / 'scripts/win' / name, win / name)
+    pin = root / 'docker/demo/ollama-version.txt'
+    pin.parent.mkdir(parents=True)
+    shutil.copyfile(REPO / 'docker/demo/ollama-version.txt', pin)
     (win / 'netbird-demo.ps1').write_text(FAKE_NETBIRD, encoding='utf-8')
     (win / 'netbird-firewall.ps1').write_text('function Assert-NetBirdFirewall($Adapter) {}', encoding='utf-8')
     (win / 'capture.ps1').write_text(FAKE_CAPTURE, encoding='utf-8')

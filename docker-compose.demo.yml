@@ -109,6 +109,22 @@ services:
     environment: {<<: *client-env, DEMO_ROLE: L2}
     networks: {lab: {ipv4_address: 172.30.0.16}}
 
+  lookalike-l1:
+    <<: *client
+    hostname: lookalike-l1
+    container_name: lookalike-l1
+    profiles: [recording]
+    environment: {<<: *client-env, DEMO_ROLE: L1}
+    networks: {lab: {ipv4_address: 172.30.0.18}}
+
+  lookalike-l3:
+    <<: *client
+    hostname: lookalike-l3
+    container_name: lookalike-l3
+    profiles: [recording]
+    environment: {<<: *client-env, DEMO_ROLE: L3}
+    networks: {lab: {ipv4_address: 172.30.0.19}}
+
 networks:
   lab:
     internal: true

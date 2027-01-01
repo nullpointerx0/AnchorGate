@@ -1,3 +1,4 @@
+import os
 from pathlib import Path
 import shutil
 import subprocess
@@ -12,7 +13,7 @@ def test_windows_demo_scripts_parse():
     if not ps:
         pytest.skip('PowerShell unavailable')
     script = r"""$errorsFound=$false
-Get-ChildItem scripts/win/demo-*.ps1,scripts/win/setup-device.ps1,scripts/win/device-check.ps1 | ForEach-Object {
+Get-ChildItem scripts/win/demo-*.ps1,scripts/win/ollama-*.ps1,scripts/win/setup-device.ps1,scripts/win/device-check.ps1 | ForEach-Object {
     $tokens=$null; $parseErrors=$null
     [void][System.Management.Automation.Language.Parser]::ParseFile($_.FullName,[ref]$tokens,[ref]$parseErrors)
     if ($parseErrors) { $errorsFound=$true; $parseErrors | ForEach-Object { Write-Host $_ } }
@@ -96,6 +97,152 @@ Write-Host 'Expected failures handled'
         'ps', 'generate qwen3:8b', 'generate qwen3:4b 30m', 'ps'] * 2
     assert 'loaded before checks = False' in result.stdout
     assert result.stdout.count('loaded after checks = True') == 2
+
+
+@pytest.mark.parametrize("shell", ["powershell", "pwsh"])
+def test_ollama_hold_with_fake_processes(tmp_path, shell):
+    ps = shutil.which(shell)
+    if not ps or os.name != "nt":
+        pytest.skip("Windows PowerShell environment unavailable")
+    work = tmp_path / "scripts/win"
+    work.mkdir(parents=True)
+    for name in ("ollama-demo.ps1", "ollama-hold.ps1"):
+        shutil.copyfile(ROOT / "scripts/win" / name, work / name)
+    pin = tmp_path / "docker/demo/ollama-version.txt"
+    pin.parent.mkdir(parents=True)
+    shutil.copyfile(ROOT / "docker/demo/ollama-version.txt", pin)
+    appdata = tmp_path / "Roaming App Data"
+    shortcut = appdata / "Microsoft/Windows/Start Menu/Programs/Startup/Ollama.lnk"
+    shortcut.parent.mkdir(parents=True)
+    shortcut.write_bytes(b"fake shortcut")
+    localappdata = tmp_path / "Local App Data"
+    install = localappdata / "Programs/Ollama"
+    install.mkdir(parents=True)
+    for name in ("ollama.exe", "ollama app.exe"):
+        (install / name).touch()
+    script = r"""
+$ErrorActionPreference='Stop'
+$global:installed='0.40.26'
+$global:tray=$true
+$global:serve=$true
+$global:busy=$true
+$global:binding='127.0.0.1'
+$global:parentId=20
+$global:stamp=Get-Date
+$global:launches=0
+$exePath=Join-Path $env:LOCALAPPDATA 'Programs/Ollama/ollama.exe'
+$trayPath=Join-Path $env:LOCALAPPDATA 'Programs/Ollama/ollama app.exe'
+$startupPath=Join-Path $env:APPDATA 'Microsoft/Windows/Start Menu/Programs/Startup/Ollama.lnk'
+$heldPath=Join-Path $env:LOCALAPPDATA 'Ollama/startup-held/Ollama.lnk'
+$env:OLLAMA_HOST='existing-host-value'
+function fake-ollama {
+    if ($args[0] -ne '--version' -or $env:OLLAMA_HOST -ne 'http://127.0.0.1:0') { throw 'Unexpected CLI invocation' }
+    $global:LASTEXITCODE=0
+    "Warning: client version is $global:installed"
+}
+Set-Alias -Name $exePath -Value fake-ollama
+function Get-CimInstance($Class,$Filter) {
+    if ($Class -ne 'Win32_Process') { throw 'Unexpected WMI query' }
+    if ($global:tray) {
+        [pscustomobject]@{Name='ollama app.exe'; ExecutablePath=$trayPath; ProcessId=1; CreationDate=$global:stamp}
+    }
+    if ($global:serve) {
+        [pscustomobject]@{Name='ollama.exe'; ExecutablePath=$exePath; ProcessId=2; CommandLine="`"$exePath`" serve";
+            CreationDate=$global:stamp; ParentProcessId=$global:parentId}
+    }
+}
+function Get-Process {
+    [CmdletBinding()]param($Id,$Name)
+    if (($Id -eq 1 -or $Name -eq 'ollama app') -and $global:tray) {
+        [pscustomobject]@{Id=1;Path=$trayPath;StartTime=$global:stamp}
+    }
+    if ($Id -eq 2 -and $global:serve) {
+        [pscustomobject]@{Id=2;Path=$exePath;StartTime=$global:stamp}
+    }
+}
+function Get-NetTCPConnection {
+    [CmdletBinding()]param()
+    if ($global:serve) {
+        [pscustomobject]@{OwningProcess=2;State='Listen';LocalPort=11434;LocalAddress=$global:binding}
+        if ($global:busy) { [pscustomobject]@{OwningProcess=2;State='Established';LocalPort=11434} }
+    }
+}
+function Invoke-RestMethod($Uri,$TimeoutSec,$Proxy) {
+    if (-not $global:serve) { throw 'server is stopped' }
+    if ($Uri.EndsWith('/version')) { return @{version=$global:installed} }
+    if ($Uri.EndsWith('/ps')) { return @{models=@(@{name='qwen3:4b'})} }
+    throw 'Unexpected API call'
+}
+function Stop-Process($InputObject) {
+    if ($InputObject.Id -eq 1) { $global:tray=$false }
+    elseif ($InputObject.Id -eq 2) { $global:serve=$false }
+    else { throw 'Unexpected process stop' }
+}
+function Wait-Process { [CmdletBinding()]param($InputObject,$Timeout) }
+function New-CimInstance { param($ClassName,[switch]$ClientOnly,$Property); return $Property }
+function Invoke-CimMethod($ClassName,$MethodName,$Arguments) {
+    if ($global:tray -or $global:serve) { throw 'Restart attempted with an existing process' }
+    if ($ClassName -ne 'Win32_Process' -or $MethodName -ne 'Create' -or
+        $Arguments.ProcessStartupInformation.ShowWindow -ne 0) { throw 'Not a hidden detached launch' }
+    $encoded=($Arguments.CommandLine -split ' ')[-1]
+    $command=[Text.Encoding]::Unicode.GetString([Convert]::FromBase64String($encoded))
+    if ($command -notmatch '\$env:OLLAMA_HOST=''([^'']+):11434''; .+ serve \*> ') { throw 'Bad launch command' }
+    $global:binding=$Matches[1]
+    if ($command -notlike '*server-held.log*') { throw 'Missing held server log' }
+    $global:parentId=21
+    $global:launches++
+    $global:serve=$true
+    $global:busy=$false
+    @{ReturnValue=0; ProcessId=21}
+}
+function Start-Sleep { throw 'Stub server did not become ready' }
+function Start-Process($FilePath) {
+    if ($FilePath -ne $trayPath -or $global:serve -or -not (Test-Path $startupPath)) { throw 'Invalid tray restart' }
+    $global:tray=$true
+}
+function Assert-Refused($Action,$Message,[switch]$Lan) {
+    try {
+        & "$PSScriptRoot/ollama-hold.ps1" $Action -Lan:$Lan
+        throw 'Expected an Ollama hold error'
+    } catch {
+        if ($_.Exception.Message -notlike "*$Message*") { throw }
+    }
+}
+$global:installed='0.40.27'
+Assert-Refused on 'does not match expected'
+$global:installed='0.40.26'
+Assert-Refused on 'established client connections'
+if (-not $global:tray -or -not (Test-Path $startupPath)) { throw 'Changed state on refusal' }
+
+& "$PSScriptRoot/ollama-hold.ps1" on -Force
+if ($global:binding -ne '127.0.0.1' -or $global:tray -or (Test-Path $startupPath)) { throw 'Failed to hold on loopback' }
+& "$PSScriptRoot/ollama-hold.ps1" on
+if ($global:launches -ne 1) { throw 'Repeated hold restarted the server' }
+Set-Content -LiteralPath $startupPath 'different shortcut'
+Assert-Refused on 'Both Ollama shortcuts exist'
+if ((Get-Content -Raw -LiteralPath $heldPath) -ne 'fake shortcut') { throw 'Held shortcut was overwritten' }
+Remove-Item -LiteralPath $startupPath
+& "$PSScriptRoot/ollama-hold.ps1" on -Lan
+if ($global:binding -ne '0.0.0.0' -or $global:launches -ne 2) { throw 'LAN listener missing' }
+if ($env:OLLAMA_HOST -ne 'existing-host-value') { throw 'Parent environment changed' }
+& "$PSScriptRoot/ollama-hold.ps1" status
+$global:busy=$true
+Assert-Refused off 'established client connections'
+& "$PSScriptRoot/ollama-hold.ps1" off -Force
+& "$PSScriptRoot/ollama-hold.ps1" off
+if (-not $global:tray -or $global:serve -or (Test-Path $heldPath)) { throw 'Failed to restore the tray app' }
+"""
+    script_path = work / "fake-hold.ps1"
+    script_path.write_text(script, encoding="utf-8")
+    result = subprocess.run(
+        [ps, "-NoProfile", "-NonInteractive", "-File", str(script_path)],
+        cwd=tmp_path, capture_output=True, text=True, timeout=20,
+        env={**os.environ, "APPDATA": str(appdata), "LOCALAPPDATA": str(localappdata)},
+    )
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert "Existing firewall rules still decide who can connect" in result.stdout
+    assert "qwen3:4b" in result.stdout
+    assert shortcut.read_bytes() == b"fake shortcut"
 
 
 def test_dashboard_without_remote_devices(tmp_path):

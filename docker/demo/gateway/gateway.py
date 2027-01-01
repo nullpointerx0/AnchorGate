@@ -16,6 +16,7 @@ import urllib.request
 from collections.abc import Callable
 from contextlib import closing
 from datetime import datetime, timezone
+from http.client import HTTPException
 from importlib.metadata import version
 from pathlib import Path
 
@@ -45,6 +46,17 @@ def _get_json(url: str) -> dict:
 
 def _serve_status() -> dict:
     return _get_json(f"{API}/api/v1/status")
+
+
+def _ollama_version() -> str | None:
+    try:
+        reply = _get_json(f"{OLLAMA}/api/version")
+    except (OSError, ValueError, HTTPException):
+        return None
+    value = reply.get("version") if isinstance(reply, dict) else None
+    if isinstance(value, str):
+        return value.strip() or None
+    return None
 
 
 def healthcheck() -> None:
@@ -210,6 +222,8 @@ def run() -> int:
         "ended_at": None,
         "database": db.name,
         "host_ipv4": None,
+        "ollama_version_start": None,
+        "ollama_version_stop": None,
         "attribution": os.environ.get("ANCHORGATE_ATTRIBUTION", "legacy"),
         "versions": {
             "anchorgate": __version__,
@@ -227,6 +241,7 @@ def run() -> int:
     result = 0
     try:
         lab, record["host_ipv4"] = setup_demo_gateway()
+        record["ollama_version_start"] = _ollama_version()
         https_gateways = extra_device_gateways()
         if https_gateways:
             if https_gateways != DEMO_CLAUDE_HOSTS.keys():
@@ -270,6 +285,11 @@ def run() -> int:
     finally:
         if not _shutdown(children, db, previous):
             result = 1
+        if record["host_ipv4"] is not None:
+            record["ollama_version_stop"] = _ollama_version()
+        before, after = record["ollama_version_start"], record["ollama_version_stop"]
+        if before and after and before != after:
+            LOG.warning("[gateway] Ollama version changed during recording (%s to %s)", before, after)
         record.update(ended_at=datetime.now(timezone.utc).isoformat(), exit_status=result)
         _write_metadata(record)
     return result

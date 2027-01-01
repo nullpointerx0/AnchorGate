@@ -80,7 +80,7 @@ Sessions from one run are not independent. Counts are given with the number of r
 
 ## Changes
 
-1 January 2027, 20:40, before any recording:
+1 January 2027, 20:20, before any recording:
 
 - The dry run uses all eight clients for about 80 to 90 s each. It is never used for training, calibration or testing.
 - A run succeeded if the client ended cleanly or at its planned time and at least one of its sessions has the right label. L1 and L3 wait 120 to 600 s between requests, so few sessions are expected from them. Their settings are not changed.
@@ -89,3 +89,7 @@ Sessions from one run are not independent. Counts are given with the number of r
 - After the recording and before step 5, a file with the counted cycles, their role in the split and the hashes of their files is committed. Training reads only the cycles in that file.
 - Step 5 shows how the current models do on the test cycles. The candidate procedure is therefore frozen from that commit on.
 - The sanity refit on old rows only is also training, so it runs after step 5.
+
+1 January 2027, 20:35, before any recording:
+
+- What "one run" means for the reply-size shift of candidate (b). New rows: one client slot of one cycle. Old rows: the stored `group` value in `stage2-pool.csv` (the emulator run, or the agent process when there is no run id), taken separately for training and calibration because 13 of 329 groups appear in more than one split. Hosted rows are not shifted.
