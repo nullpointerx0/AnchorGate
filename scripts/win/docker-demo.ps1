@@ -127,7 +127,7 @@ try {
                 Invoke-Compose stop @clients
                 Write-Host '[demo] Waiting 75 seconds for the final capture and scoring.'
                 Start-Sleep -Seconds 75
-                Invoke-Compose stop -t 30 gateway
+                Invoke-Compose stop gateway
                 $archiveRoot=Join-Path $DataRoot 'docker-demo'
                 New-Item -ItemType Directory -Force -Path $archiveRoot | Out-Null
                 do {
