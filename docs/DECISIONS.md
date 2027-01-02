@@ -145,3 +145,11 @@ Each entry: context, decision, consequences. Add new ones at the bottom; never r
 ## ADR: Reconcile unknown process sessions during live rebuilds
 
 - A late process observation can change the session ID for packets already scored. In a full live rebuild, remove an unknown-process row and its alert only when the old ID is absent and rebuilt sessions cover its client IP, window and endpoint. Commit the removal and new predictions together so readers see a complete set.
+
+## ADR: Candidate (b) is the Docker demo default
+
+The Docker demo defaults to `docker-candidate-b.joblib`. Ollama 0.40.26 increased streamed replies by 23 bytes. The previous model recognised emulator A in 0 of 20 overnight Docker test sessions, and candidate (b) recognised 19 of 20. Candidate (b) classified all 52 sessions correctly in the [Docker rehearsal](../results/docker-rehearsal/DOCKER_RUN.md), a check of this demo setup.
+
+Candidate (b) trained on recordings from the same laptop, setup and Ollama version. Another reply-size change can break detection again, so the demo stays on Ollama 0.40.26.
+
+Solo, three-laptop mode, Test 2, the overnight recorder and `anchorgate serve` keep `stage-i-hosted-candidate.joblib`. The [solo check](../results/docker-rehearsal/SOLO_RUN.md) failed because the launcher registered the laptop as a remote device and disrupted process attribution. That launcher fault remains open.

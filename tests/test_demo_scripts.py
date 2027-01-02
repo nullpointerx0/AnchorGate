@@ -166,6 +166,22 @@ def test_solo_worktree_runtime_and_model(tmp_path, mode):
     assert sorted(p.relative_to(data).as_posix() for p in data.rglob("*") if p.is_file()) == [
         "models/stage-i-hosted-candidate.joblib"]
 
+    if mode == "default":
+        from test_docker_demo_client import run_fake_launcher
+
+        docker_root = tmp_path / "docker"
+        expected = docker_root / "data/models/docker-candidate-b.joblib"
+        result, lines = run_fake_launcher(docker_root, Path(ps).stem, [], ["start"])
+        assert result.returncode == 0, result.stdout + result.stderr
+        assert f"model={expected}" in lines
+
+        rollback_root = tmp_path / "docker-rollback"
+        rollback = rollback_root / "data/models/stage-i-hosted-candidate.joblib"
+        result, lines = run_fake_launcher(rollback_root, Path(ps).stem, [], ["start"],
+                                          model_override=str(rollback))
+        assert result.returncode == 0, result.stdout + result.stderr
+        assert f"model={rollback}" in lines
+
 
 def test_ollama_warmup_and_preflight_with_stub():
     ps = shutil.which('powershell') or shutil.which('pwsh')
