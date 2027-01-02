@@ -2,7 +2,7 @@
 
 ## Branch `docker-demo`: one-laptop Docker demo
 
-- Agent: Claude Code (orchestrator). Date: 2 Jan 2027, 06:00.
+- Agent: Claude Code (orchestrator). Date: 2 Jan 2027, 05:55.
 - The full, current handoff is `C:\My_projects_1\AIML_Proj\.ai\handoff.md` in the main checkout, with `.ai/board.md` and `.ai/log/`. Read that first. This section is only the summary for this branch.
 - Goal: run the live demo on one laptop, then record 8 hours overnight, test the current models on it and train a candidate demo model for the user to judge.
 - What changed and why: T1 to T9 are merged (gateway and client containers, Ollama hold, recorder, candidate script, opt-in Claude container). The recorder now retries brief Docker and file errors, because one of them could have ended the night or lost a cycle.

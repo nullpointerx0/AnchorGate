@@ -22,15 +22,19 @@ Split: cycles 1 and 2 train, 3 calibration, 4 and 5 test. Cycle 6 is not counted
 
 No model called an attack benign or a harmless client an attack here.
 
-## Reply sizes shifted (right decisions; A called A)
+## Reply sizes shifted (right decisions, and A sessions called A)
 
-| Shift in bytes | Test cycles: demo | Test cycles: candidate | Feasibility (45): demo | Feasibility: candidate | Solo (46): demo | Solo: candidate |
+| Shift in bytes | Test cycles (162; A 20): demo | Candidate | Feasibility (45; A 8): demo | Candidate | Solo (46; A 16): demo | Candidate |
 |---|---|---|---|---|---|---|
-| -40 | 127; A 19 of 20 | 160; A 19 of 20 | 34 | 44 | 34 | 42 |
-| -23 | 145; A 17 | 160; A 19 | 37 | 44 | 35 | 41 |
-| 0 | 130; A 0 | 160; A 19 | 35 | 44 | 42 | 41 |
-| +23 | 130; A 0 | 157; A 16 | 35 | 40 | 27 | 42 |
-| +40 | 130; A 0 | 147; **A 6** | 35 | 37 | 27 | 41 |
+| -40 | 127; A 19 | 160; A 19 | 34; A 8 | 44; A 8 | 34; A 16 | 42; A 16 |
+| -23 | 145; A 17 | 160; A 19 | 37; A 8 | 44; A 8 | 35; A 16 | 41; A 16 |
+| 0 | 130; A 0 | 160; A 19 | 35; A 0 | 44; A 8 | 42; A 16 | 41; A 16 |
+| +23 | 130; A 0 | 157; A 16 | 35; A 0 | 40; **A 4** | 27; **A 1** | 42; A 16 |
+| +40 | 130; A 0 | 147; **A 6** | 35; A 0 | 37; **A 1** | 27; A 1 | 41; A 15 |
+
+Wrong-way errors (attack called benign, or harmless called an attack): the candidate has none at any shift in the three recordings. The demo model has one in feasibility at every shift except -23. The evaluation model has 21 to 22 on the test cycles at -40 and -23, 7 to 8 in feasibility at the same shifts, and 15 in solo at -40, -23 and 0.
+
+The solo recording was made with Ollama 0.40.19. Its +23 row therefore simulates solo mode with today's Ollama 0.40.26: the demo model recognises 1 of 16 A sessions, the candidate 16 of 16. This is a calculation, not a live test.
 
 ## Regression and hosted checks
 
@@ -46,10 +50,10 @@ No model called an attack benign or a harmless client an attack here.
 
 ## Where the candidate is weak
 
-- At +40 bytes it recognises only 6 of 20 A sessions; the other 14 are undecided. It withstands a change like the last one (23 bytes), not every larger one.
+- Another Ollama change of +23 bytes on top of today's would cost part of A's detection (16 of 20 in the test cycles, 4 of 8 in feasibility). At +40 most A sessions are undecided. So version (b) only partly meets its aim, and **Ollama must stay at 0.40.26 even with the candidate**.
 - In the feasibility recording it calls 1 of 8 C sessions `A`. In the solo recording 1 of 15 L2 sessions changes from benign to undecided.
 - 18 of 2,389 P3 Codex sessions are undecided, against 4 for the demo model.
-- The evidence is two test runs per client, on one laptop, in the setup that also supplied the training cycles, with the same emulator settings. L1 and L3 have 11 test sessions together. Sessions of one run are related. This shows the candidate fits this demo; it does not show better detection elsewhere. The small Test 1 difference is not an improvement.
+- The evidence is two test runs per client, on one laptop, in the setup that also supplied the training cycles, with the same emulator settings. L1 and L3 have 11 test sessions together. Sessions of one run are related. This shows the candidate fits this demo; it does not show better detection elsewhere. The small Test 1 difference is not an improvement. The candidate also reuses the old training rows, so the process overlap audited in T10 affects its Test 1 figures too.
 - It has not been run live in the gateway.
 
 In `RESULTS.md`, the row "Test cycles A sessions called A" shows 19 of 20 sessions: the value under "demo" there is the number of sessions, not the demo model's result, which is 0.
