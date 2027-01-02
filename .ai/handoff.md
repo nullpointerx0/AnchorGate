@@ -2,14 +2,14 @@
 
 ## Branch `docker-demo`: one-laptop Docker demo
 
-- Agent: Claude Code (orchestrator). Date: 2 Jan 2027, 05:55.
+- Agent: Claude Code (orchestrator). Date: 2 Jan 2027, 12:40.
 - The full, current handoff is `C:\My_projects_1\AIML_Proj\.ai\handoff.md` in the main checkout, with `.ai/board.md` and `.ai/log/`. Read that first. This section is only the summary for this branch.
-- Goal: run the live demo on one laptop, then record 8 hours overnight, test the current models on it and train a candidate demo model for the user to judge.
-- What changed and why: T1 to T9 are merged (gateway and client containers, Ollama hold, recorder, candidate script, opt-in Claude container). The recorder now retries brief Docker and file errors, because one of them could have ended the night or lost a cycle.
-- Files touched last: `results/docker-candidate/`.
-- State: recording done, current models scored, candidate (b) tested once and not installed (`results/docker-candidate/SUMMARY.md`).
-- Open issues: real Claude login pending (user); wording corrections from T10 (`results/split-overlap/RESULTS.md`) wait for the user; a late connection can appear twice on the live dashboard, once as `unknown`.
-- Next step: the user decides on the candidate. Do not rerun `check` or train against cycles 4 and 5.
+- Goal: run the live demo on one laptop with candidate model (b), for the 5 January review.
+- What changed and why: T11 (stale `unknown` rows removed in a full live rebuild), T12 (`ANCHORGATE_DEMO_MODEL` selects the model in Docker and solo mode), T13 (wording corrections), live rehearsal.
+- Files touched last: `results/docker-rehearsal/`, `docs/DEMO_RUN_SHEET.md`.
+- State: Docker rehearsal passed every rule (52 of 52). Solo check running.
+- Open issues: Claude login pending (user); wait 30 s after start or an early connection may show as `unattributed`.
+- Next step: judge solo, switch the default model for each mode that passed, finish the run sheet. Never rerun `check` or train on cycles 4 and 5.
 
 The rest of this file is the Stage M handoff.
 
