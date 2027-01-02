@@ -156,7 +156,7 @@ $env:ANCHORGATE_DEMO_MODEL='C:\My_projects_1\AIML_Proj\data\models\stage-i-hoste
 
 ### Fallback 1: old model
 
-Use the switch-back line above, then `stop` and `start`.
+Use the switch-back line above, then `stop` and `start`. Only if the new model itself is the problem: with the old one, expect `undecided` for attack A.
 
 ### Fallback 2: replay the rehearsal
 
