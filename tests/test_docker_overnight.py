@@ -16,6 +16,22 @@ Recorder = namespace["Recorder"]
 CLIENTS = namespace["CLIENTS"]
 
 
+def test_stack_commands_pin_the_recording_bundle(tmp_path, monkeypatch):
+    monkeypatch.setenv("ANCHORGATE_DEMO_MODEL", "some-other-model.joblib")
+    monkeypatch.setenv("ANCHORGATE_DEMO_MODEL_FILE", "some-other-mount.joblib")
+    bundle = str(tmp_path / "models/stage-i-hosted-candidate.joblib")
+
+    def run(args, *, env, **kwargs):
+        assert env["ANCHORGATE_DEMO_MODEL"] == bundle
+        assert env["ANCHORGATE_DEMO_MODEL_FILE"] == bundle
+        return subprocess.CompletedProcess(args, 0)
+
+    monkeypatch.setattr(subprocess, "run", run)
+    recorder = FakeRecorder(tmp_path)
+    Recorder.command(recorder, namespace["stack_args"]("start", tmp_path), timeout=10)
+    Recorder.command(recorder, [*namespace["compose_args"](), "config"], timeout=10)
+
+
 class Clock:
     def __init__(self):
         self.now = 1800.0

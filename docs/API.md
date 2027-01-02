@@ -336,7 +336,7 @@ To include HTTPS observations, set `ANCHORGATE_EXTRA_DEVICE_GATEWAYS` to the sam
 
 `anchorgate lab-client --role A --target-host <gateway-ip>` uses the selected gateway for Ollama and sink. LAN demo targets use literal RFC1918 IPv4 addresses on a directly connected non-VPN subnet. Proxy and MCP settings are ignored or refused in explicit gateway modes. Anchors include hostname, PID and model.
 
-`ANCHORGATE_DEMO_MODEL` overrides the default model path for serve and the Windows demo recording and preflight scripts; an explicit serve `--model` takes precedence.
+`ANCHORGATE_DEMO_MODEL` overrides the default bundle for `serve`, the Windows demo recording and preflight scripts, and the Docker and solo launchers. The launchers accept an absolute or repository-relative path. An explicit `serve --model` takes precedence.
 
 `scripts/win/ollama-hold.ps1 on [-Lan] [-Force]` checks the installed version and starts a detached server on loopback or the LAN. `status` reports the current setup. `off [-Force]` restores the tray app. `-Force` permits a restart with established connections.
 

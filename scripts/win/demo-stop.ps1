@@ -4,6 +4,7 @@ $root=(Resolve-Path (Join-Path $PSScriptRoot '../..')).Path
 $statePath=Join-Path $root 'data/demo-active/state.json'
 if (-not (Test-Path $statePath)) { throw 'No demo state file found.' }
 $state=Get-Content $statePath -Raw | ConvertFrom-Json
+if ($state.solo) { . "$PSScriptRoot/demo-python.ps1" }
 function Is-OurJob($job) {
     $p=Get-Process -Id $job.pid -ErrorAction SilentlyContinue
     if (-not $p) { return $false }
@@ -14,12 +15,28 @@ function Is-OurJob($job) {
     return [Math]::Abs(($p.StartTime.ToUniversalTime()-$started.ToUniversalTime()).TotalSeconds) -lt 2
 }
 # Stop capture through its stop file so it can perform the final sanitization.
-New-Item -ItemType File -Force $state.stop_file | Out-Null
+$stopRequested=$false
+try {
+    New-Item -ItemType File -Force $state.stop_file | Out-Null
+    $stopRequested=$true
+} catch {
+    if (-not $state.solo) { throw }
+    Write-Warning "Could not write the solo capture stop file. $($_.Exception.Message)"
+}
 foreach ($job in @($state.jobs | Where-Object name -eq 'capture')) {
-    if (Is-OurJob $job) { Wait-Process -Id $job.pid -Timeout 60 -ErrorAction Stop }
+    if (Is-OurJob $job) {
+        if ($state.solo) {
+            if ($stopRequested) { Wait-Process -Id $job.pid -Timeout 30 -ErrorAction SilentlyContinue }
+            if (Is-OurJob $job) {
+                Write-Warning 'Solo capture did not stop in time. Check data/pcap/raw for pending sanitization.'
+                Stop-SoloProcessTree $job.pid
+            }
+        } else { Wait-Process -Id $job.pid -Timeout 60 -ErrorAction Stop }
+    }
 }
 foreach ($job in @($state.jobs | Where-Object name -ne 'capture')) {
     if (Is-OurJob $job) {
+        if ($state.solo) { Stop-SoloProcessTree $job.pid; continue }
         Stop-Process -Id $job.pid -ErrorAction Stop
         # Stop-Process can return while Windows still holds the database open.
         Wait-Process -Id $job.pid -Timeout 10 -ErrorAction SilentlyContinue
@@ -47,6 +64,7 @@ with closing(sqlite3.connect(path.as_uri() + '?mode=rw', uri=True, timeout=10)) 
 if any(Path(str(path) + suffix).exists() for suffix in ('-wal', '-shm')):
     sys.exit('SQLite sidecars still present.')
 '@
+    if ($state.solo -and -not $PSBoundParameters.ContainsKey('Python')) { $Python=Get-VerificationPython $root }
     & $Python -I -c $finalize $db
     if ($LASTEXITCODE -ne 0) { throw "SQLite finalization exited with code $LASTEXITCODE." }
     Write-Host "[demo] Recording ready to copy: $db"

@@ -8,6 +8,8 @@ param(
 $ErrorActionPreference='Stop'
 $root=(Resolve-Path (Join-Path $PSScriptRoot '../..')).Path
 . "$PSScriptRoot/ollama-demo.ps1"
+. "$PSScriptRoot/demo-python.ps1"
+$defaultModelFileName='stage-i-hosted-candidate.joblib'
 if (-not $DataRoot) { $DataRoot=Join-Path $root 'data' }
 $DataRoot=$ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($DataRoot)
 $clients=@('opencode','ollama-chat','emulator-a','emulator-b','emulator-c','lookalike-l2')
@@ -75,22 +77,15 @@ function Assert-ClientsRunning {
     if ($dead) { throw "Clients not running: $($dead -join ', '). Check their compose logs." }
 }
 
-function Get-VerificationPython {
-    $python=Join-Path $root '.venv/Scripts/python.exe'
-    if (Test-Path -LiteralPath $python -PathType Leaf) { return $python }
-    $gitDir=git rev-parse --path-format=absolute --git-common-dir
-    if ($LASTEXITCODE -ne 0) { throw 'Cannot locate the shared repository virtual environment.' }
-    $python=Join-Path (Split-Path -Parent $gitDir) '.venv/Scripts/python.exe'
-    if (-not (Test-Path -LiteralPath $python -PathType Leaf)) { throw "Python not found at $python." }
-    return $python
-}
-
 $oldModel=$env:ANCHORGATE_DEMO_MODEL_FILE
 $oldAttribution=$env:ANCHORGATE_ATTRIBUTION
 $oldPythonPath=$env:PYTHONPATH
 Push-Location $root
 try {
-    $env:ANCHORGATE_DEMO_MODEL_FILE=Join-Path $DataRoot 'models/stage-i-hosted-candidate.joblib'
+    $env:ANCHORGATE_DEMO_MODEL_FILE=Join-Path $DataRoot "models/$defaultModelFileName"
+    if ($Action -eq 'start' -and $env:ANCHORGATE_DEMO_MODEL) {
+        $env:ANCHORGATE_DEMO_MODEL_FILE=$ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($env:ANCHORGATE_DEMO_MODEL)
+    }
     $env:ANCHORGATE_ATTRIBUTION=$Attribution
     Invoke-Docker info --format '{{.ServerVersion}}' | Out-Null
     switch ($Action) {
@@ -105,8 +100,9 @@ try {
             }
             if (Test-DashboardPort) { throw '127.0.0.1:8080 is already in use. Stop its listener first.' }
             if (-not (Test-Path -LiteralPath $env:ANCHORGATE_DEMO_MODEL_FILE -PathType Leaf)) {
-                throw "Model bundle not found at $env:ANCHORGATE_DEMO_MODEL_FILE. Set -DataRoot to the folder containing models."
+                throw "Model bundle not found at $env:ANCHORGATE_DEMO_MODEL_FILE. Check ANCHORGATE_DEMO_MODEL or -DataRoot."
             }
+            Write-Host "[demo] Model file: $env:ANCHORGATE_DEMO_MODEL_FILE"
             Write-OllamaDemoWarnings (Get-OllamaServerVersion $ollama)
             $tags=Invoke-RestMethod "$ollama/api/tags" -TimeoutSec 5
             if ($model -notin @($tags.models.name)) { throw "Ollama does not have $model." }
@@ -118,6 +114,8 @@ try {
             if ($ClaudeCode) { Invoke-Docker volume create $claudeVolume | Out-Null }
             Invoke-Compose up -d
             Wait-Gateway
+            $status=Invoke-RestMethod "$dashboard/api/v1/status" -TimeoutSec 5
+            Write-Host "[demo] model_version: $($status.model_version)"
             Assert-ClientsRunning
             Write-Host "[demo] Dashboard $dashboard"
             foreach ($service in ($clients | Where-Object { $_ -like 'emulator-*' -or $_ -like 'lookalike-*' })) {
@@ -132,6 +130,8 @@ try {
             try {
                 $health=Invoke-RestMethod "$dashboard/api/v1/health" -TimeoutSec 5
                 $health | ConvertTo-Json -Compress
+                $status=Invoke-RestMethod "$dashboard/api/v1/status" -TimeoutSec 5
+                Write-Host "[demo] model_version: $($status.model_version)"
                 $sessions=Invoke-RestMethod "$dashboard/api/v1/sessions?limit=2147483647" -TimeoutSec 10
                 for ($i=0; $i -lt $clients.Count; $i++) {
                     [pscustomobject]@{Device=$clients[$i]; Sessions=@($sessions | Where-Object client_ip -eq $ips[$i]).Count}
@@ -155,7 +155,7 @@ try {
             }
             $archive=$null
             try {
-                $python=Get-VerificationPython
+                $python=Get-VerificationPython $root
                 $env:PYTHONPATH=Join-Path $root 'src'
                 $gatewayId=Invoke-Compose ps -a -q gateway
                 if (-not $gatewayId) { throw 'No gateway container to archive.' }

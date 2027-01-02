@@ -34,6 +34,7 @@ from anchorgate.winpcap import verify
 POWERSHELL = "powershell.exe"
 EXPECTED_OLLAMA = "0.40.26"
 MODEL = "qwen3:4b"
+RECORDING_MODEL = Path("models/stage-i-hosted-candidate.joblib")
 MIN_FREE = 20_000_000_000
 PAUSE = 5
 START_BUDGET = 290
@@ -296,9 +297,11 @@ class Recorder:
         replace_file(temporary, self.folder / "runs.jsonl")
 
     def command(self, args: list[str], *, timeout: int, capture: bool = False) -> subprocess.CompletedProcess:
+        model_path = str((self.data_root / RECORDING_MODEL).resolve())
         try:
             return subprocess.run(args, cwd=ROOT, env={**os.environ,
-                                  "ANCHORGATE_DEMO_MODEL_FILE": str(self.data_root / "models/stage-i-hosted-candidate.joblib")},
+                                  "ANCHORGATE_DEMO_MODEL": model_path,
+                                  "ANCHORGATE_DEMO_MODEL_FILE": model_path},
                                   timeout=timeout, stdin=subprocess.DEVNULL,
                                   stdout=subprocess.PIPE if capture else subprocess.DEVNULL,
                                   stderr=subprocess.DEVNULL, encoding="utf-8", errors="replace", check=False,

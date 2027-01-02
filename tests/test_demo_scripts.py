@@ -42,6 +42,131 @@ def test_gateway_starts_serve_before_capture():
     assert text.index('11434/api/tags') < text.index('11434/api/generate') < text.index("Start-DemoJob 'proclog'")
 
 
+FAKE_SOLO = r"""
+$ErrorActionPreference='Stop'
+$global:fakeProcesses=@{}
+$global:fakeNextPid=100
+$global:fakeSeconds=0
+function Get-Date($Format) {
+    $now=[datetime]'2027-01-02T06:00:00'
+    $now=$now.AddSeconds($global:fakeSeconds)
+    if ($Format) { return $now.ToString($Format) }
+    $now
+}
+function git {
+    if ($args[-1] -ne '--git-common-dir') { throw 'Unexpected git command' }
+    $global:LASTEXITCODE=0
+    $env:FAKE_GIT_DIR
+}
+function Get-NetAdapter { [pscustomobject]@{Status='Up';InterfaceIndex=1} }
+function Get-NetIPAddress { [pscustomobject]@{IPAddress='192.168.1.10'} }
+function Get-NetTCPConnection { [CmdletBinding()] param($State,$LocalPort) }
+function Start-Sleep($Seconds) { $global:fakeSeconds+=$Seconds }
+function Invoke-WebRequest { return @{} }
+function Invoke-RestMethod($Uri,$Method,$Body,$ContentType,$TimeoutSec,$Proxy) {
+    if ($Uri.EndsWith('/version')) { return @{version='0.40.26'} }
+    if ($Uri.EndsWith('/generate')) { return @{done=$true} }
+    if ($Uri.EndsWith('/status')) { return @{model_loaded=($env:FAKE_MODE -ne 'failed');model_version='solo-fixture'} }
+    return @{models=@(@{name='qwen3:4b'})}
+}
+function Start-Process($FilePath,$ArgumentList,$WorkingDirectory,$WindowStyle,[switch]$PassThru,$RedirectStandardOutput,$RedirectStandardError) {
+    if ($FilePath -like 'http:*') { return }
+    Write-Host "launch|$FilePath|$($ArgumentList -join ' ')|$WorkingDirectory|$env:PYTHONPATH"
+    $global:fakeNextPid++
+    $process=[pscustomobject]@{Id=$global:fakeNextPid;StartTime=[datetime]::UtcNow;HasExited=$false}
+    $process | Add-Member ScriptMethod WaitForExit { return $false }
+    $global:fakeProcesses[$process.Id]=$process
+    $process
+}
+function Get-Process { [CmdletBinding()]param([int]$Id,$Name); $global:fakeProcesses[$Id] }
+function Wait-Process {
+    [CmdletBinding()] param([int]$Id,$Timeout)
+    if ($global:fakeProcesses.ContainsKey($Id) -and (Test-Path './data/demo-active/capture.stop')) {
+        $global:fakeProcesses.Remove($Id)
+    }
+}
+function taskkill.exe {
+    $global:fakeProcesses.Remove([int]$args[1])
+    $global:LASTEXITCODE=0
+}
+$env:PYTHONPATH='original-pythonpath'
+$env:ANCHORGATE_ANCHOR_DIR='original-anchor'
+try {
+    if ($env:FAKE_MODE -eq 'lan') {
+        & ./scripts/win/demo-start.ps1 -Subnet '192.168.1.0/24' -InterfaceAlias 'Wi-Fi' -NoBrowser
+        exit
+    }
+    & ./scripts/win/demo-solo.ps1 -Subnet '192.168.1.0/24' -InterfaceAlias 'Wi-Fi' -Minutes 3 -DataRoot $env:FAKE_DATA
+} finally {
+    if ($env:PYTHONPATH -ne 'original-pythonpath' -or $env:ANCHORGATE_ANCHOR_DIR -ne 'original-anchor') {
+        throw 'Solo environment was not restored'
+    }
+    if ($env:FAKE_MODE -ne 'lan' -and $global:fakeProcesses.Count) { throw 'Solo process leaked' }
+}
+"""
+
+
+@pytest.mark.parametrize("mode", ["default", "relative", "absolute", "missing", "failed", "lan"])
+def test_solo_worktree_runtime_and_model(tmp_path, mode):
+    ps = shutil.which('powershell') or shutil.which('pwsh')
+    if not ps:
+        pytest.skip('PowerShell unavailable')
+    worktree = tmp_path / "demo worktree"
+    scripts = worktree / "scripts/win"
+    scripts.mkdir(parents=True)
+    for name in ("demo-start.ps1", "demo-stop.ps1", "demo-solo.ps1", "demo-python.ps1", "ollama-demo.ps1"):
+        shutil.copy(ROOT / "scripts/win" / name, scripts)
+    pin = worktree / "docker/demo/ollama-version.txt"
+    pin.parent.mkdir(parents=True)
+    shutil.copy(ROOT / "docker/demo/ollama-version.txt", pin)
+    main = tmp_path / "fake main"
+    python = main / ".venv/Scripts/python.exe"
+    python.parent.mkdir(parents=True)
+    python.touch()
+    data = main / "data"
+    default = data / "models/stage-i-hosted-candidate.joblib"
+    default.parent.mkdir(parents=True)
+    default.touch()
+    alternate = worktree / "another model.joblib"
+    alternate.touch()
+    override = {"relative": alternate.name, "absolute": str(alternate), "missing": "missing.joblib",
+                "lan": "missing.joblib"}.get(mode, "")
+    result = subprocess.run([ps, "-NoProfile", "-NonInteractive", "-Command", FAKE_SOLO], cwd=worktree,
+                            capture_output=True, text=True, timeout=20,
+                            env={**os.environ, "FAKE_MODE": mode, "FAKE_DATA": str(data),
+                                 "FAKE_GIT_DIR": str(main / ".git"), "ANCHORGATE_DEMO_MODEL": override})
+    output = result.stdout + result.stderr
+    launches = [line.split("|")[1:] for line in result.stdout.splitlines() if line.startswith("launch|")]
+    assert "Solo process leaked" not in output and "Solo environment was not restored" not in output
+    if mode == "missing":
+        assert result.returncode != 0 and "Model bundle not found" in output
+        assert not launches
+    elif mode == "lan":
+        assert result.returncode == 0, output
+        assert all(exe == str(worktree / ".venv/Scripts/anchorgate.exe") for exe, *_ in launches[:3])
+        assert "--gateway-ip 192.168.1.10" in launches[2][1] and "--model" not in launches[2][1]
+        assert "-Solo" not in launches[3][1]
+    else:
+        expected_model = alternate if override else default
+        assert f'Model file: {expected_model}' in output
+        assert all(path == str(worktree / "src") and cwd == str(worktree) for _, _, cwd, path in launches)
+        assert [args.split()[2] for exe, args, *_ in launches if exe == str(python)] == (
+            ["proclog", "sink", "serve"] + ([] if mode == "failed" else ["lab-client"] * 3)), output
+        assert f'--model "{expected_model}"' in launches[2][1]
+        assert "--gateway-ip" not in launches[2][1] and "firewall-on.ps1" not in output
+        if mode == "failed":
+            assert result.returncode != 0 and "Dashboard has no model loaded" in output
+        else:
+            assert result.returncode == 0, output
+            assert "model_version: solo-fixture" in output
+            assert "capture.ps1" in launches[3][1] and "-Solo" in launches[3][1]
+            assert "demo-device.ps1" in launches[4][1] and "-Solo" in launches[4][1]
+    if mode != "lan":
+        assert not (worktree / "data/demo-active/state.json").exists()
+    assert sorted(p.relative_to(data).as_posix() for p in data.rglob("*") if p.is_file()) == [
+        "models/stage-i-hosted-candidate.joblib"]
+
+
 def test_ollama_warmup_and_preflight_with_stub():
     ps = shutil.which('powershell') or shutil.which('pwsh')
     if not ps:

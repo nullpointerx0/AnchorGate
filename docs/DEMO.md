@@ -46,6 +46,16 @@ Run `./scripts/win/ollama-hold.ps1 status` to see the current and expected versi
 
 Solo and LAN startup warn if the running Ollama version differs from the expected version or if the tray app can update it. Keep the `demo-*.sqlite.ollama.json` sidecar with the database. It contains the server version at startup, or JSON `null` if the version could not be read. Test 2 also records that version in the run directory's `summary.json`.
 
+### Solo from a Git worktree
+
+Run from the worktree and point `-DataRoot` to the data folder that holds the shared `models/` directory.
+
+```powershell
+.\scripts\win\demo-solo.ps1 -Subnet '192.168.1.0/24' -InterfaceAlias 'Wi-Fi' -DataRoot 'C:\My_projects_1\AIML_Proj\data'
+```
+
+The launcher uses the main checkout's `.venv` when the worktree has none, and imports AnchorGate from the worktree's `src/`. The recording, captures, anchors and logs go under the worktree's `data/`. The default bundle is `models/stage-i-hosted-candidate.joblib` under `-DataRoot`. Set `ANCHORGATE_DEMO_MODEL` to an absolute or repository-relative bundle path to override it. Startup prints the selected file and the served `model_version`.
+
 ## Home LAN shift check (1 hour)
 
 Use the setup above on the gateway. In four nebula terminals from its project root, substitute the gateway IP and run:
