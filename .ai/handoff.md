@@ -7,9 +7,9 @@
 - Goal: run the live demo on one laptop with candidate model (b), for the 5 January review.
 - What changed and why: T11 (stale `unknown` rows removed in a full live rebuild), T12 (`ANCHORGATE_DEMO_MODEL` selects the model in Docker and solo mode), T13 (wording corrections), live rehearsal.
 - Files touched last: `results/docker-rehearsal/`, `docs/DEMO_RUN_SHEET.md`.
-- State: Docker rehearsal passed every rule (52 of 52). Solo check running.
+- State: Docker rehearsal passed every rule (52 of 52). Solo check failed on a launcher fault (`SOLO_RUN.md`), so solo keeps the old model.
 - Open issues: Claude login pending (user); wait 30 s after start or an early connection may show as `unattributed`.
-- Next step: judge solo, switch the default model for each mode that passed, finish the run sheet. Never rerun `check` or train on cycles 4 and 5.
+- Next step: merge T14 (Docker default only) and verify both models start. Solo fix waits for the user. Never rerun `check` or train on cycles 4 and 5.
 
 The rest of this file is the Stage M handoff.
 
