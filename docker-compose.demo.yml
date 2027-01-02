@@ -54,7 +54,7 @@ services:
     volumes:
       - recording:/data
       - type: bind
-        source: ${ANCHORGATE_DEMO_MODEL_FILE:-./data/models/stage-i-hosted-candidate.joblib}
+        source: ${ANCHORGATE_DEMO_MODEL_FILE:-./data/models/docker-candidate-b.joblib}
         target: /model.joblib
         read_only: true
         bind:

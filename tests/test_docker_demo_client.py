@@ -85,7 +85,7 @@ def test_start_preflight_guards(tmp_path, guard, error, shell):
         state.parent.mkdir(parents=True)
         state.write_text("{}")
     elif guard in {"tags", "warm", "loaded"}:
-        bundle = tmp_path / "data/models/stage-i-hosted-candidate.joblib"
+        bundle = tmp_path / "data/models/docker-candidate-b.joblib"
         bundle.parent.mkdir(parents=True)
         bundle.touch()
     (tmp_path / "docker.ps1").write_text(
@@ -200,6 +200,7 @@ def run_fake_launcher(tmp_path, shell, switches, actions, claude_exists=False, m
     (package / "cli.py").write_text("print('fake verify')\n")
     (tmp_path / "data/models").mkdir(parents=True)
     (tmp_path / "data/models/stage-i-hosted-candidate.joblib").touch()
+    (tmp_path / "data/models/docker-candidate-b.joblib").touch()
     (tmp_path / "alternate model.joblib").touch()
     recording = tmp_path / "gateway-data"
     (recording / "pcap").mkdir(parents=True)
@@ -227,7 +228,7 @@ def test_launcher_claude_code_switch(tmp_path, shell, switches):
     result, lines = run_fake_launcher(tmp_path, shell, switches, ["build", "start", "status", "stop"],
                                       claude_exists=enabled)
     assert result.returncode == 0, result.stdout + result.stderr
-    assert f"model={tmp_path / 'data/models/stage-i-hosted-candidate.joblib'}" in lines
+    assert f"model={tmp_path / 'data/models/docker-candidate-b.joblib'}" in lines
     assert result.stdout.count("model_version: fake-version") == 2
     files = "compose -f docker-compose.demo.yml "
     if enabled:

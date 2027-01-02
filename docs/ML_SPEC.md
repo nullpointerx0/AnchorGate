@@ -82,7 +82,9 @@ Add the evasive variants from the adversarial ladder (timing mimic, structure mi
 
 ### Demo model
 
-After Ollama changed from 0.40.19 to 0.40.26, streamed replies grew by 23 bytes, and both the demo and evaluation models recognised emulator A in 0 of 20 Docker test sessions (17 undecided, 3 called C, none called benign). The detector depends on the server version's exact reply size: a candidate retrained on recordings from the new version recognised 19 of 20 on the same laptop and setup that supplied its training cycles, and a further 40-byte increase dropped it to 6 of 20.
+The Docker demo defaults to `docker-candidate-b.joblib`, and the Windows solo and three-laptop demos default to `stage-i-hosted-candidate.joblib`.
+
+After Ollama changed from 0.40.19 to 0.40.26, streamed replies grew by 23 bytes, and both the Stage I hosted candidate and the evaluation model recognised emulator A in 0 of 20 Docker test sessions (17 undecided, 3 called C, none called benign). The detector depends on the server version's exact reply size: a candidate retrained on recordings from the new version recognised 19 of 20 on the same laptop and setup that supplied its training cycles, and a further 40-byte increase dropped it to 6 of 20.
 
 ## 5. Metrics recorded by `train`
 

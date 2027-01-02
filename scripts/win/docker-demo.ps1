@@ -9,7 +9,7 @@ $ErrorActionPreference='Stop'
 $root=(Resolve-Path (Join-Path $PSScriptRoot '../..')).Path
 . "$PSScriptRoot/ollama-demo.ps1"
 . "$PSScriptRoot/demo-python.ps1"
-$defaultModelFileName='stage-i-hosted-candidate.joblib'
+$defaultModelFileName='docker-candidate-b.joblib'
 if (-not $DataRoot) { $DataRoot=Join-Path $root 'data' }
 $DataRoot=$ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($DataRoot)
 $clients=@('opencode','ollama-chat','emulator-a','emulator-b','emulator-c','lookalike-l2')

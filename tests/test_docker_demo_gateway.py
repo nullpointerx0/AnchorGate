@@ -267,7 +267,7 @@ def test_compose_isolation_and_client_contract(recording):
     disk, model = sorted(gateway["volumes"], key=lambda m: m["target"])
     assert (disk["type"], disk["target"]) == ("volume", "/data")
     assert model["type"] == "bind" and model["read_only"] and model["target"] == "/model.joblib"
-    assert Path(model["source"]).name == "stage-i-hosted-candidate.joblib"
+    assert Path(model["source"]).name == "docker-candidate-b.joblib"
     client_roles = {"opencode": "", "ollama-chat": "", "emulator-a": "A",
                     "emulator-b": "B", "emulator-c": "C", "lookalike-l2": "L2"}
     ips = dict(zip(client_roles, range(11, 17)))
