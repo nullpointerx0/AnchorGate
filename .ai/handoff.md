@@ -2,13 +2,14 @@
 
 ## Branch `docker-demo`: one-laptop Docker demo
 
-- Agent: Claude Code (orchestrator). Date: 1 Jan 2027, 21:10.
+- Agent: Claude Code (orchestrator). Date: 2 Jan 2027, 06:00.
 - The full, current handoff is `C:\My_projects_1\AIML_Proj\.ai\handoff.md` in the main checkout, with `.ai/board.md` and `.ai/log/`. Read that first. This section is only the summary for this branch.
 - Goal: run the live demo on one laptop, then record 8 hours overnight, test the current models on it and train a candidate demo model for the user to judge.
 - What changed and why: T1 to T9 are merged (gateway and client containers, Ollama hold, recorder, candidate script, opt-in Claude container). The recorder now retries brief Docker and file errors, because one of them could have ended the night or lost a cycle.
-- Files touched last: `scripts/docker_overnight.py`, `tests/test_docker_overnight.py`.
-- Open issues: dry run in progress; retry change not yet tested; real Claude login pending (user, 2 Jan, only after the recording); task T10 (process overlap between old splits) after the recording.
-- Next step: `check` on the dry run, test and commit the retry change, recovery drill, start the recording. While it runs, do not edit, commit, build or switch branches in this worktree.
+- Files touched last: `results/docker-candidate/`.
+- State: recording done, current models scored, candidate (b) tested once and not installed (`results/docker-candidate/SUMMARY.md`).
+- Open issues: real Claude login pending (user); task T10 (process overlap between old splits) running; a late connection can appear twice on the live dashboard, once as `unknown`.
+- Next step: the user decides on the candidate. Do not rerun `check` or train against cycles 4 and 5.
 
 The rest of this file is the Stage M handoff.
 
