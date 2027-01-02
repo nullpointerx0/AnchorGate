@@ -94,7 +94,7 @@ Sessions from one run are not independent. Counts are given with the number of r
 
 - What "one run" means for the reply-size shift of candidate (b). New rows: one client slot of one cycle. Old rows: the stored `group` value in `stage2-pool.csv` (the emulator run, or the agent process when there is no run id), taken separately for training and calibration because 13 of 329 groups appear in more than one split. Hosted rows are not shifted.
 
-2 January 2027, 05:50, after the recording and before any scoring:
+2 January 2027, 05:43, after the recording and before any scoring:
 
 - Cycle 6 is not counted. All eight runs succeeded, but its replay check failed: the live database has one session more than the replay (79 against 78). The extra row is an OpenCode session that the live check saved under the program name `unknown` 1.4 s after its window ended, because the process record had not arrived yet. The same 20 packets are also stored under the right process. Packets, features and labels are not affected. The rule is still applied as written, so the cycle stays out.
 - With five counted cycles the split is: cycles 1 and 2 train, 3 calibration, 4 and 5 test.
