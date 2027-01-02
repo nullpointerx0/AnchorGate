@@ -1,0 +1,4 @@
+model,macro_f1,sessions,benign,A,B,C,undecided,unknown,attack_as_benign,benign_as_attack,right
+evaluation,0.8801047052672604,450,258,70,29,35,48,10,0,1,390
+demo,0.869532031392798,450,264,73,29,34,46,4,2,2,393
+candidate,0.8746685689341693,450,266,73,30,34,44,3,2,2,396
