@@ -8,7 +8,7 @@
 - What changed and why: T1 to T9 are merged (gateway and client containers, Ollama hold, recorder, candidate script, opt-in Claude container). The recorder now retries brief Docker and file errors, because one of them could have ended the night or lost a cycle.
 - Files touched last: `results/docker-candidate/`.
 - State: recording done, current models scored, candidate (b) tested once and not installed (`results/docker-candidate/SUMMARY.md`).
-- Open issues: real Claude login pending (user); task T10 (process overlap between old splits) running; a late connection can appear twice on the live dashboard, once as `unknown`.
+- Open issues: real Claude login pending (user); wording corrections from T10 (`results/split-overlap/RESULTS.md`) wait for the user; a late connection can appear twice on the live dashboard, once as `unknown`.
 - Next step: the user decides on the candidate. Do not rerun `check` or train against cycles 4 and 5.
 
 The rest of this file is the Stage M handoff.

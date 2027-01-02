@@ -57,3 +57,11 @@ The solo recording was made with Ollama 0.40.19. Its +23 row therefore simulates
 - It has not been run live in the gateway.
 
 In `RESULTS.md`, the row "Test cycles A sessions called A" shows 19 of 20 sessions: the value under "demo" there is the number of sessions, not the demo model's result, which is 0.
+
+## Process overlap (added after audit T10, `results/split-overlap/RESULTS.md`)
+
+These results were checked again without retraining. They do not change the 22 conditions.
+
+- **Test 1:** 37 of 275 benign sessions share a stored process key with training (24) or calibration (13). Without them (413 sessions) the macro-F1 is 0.871 for the demo model, 0.881 for the evaluation model and 0.876 for the candidate. Harmless sessions called an attack: 1 for each model. Attacks are unaffected.
+- **Small hosted sets:** no session was used in training, but 49 of 60 come from the same four Claude and Codex processes as the hosted training and calibration rows (all 15 of the Stage I holdout, all 10 of 20:22, 24 of 35 in solo). They are weak evidence of generalisation.
+- **P3 (3,005 sessions, 6 to 8 December):** shares no process with those rows, which come from processes started on 10 December. The hosted result should be quoted from P3.
