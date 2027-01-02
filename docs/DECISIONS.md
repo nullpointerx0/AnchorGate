@@ -141,3 +141,7 @@ Each entry: context, decision, consequences. Add new ones at the bottom; never r
 - Use an isolated Compose override with a pinned Claude Code binary and a dedicated external login volume. The recording volume and copied device folders hold connection metadata and sanitized captures. The user's sign-in runs through `docker exec` and the laptop browser.
 - Assign one lab-side alias to each permitted HTTPS host. The gateway enforces the Claude device source, alias, TCP port and visible ClientHello name. A layer-4 relay can check the name before opening the upstream socket and leaves TLS end to end. The gateway refreshes the resolved destinations and disables an alias when DNS or connectivity fails. Shared HTTPS addresses may serve other HTTP virtual hosts inside the encrypted stream.
 - Reuse the hosted sanitizer on the lab side before writing each HTTPS packet. Raw TCP payload exists only in memory. Align both capture streams to the existing epoch boundaries and score both through the normal session builder.
+
+## ADR: Reconcile unknown process sessions during live rebuilds
+
+- A late process observation can change the session ID for packets already scored. In a full live rebuild, remove an unknown-process row and its alert only when the old ID is absent and rebuilt sessions cover its client IP, window and endpoint. Commit the removal and new predictions together so readers see a complete set.

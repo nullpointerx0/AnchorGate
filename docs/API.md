@@ -102,6 +102,8 @@ store.Store(db_path)
   .alerts(since=None, decision=None, limit=100) / .alert(id) / .sessions(client_ip=None, limit=100) / .counts()
 ```
 
+In process mode, `process_new` rebuilds sessions from the available captures when a new capture arrives. It replaces a superseded unknown-process session and removes its alert in one transaction when the rebuild covers the same client IP, window and endpoint. Single-file detection only upserts.
+
 ### 1.7 Lab clients: `anchorgate.lab.clients`
 
 ```python
