@@ -2,7 +2,7 @@
 
 Status: the Docker demo passed its 2 January 2027 [live rehearsal](../results/docker-rehearsal/DOCKER_RUN.md) with candidate (b).
 
-Containers stand in for the client laptops. One gateway container sits between them and everything else. The three-laptop mode (`demo-start.ps1`) remains available as a fallback. Solo mode (`demo-solo.ps1`) failed its live check (`results/docker-rehearsal/SOLO_RUN_2.md`) and is not a fallback for the review. Commands for the day: `docs/DEMO_RUN_SHEET.md`.
+Containers stand in for the client laptops. One gateway container sits between them and everything else. The three-laptop mode (`demo-start.ps1`) still exists, with the old model; it has not been tested on Ollama 0.40.26 and is not a proven fallback. Solo mode (`demo-solo.ps1`) failed its live check (`results/docker-rehearsal/SOLO_RUN_2.md`) and is not a fallback for the review. Commands for the day: `docs/DEMO_RUN_SHEET.md`.
 
 ```
  lab network 172.30.0.0/24 (internal, IPv4 only)          wan bridge        Windows

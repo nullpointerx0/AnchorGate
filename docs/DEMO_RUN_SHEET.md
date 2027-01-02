@@ -1,6 +1,6 @@
 # Demo run sheet: one laptop, Docker
 
-For the review on 5 January 2027. Times and verdicts come from the live rehearsal on 2 January (`results/docker-rehearsal/`): 52 sessions, 52 right verdicts. The commands below were then run once more in this order with 3-minute attacks: 18 sessions, 17 right, one minute of C `undecided`.
+For the review on 5 January 2027. Times and verdicts come from the live rehearsal on 2 January (`results/docker-rehearsal/`): 52 sessions, 52 right verdicts. The same clients were then run once more with the new default model, in another order (A, L2 and C for 3 minutes each, B for 4, then OpenCode without its window): 18 sessions, 17 right, one minute of C `undecided`.
 
 Every command runs in PowerShell 7, in this folder:
 
@@ -131,7 +131,7 @@ In the demo: use `-ClaudeCode` on `start`, `status` and `stop`, and run step 6. 
 
 | What you see | Do this |
 |---|---|
-| `status` shows another Ollama version, or the tray runs | `.\scripts\win\ollama-hold.ps1 on`, then `status` again |
+| `ollama-hold.ps1 status` shows no version (for example after a restart of the laptop), another version, or the tray running | `.\scripts\win\ollama-hold.ps1 on`, then `status` again |
 | `Docker command failed` at the start | Open Docker Desktop, wait for "Engine running", start again |
 | `127.0.0.1:8080 is already in use` | Another demo is running. `.\scripts\win\docker-demo.ps1 stop -DataRoot ...` or `.\scripts\win\demo-stop.ps1` |
 | `Gateway did not become healthy` | `docker logs gateway`. Then `stop` and `start` once. If it fails again, use the replay (fallback 2) |
@@ -160,19 +160,23 @@ Use the switch-back line above, then `stop` and `start`. Only if the new model i
 
 ### Fallback 2: replay the rehearsal
 
-Nothing runs live; the page shows a `Replay` badge and the 52 recorded sessions. Needs neither Docker nor Ollama. Tested on 2 January. Stop the Docker demo first, or its port 8080 is in the way.
+Nothing runs live; the page shows a `Replay` badge and the 52 recorded sessions. Needs neither Docker nor Ollama. It uses port 8081, so it also works while the Docker demo is stuck. Tested on 2 January.
 
 ```powershell
 $env:PYTHONPATH="$PWD\src"
 $db=(Get-Item C:\My_projects_1\AIML_Proj\data\docker-demo\20270102-122815\demo-*.sqlite).FullName
-C:\My_projects_1\AIML_Proj\.venv\Scripts\python.exe -m anchorgate.cli serve --replay $db --host 127.0.0.1
+C:\My_projects_1\AIML_Proj\.venv\Scripts\python.exe -m anchorgate.cli serve --replay $db --host 127.0.0.1 --port 8081
 ```
 
-Open http://127.0.0.1:8080. Stop it with Ctrl+C.
+Open http://127.0.0.1:8081. Stop it with Ctrl+C.
 
 ### Do not use solo mode as a fallback
 
 `demo-solo.ps1` failed its live check twice on 2 January (`results/docker-rehearsal/SOLO_RUN.md`, `SOLO_RUN_2.md`). The program names are fixed, but it first scores each minute when only half of it is recorded, and the look-alike L2 showed `A` for 10 s. It keeps the old model, which by calculation leaves A `undecided` in 8 of 9 minutes of that recording. Use the replay instead.
+
+### The three-laptop mode is not a proven fallback either
+
+It was not tested on 2 January. It keeps the old model, which recognised A in 0 of 20 sessions of the Docker test on Ollama 0.40.26. Its capture files also end at a random second, as in solo mode, so a first verdict can rest on half a minute.
 
 ### Last fallback: the break-glass recording of 10 December
 

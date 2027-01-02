@@ -1,6 +1,6 @@
-# Run sheet followed live, 2 January 2027, 12:51 to 13:10
+# Run sheet commands checked live, 2 January 2027, 12:51 to 13:10
 
-Not part of the counted rehearsal. Commands of `docs/DEMO_RUN_SHEET.md` in order, merged code `5563bdf`, Ollama 0.40.26.
+Not part of the counted rehearsal. Commands of `docs/DEMO_RUN_SHEET.md`, in another order than the sheet (A, L2, C, B, then OpenCode) and without interactive windows; those were tested in the counted rehearsal. Merged code `5563bdf`, Ollama 0.40.26.
 
 - Default start: `docker-candidate-b-0913d3ec9d97`, 15.1 s. Stop and archive: 82.4 s. `verify-no-payload` passes.
 - `demo-run 180` for A, L2 and C, 240 s for B, then the OpenCode task (run without the window this time, 69.7 s including the reset).
