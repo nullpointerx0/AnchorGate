@@ -46,3 +46,7 @@ Docker passes: the candidate becomes the default of `docker-demo.ps1`. Solo pass
 ## Before the start
 
 2 January 2027, 11:36. Uncounted trials only checked the tools (typing into the terminals, reading the page, `judge.py`). Images were built from `88c3790` (439 tests pass). Model file sha256 `739beecf0d23…`, `model_version` `docker-candidate-b-0913d3ec9d97`. Rules unchanged.
+
+## Solo repeat (written before it starts)
+
+2 January 2027, 13:20. The first solo run failed because the launcher started a device logger (`SOLO_RUN.md`). The user approved removing that logger in solo mode and repeating the check once. Code `89b23ea`, 440 tests pass. Same length, same model, same rules, judged by `judge_solo.py`, which gives the same FAIL on the first recording. Any failed rule keeps the current solo default. There is no third run.
