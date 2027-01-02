@@ -76,7 +76,7 @@ anchorgate train    --labeled data/labeled.csv --model-out data/models/baseline.
 ```
 
 - Labeling: a session takes the majority label of anchors from the same source IP that overlap its window (±1 s slack). `label_purity` records how clean that was. Sessions with no anchor stay unlabeled and are not used for training.
-- Splits: per class, chronological 60/20/20 into train / calibration / test (`chrono_split`). Leave-one-framework-out and other protocols are in EVALUATION.md.
+- The generic pipeline uses chronological 60/20/20 train, calibration and test splits per class (`chrono_split`). P4 uses collection-local cuts at 60% and 75% of elapsed time. It assigns emulator runs by their start and ordinary benign sessions by window start. Leave-one-framework-out and other protocols are in EVALUATION.md.
 - The model bundle stores the classifier, class list, feature list, `qhat`, `alpha`, `window_s`, the isolation forest and its threshold, version and metrics.
 
 ## 5. Deployment views

@@ -5,7 +5,7 @@ How we prove AnchorGate works, and where it does not. Every experiment here must
 ## 1. Principles
 
 1. **Test the deployment condition.** Test-time inputs are metadata only; anchors are never used except to score.
-2. **No leakage.** Splits are by time, and for generalisation by framework, provider or model. Never random.
+2. Use chronological splits. Where evaluation requires independent processes or runs, check identity across the assigned splits. P4 and Stage I hosted have benign process overlap.
 3. **Beat the right baselines.** A non-ML heuristic, RITA (what is used today) and LightGBM (strong classic ML).
 4. **Report failures.** The adversarial ladder and generalisation tests are expected to break things; the breaking point is a result.
 5. **Repeat.** Learned models: mean ± std over 3 seeds.
@@ -115,6 +115,14 @@ The latest results and the checked paper numbers are in [results/p6/RESULTS.md](
 - **Correction:** the full 23-feature model's top-label benign false-alarm rate is **0.7%** (2/275), not 1.8%. The 1.8% (5/275) belongs to the 5-feature flow-statistics model.
 - **Do not mix score types:** top-label scores ignore `unknown` and `undecided`. The final-decision false-alarm rate is 0.4%.
 - **Known gap:** 95 of 100 flows to the upload port got no program name and were dropped before sessions were built, so class B's upload is mostly invisible to the model.
+
+### Limitations
+
+In the historical split, 13 of 329 stored group keys cross splits, all benign OpenCode. Of 275 benign Test 1 sessions, 37 share a stored process key with training (24) or calibration (13). Removing those 37 leaves 413 sessions. Final macro-F1 goes from 0.8801 to 0.8805 for the evaluation model and from 0.8695 to 0.8714 for the demo model. Shared connections link one more benign session. Removing all 38 gives the same scores to four decimals. All attack predictions are unchanged.
+
+The large P3 hosted set contains 3,005 sessions from 6 to 8 December. The demo model called 610 of 616 Claude sessions and 2,385 of 2,389 Codex sessions benign. It called none an attack. The smaller hosted sets are weak evidence of generalisation. Of their 60 sessions, 49 come from the same four processes as the hosted training and calibration rows (15 of 15 in the Stage I holdout, 10 of 10 in the 20:22 recording and 24 of 35 in the solo recording).
+
+After Ollama changed from 0.40.19 to 0.40.26, streamed replies grew by 23 bytes, and both the demo and evaluation models recognised emulator A in 0 of 20 Docker test sessions (17 undecided, 3 called C, none called benign). The detector depends on the server version's exact reply size: a candidate retrained on recordings from the new version recognised 19 of 20 on the same laptop and setup that supplied its training cycles, and a further 40-byte increase dropped it to 6 of 20.
 
 ## 9. Docker demo candidate
 

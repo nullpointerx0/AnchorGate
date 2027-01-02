@@ -27,7 +27,11 @@ collections, the one `extra` test session and the stored verdicts, and the scrip
   row** (as benign) and 44 hosted sessions from the 10 December recording; calibration used local calibration rows
   and 9 hosted sessions of that recording. So the L1, L2 and L3 results are in-sample.
 - **Held out:** the A, B, C and benign test rows, and the whole hosted cohort (6 to 8 December, `load_hosted`),
-  none of which was used to fit or calibrate it. From the 10 December recording only the `test` split is held out.
+  none of which was used to fit or calibrate it by session ID. Only the later Stage I hosted test windows are held out by row. The same four processes occur in training and calibration.
+
+In the historical split, 13 of 329 stored group keys cross splits, all benign OpenCode. Of 275 benign Test 1 sessions, 37 share a stored process key with training (24) or calibration (13). Removing those 37 leaves 413 sessions. Final macro-F1 goes from 0.8801 to 0.8805 for the evaluation model and from 0.8695 to 0.8714 for the demo model. Shared connections link one more benign session. Removing all 38 gives the same scores to four decimals. All attack predictions are unchanged.
+
+The large P3 hosted set contains 3,005 sessions from 6 to 8 December. The demo model called 610 of 616 Claude sessions and 2,385 of 2,389 Codex sessions benign. It called none an attack. The smaller hosted sets are weak evidence of generalisation. Of their 60 sessions, 49 come from the same four processes as the hosted training and calibration rows (15 of 15 in the Stage I holdout, 10 of 10 in the 20:22 recording and 24 of 35 in the solo recording).
 - False alarm = a benign session (L1 to L3 and hosted included) called A, B or C.
 - Under F, B gets much worse with no rule (27 to 15 called B, 2 to 11 called benign). That is what better
   attribution alone does to the demo model on these recordings, and why the live demo keeps the old attribution.

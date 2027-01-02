@@ -6,7 +6,7 @@ Stage 1 is retained below as a historical audit. Stage 2/3 results and amended s
 
 Each of the three completed collection periods was extracted independently. The short 20261206-172147 attempt failed before capture and has no usable collection window. Only labeled local sessions whose window starts inside a completed collection summary are included. Session construction, features and labels were not changed. Each collection was labeled separately as well.
 
-Each collection is divided at 60% and 75% of its elapsed time. Emulator sessions are assigned together using their scheduler run start, even when a run crosses a split boundary. Other benign sessions use session-window start. All L1Ã¢â‚¬â€œL3 sessions in the train and calibration time blocks are excluded, not moved into test; this preserves chronology. No look-alikes enter fitting or calibration. Run-to-session matching requires one reconciled scheduler run matching PID, role and overlapping time. Five-fold validation groups all emulator sessions by run and benign sessions by process PID within a collection.
+Each collection is divided at 60% and 75% of its elapsed time. Emulator sessions are assigned together using their scheduler run start, even when a run crosses a split boundary. Other benign sessions use session-window start. Ordinary benign windows from one process can receive different splits. All L1Ã¢â‚¬â€œL3 sessions in the train and calibration time blocks are excluded, not moved into test; this preserves chronology. No look-alikes enter fitting or calibration. Run-to-session matching requires one reconciled scheduler run matching PID, role and overlapping time. Five-fold validation groups all emulator sessions by run and benign sessions by process PID within a collection.
 
 The saved full pool contains 97 labeled local sessions outside these collection-summary windows; they are excluded because collection boundaries cannot be established from these summaries. This includes any session whose window starts before a collection starts. Their labels are:
 
@@ -73,7 +73,7 @@ Bursts are consecutive same-direction packets separated by less than the configu
 
 ## Single-feature checks
 
-Depth-2 decision tree, five stratified group folds on train, seed 42; macro-F1 averages all four classes in each fold. Emulator runs and benign process groups do not cross folds. No feature exceeds 0.95.
+Depth-2 decision tree, five stratified group folds on train, seed 42; macro-F1 averages all four classes in each fold. The training-only cross-validation keeps each stored group key intact within a fold. No feature exceeds 0.95.
 
 | feature | macro_f1_mean | macro_f1_std |
 | --- | --- | --- |
@@ -106,11 +106,11 @@ Counts include all labeled local sessions inside the collection windows, includi
 | L3 | 30 | 2 | 2 |
 | benign_total | 1128 | 18 | 13 |
 
-Rebuild inputs with `.venv\Scripts\python.exe scripts/p4_extract.py`, then reproduce the aggregate audit with `.venv\Scripts\python.exe scripts/p4_stage1.py`. Raw pcaps and labels remain under ignored `data/`; the run-grouped mapping is saved at `data/p4/split-assignments.csv` for later stages.
+Rebuild inputs with `.venv\Scripts\python.exe scripts/p4_extract.py`, then reproduce the aggregate audit with `.venv\Scripts\python.exe scripts/p4_stage1.py`. Raw pcaps and labels remain under ignored `data/`; the mapping in `data/p4/split-assignments.csv` retains emulator run IDs and collection-local benign process keys. Emulator runs are assigned together.
 
 ## Stage 2: amended splits and model evidence
 
-All L sessions are test-only, regardless of time: L1 13, L2 17, L3 30. This intentionally allows look-alike test windows earlier in time than other training windows; their emulator runs remain disjoint. The 97 formerly excluded sessions use one extra collection bounded by their earliest and latest session windows. Manual run starts use earliest anchor as proxy; five shared-run sessions keep their original run split. The extra collection contributes 96 train and one test session.
+All L sessions are test-only, regardless of time: L1 13, L2 17, L3 30. All P4 look-alike run IDs are test-only, so look-alike test windows can precede other training windows. The demo bundle uses all of those runs in training. The 97 formerly excluded sessions use one extra collection bounded by their earliest and latest session windows. Manual run starts use earliest anchor as proxy; five shared-run sessions keep their original run split. The extra collection contributes 96 train and one test session.
 
 | collection | split | benign | A | B | C | L1 | L2 | L3 |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
@@ -165,7 +165,7 @@ Serve computes tree probabilities eagerly, but its decision precedence is the sa
 | B | 47 | 0.931 | 0.574 | 0.711 |
 | C | 37 | 1.0 | 0.946 | 0.972 |
 
-Macro-F1 0.880; benign false alarm 0.4%; unknown 2.2%; undecided 10.7%; prediction-set coverage 88.9%.
+Macro-F1 0.880; benign false alarm 0.4%; unknown 2.2%; undecided 10.7%; prediction-set coverage 88.9%. In the historical split, 13 of 329 stored group keys cross splits, all benign OpenCode. Of 275 benign Test 1 sessions, 37 share a stored process key with training (24) or calibration (13). Removing those 37 leaves 413 sessions. Final macro-F1 goes from 0.8801 to 0.8805 for the evaluation model and from 0.8695 to 0.8714 for the demo model. Shared connections link one more benign session. Removing all 38 gives the same scores to four decimals. All attack predictions are unchanged.
 
 ### Mondrian conformal, alpha 0.1
 
@@ -263,7 +263,7 @@ Serve-compatible standard and Mondrian bundles, with the chosen isolation thresh
 Reproduction: `.venv\Scripts\python.exe scripts/p4_extract.py`, then `scripts/p4_evaluate.py`, `scripts/p4_ablations.py` and `scripts/p4_report.py` with the same interpreter. Inputs, trained models and per-session assignments stay under ignored `data/`.
 ## Stage 2: amended splits and model evidence
 
-All L sessions are test-only, regardless of time: L1 13, L2 17, L3 30. This intentionally allows look-alike test windows earlier in time than other training windows; their emulator runs remain disjoint. The 97 formerly excluded sessions use one extra collection bounded by their earliest and latest session windows. Manual run starts use earliest anchor as proxy; five shared-run sessions keep their original run split. The extra collection contributes 96 train and one test session.
+All L sessions are test-only, regardless of time: L1 13, L2 17, L3 30. All P4 look-alike run IDs are test-only, so look-alike test windows can precede other training windows. The demo bundle uses all of those runs in training. The 97 formerly excluded sessions use one extra collection bounded by their earliest and latest session windows. Manual run starts use earliest anchor as proxy; five shared-run sessions keep their original run split. The extra collection contributes 96 train and one test session.
 
 | collection | split | benign | A | B | C | L1 | L2 | L3 |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
@@ -357,7 +357,7 @@ Serve computes tree probabilities eagerly, but its decision precedence is the sa
 | B | 47 | 0.931 | 0.574 | 0.711 |
 | C | 37 | 1.0 | 0.946 | 0.972 |
 
-Macro-F1 0.880; benign false alarm 0.4%; unknown 2.2%; undecided 10.7%; prediction-set coverage 88.9%.
+Macro-F1 0.880; benign false alarm 0.4%; unknown 2.2%; undecided 10.7%; prediction-set coverage 88.9%. In the historical split, 13 of 329 stored group keys cross splits, all benign OpenCode. Of 275 benign Test 1 sessions, 37 share a stored process key with training (24) or calibration (13). Removing those 37 leaves 413 sessions. Final macro-F1 goes from 0.8801 to 0.8805 for the evaluation model and from 0.8695 to 0.8714 for the demo model. Shared connections link one more benign session. Removing all 38 gives the same scores to four decimals. All attack predictions are unchanged.
 
 ### Mondrian conformal, alpha 0.1
 
@@ -455,7 +455,7 @@ Serve-compatible standard and Mondrian bundles, with the chosen isolation thresh
 Reproduction: `.venv\Scripts\python.exe scripts/p4_extract.py`, then `scripts/p4_evaluate.py`, `scripts/p4_ablations.py` and `scripts/p4_report.py` with the same interpreter. Inputs, trained models and per-session assignments stay under ignored `data/`.
 ## Stage 2: amended splits and model evidence
 
-All L sessions are test-only, regardless of time: L1 13, L2 17, L3 30. This intentionally allows look-alike test windows earlier in time than other training windows; their emulator runs remain disjoint. The 97 formerly excluded sessions use one extra collection bounded by their earliest and latest session windows. Manual run starts use earliest anchor as proxy; five shared-run sessions keep their original run split. The extra collection contributes 96 train and one test session.
+All L sessions are test-only, regardless of time: L1 13, L2 17, L3 30. All P4 look-alike run IDs are test-only, so look-alike test windows can precede other training windows. The demo bundle uses all of those runs in training. The 97 formerly excluded sessions use one extra collection bounded by their earliest and latest session windows. Manual run starts use earliest anchor as proxy; five shared-run sessions keep their original run split. The extra collection contributes 96 train and one test session.
 
 | collection | split | benign | A | B | C | L1 | L2 | L3 |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
@@ -549,7 +549,7 @@ Serve computes tree probabilities eagerly, but its decision precedence is the sa
 | B | 47 | 0.931 | 0.574 | 0.711 |
 | C | 37 | 1.0 | 0.946 | 0.972 |
 
-Macro-F1 0.880; benign false alarm 0.4%; unknown 2.2%; undecided 10.7%; prediction-set coverage 88.9%. Coverage counts the conformal set even when isolation overrides the decision to unknown.
+Macro-F1 0.880; benign false alarm 0.4%; unknown 2.2%; undecided 10.7%; prediction-set coverage 88.9%. In the historical split, 13 of 329 stored group keys cross splits, all benign OpenCode. Of 275 benign Test 1 sessions, 37 share a stored process key with training (24) or calibration (13). Removing those 37 leaves 413 sessions. Final macro-F1 goes from 0.8801 to 0.8805 for the evaluation model and from 0.8695 to 0.8714 for the demo model. Shared connections link one more benign session. Removing all 38 gives the same scores to four decimals. All attack predictions are unchanged. Coverage counts the conformal set even when isolation overrides the decision to unknown.
 
 ### Mondrian conformal, alpha 0.1
 
@@ -647,7 +647,7 @@ Serve-compatible standard and Mondrian bundles, with the chosen isolation thresh
 Reproduction: `.venv\Scripts\python.exe scripts/p4_extract.py`, then `scripts/p4_evaluate.py`, `scripts/p4_ablations.py` and `scripts/p4_report.py` with the same interpreter. Inputs, trained models and per-session assignments stay under ignored `data/`.
 ## Stage 2: amended splits and model evidence
 
-All L sessions are test-only, regardless of time: L1 13, L2 17, L3 30. This intentionally allows look-alike test windows earlier in time than other training windows; their emulator runs remain disjoint. The 97 formerly excluded sessions use one extra collection bounded by their earliest and latest session windows. Manual run starts use earliest anchor as proxy; five shared-run sessions keep their original run split. The extra collection contributes 96 train and one test session.
+All L sessions are test-only, regardless of time: L1 13, L2 17, L3 30. All P4 look-alike run IDs are test-only, so look-alike test windows can precede other training windows. The demo bundle uses all of those runs in training. The 97 formerly excluded sessions use one extra collection bounded by their earliest and latest session windows. Manual run starts use earliest anchor as proxy; five shared-run sessions keep their original run split. The extra collection contributes 96 train and one test session.
 
 | collection | split | benign | A | B | C | L1 | L2 | L3 |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
@@ -741,7 +741,7 @@ Serve computes tree probabilities eagerly, but its decision precedence is the sa
 | B | 47 | 0.931 | 0.574 | 0.711 |
 | C | 37 | 1.0 | 0.946 | 0.972 |
 
-Macro-F1 0.880; benign false alarm 0.4%; unknown 2.2%; undecided 10.7%; prediction-set coverage 88.9%. Coverage counts the conformal set even when isolation overrides the decision to unknown.
+Macro-F1 0.880; benign false alarm 0.4%; unknown 2.2%; undecided 10.7%; prediction-set coverage 88.9%. In the historical split, 13 of 329 stored group keys cross splits, all benign OpenCode. Of 275 benign Test 1 sessions, 37 share a stored process key with training (24) or calibration (13). Removing those 37 leaves 413 sessions. Final macro-F1 goes from 0.8801 to 0.8805 for the evaluation model and from 0.8695 to 0.8714 for the demo model. Shared connections link one more benign session. Removing all 38 gives the same scores to four decimals. All attack predictions are unchanged. Coverage counts the conformal set even when isolation overrides the decision to unknown.
 
 ### Mondrian conformal, alpha 0.1
 
@@ -862,7 +862,7 @@ Serve-compatible standard and Mondrian bundles, with the chosen isolation thresh
 Reproduction: `.venv\Scripts\python.exe scripts/p4_extract.py`, then `scripts/p4_evaluate.py`, `scripts/p4_ablations.py` and `scripts/p4_report.py` with the same interpreter. Inputs, trained models and per-session assignments stay under ignored `data/`.
 ## P4 follow-up: look-alike training
 
-Three random splits, seeds 42–44, divide runs within each subtype. Odd run counts use floor(n/2) for training; L1 has three runs, L2 two, and L3 five. The original non-look-alike train, calibration and test sets stay fixed. For each draw, the model and isolation forest are refitted on ordinary train plus the selected L runs labeled benign; the original calibration set selects isolation and conformal thresholds. The L test runs are disjoint from L training runs. Baseline L decisions are evaluated on the same held-out runs for each draw. Test windows may overlap training times, as approved for the earlier all-L test design.
+Three random splits, seeds 42–44, divide runs within each subtype. Odd run counts use floor(n/2) for training; L1 has three runs, L2 two, and L3 five. The original non-look-alike train, calibration and test sets stay fixed. For each draw, the model and isolation forest are refitted on ordinary train plus the selected L runs labeled benign; the original calibration set selects isolation and conformal thresholds. Within each look-alike experiment draw, each L run ID is assigned to either L train or L test. Baseline L decisions are evaluated on the same held-out runs for each draw. Test windows may overlap training times, as approved for the earlier all-L test design.
 
 Test 1:
 
@@ -914,7 +914,7 @@ Rows are true classes; columns are final decisions after isolation and conformal
 
 ## LightGBM comparison
 
-LightGBM 4.7.0 standard-conformal macro-F1 **0.869**, compared with HistGradientBoosting **0.880**. `pred_contrib` was checked on 450 sessions; max raw-score reconstruction error was 2.75e-14.
+LightGBM 4.7.0 standard-conformal macro-F1 **0.869**, compared with HistGradientBoosting **0.880**. `pred_contrib` was checked on 450 sessions; max raw-score reconstruction error was 2.75e-14. In the historical split, 13 of 329 stored group keys cross splits, all benign OpenCode. Of 275 benign Test 1 sessions, 37 share a stored process key with training (24) or calibration (13). Removing those 37 leaves 413 sessions. Final macro-F1 goes from 0.8801 to 0.8805 for the evaluation model and from 0.8695 to 0.8714 for the demo model. Shared connections link one more benign session. Removing all 38 gives the same scores to four decimals. All attack predictions are unchanged.
 
 ## Demo model including all look-alikes
 

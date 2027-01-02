@@ -24,7 +24,7 @@ Everything here comes from the existing P4 pool and captures. No new traffic, no
 
 ## 1. Source numbers
 
-**Top-label** scores take the most probable class and ignore unknown and undecided. They are not the final-decision scores (macro-F1 0.880, false alarm 0.4%), which are what the gateway would actually report.
+**Top-label** scores take the most probable class and ignore unknown and undecided. They are not the final-decision scores (macro-F1 0.880, false alarm 0.4%), which are what the gateway would actually report. In the historical split, 13 of 329 stored group keys cross splits, all benign OpenCode. Of 275 benign Test 1 sessions, 37 share a stored process key with training (24) or calibration (13). Removing those 37 leaves 413 sessions. Final macro-F1 goes from 0.8801 to 0.8805 for the evaluation model and from 0.8695 to 0.8714 for the demo model. Shared connections link one more benign session. Removing all 38 gives the same scores to four decimals. All attack predictions are unchanged.
 
 | Top-label model (Test 1, n=450) | macro-F1 | F1 benign | F1 A | F1 B | F1 C | benign false alarm |
 | --- | --- | --- | --- | --- | --- | --- |
@@ -70,6 +70,8 @@ Stage 1 (`split-counts.csv`) used only windows inside the three collection summa
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | baseline, 23 features | 0.880 | 0.968 | 0.870 | 0.711 | 0.972 | 0.4% | 2.2% | 10.7% | 88.9% |
 | no server-name information (ECH-like) | 0.877 | 0.962 | 0.864 | 0.711 | 0.972 | 0.7% | 2.9% | 10.0% | 89.1% |
+
+The Test 1 baseline includes benign OpenCode process overlap. See the four-decimal sensitivity results in the Test 1 score note above.
 
 | Hosted cohort | model | n | false alarm | unknown | undecided | benign |
 | --- | --- | --- | --- | --- | --- | --- |
@@ -131,7 +133,7 @@ The model's probabilities sit very close to 0 or 1, so the standard cutoff at al
 
 Even the all-sessions coverage is slightly under target at alpha 0.05 (93.8% against 95.0%), 0.10 (88.9% against 90.0%), 0.15 (84.9% against 85.0%). Mondrian's B cutoff comes from only 19 calibration sessions.
 
-**The guarantee is marginal.** Standard conformal promises that, averaged over all sessions, the true class is in the set at least 1 - alpha of the time, and only if calibration and test sessions are exchangeable (look like draws from the same source). It promises nothing for each class: a class with many sessions can carry the average while another falls well short. Here the split is by time and neighbouring windows are correlated, so exchangeability is doubtful. Mondrian targets each class separately, but it needs the same assumption: at alpha 0.10 its benign coverage is 74.2%, below the 90% target.
+**The guarantee is marginal.** Standard conformal promises that, averaged over all sessions, the true class is in the set at least 1 - alpha of the time, and only if calibration and test sessions are exchangeable (look like draws from the same source). It promises nothing for each class: a class with many sessions can carry the average while another falls well short. P4 assigns rows using collection-local time cuts. Some benign groups cross splits, and neighbouring windows are correlated, so exchangeability is doubtful. Mondrian targets each class separately, but it needs the same assumption: at alpha 0.10 its benign coverage is 74.2%, below the 90% target.
 
 ## 4. Class B
 
@@ -227,6 +229,8 @@ Added features: `prev_bytes_up`, `prev_bytes_down`, `prev_n_bursts_up`, `prev_n_
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | baseline, 23 features | 0.880 | 0.968 | 0.870 | 0.711 | 0.972 | 0.4% | 2.2% | 10.7% | 88.9% |
 | candidate, 27 features | 0.925 | 0.970 | 0.917 | 0.825 | 0.986 | 0.0% | 1.6% | 8.4% | 91.6% |
+
+The Test 1 baseline includes benign OpenCode process overlap. See the four-decimal sensitivity results in the Test 1 score note above.
 
 | Gate condition | baseline | candidate | result |
 | --- | --- | --- | --- |

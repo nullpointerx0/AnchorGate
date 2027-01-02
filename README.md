@@ -8,8 +8,9 @@ Collection includes real OpenCode, Codex CLI and Claude Code activity alongside 
 
 ## Status and results
 
-- The P4 later-time Test 1 reported **macro-F1 0.880** for the HistGradientBoosting evaluation model. See [P4 results](results/p4/RESULTS.md) for the split, controls and limitations.
-- The demo uses a **LightGBM Stage I hosted candidate**, evaluated and compared with the previous demo model in [Stage I notes](results/stage-i/NOTES.md). This is distinct from the P4 evaluation model.
+- P4 Test 1 reported **macro-F1 0.880** for the HistGradientBoosting evaluation model. See [P4 results](results/p4/RESULTS.md) for the split, controls and limitations. In the historical split, 13 of 329 stored group keys cross splits, all benign OpenCode. Of 275 benign Test 1 sessions, 37 share a stored process key with training (24) or calibration (13). Removing those 37 leaves 413 sessions. Final macro-F1 goes from 0.8801 to 0.8805 for the evaluation model and from 0.8695 to 0.8714 for the demo model. Shared connections link one more benign session. Removing all 38 gives the same scores to four decimals. All attack predictions are unchanged.
+- The demo uses a **LightGBM Stage I hosted candidate**, evaluated and compared with the previous demo model in [Stage I notes](results/stage-i/NOTES.md). This is distinct from the P4 evaluation model. The large P3 hosted set contains 3,005 sessions from 6 to 8 December. The demo model called 610 of 616 Claude sessions and 2,385 of 2,389 Codex sessions benign. It called none an attack. The smaller hosted sets are weak evidence of generalisation. Of their 60 sessions, 49 come from the same four processes as the hosted training and calibration rows (15 of 15 in the Stage I holdout, 10 of 10 in the 20:22 recording and 24 of 35 in the solo recording).
+- After Ollama changed from 0.40.19 to 0.40.26, streamed replies grew by 23 bytes, and both the demo and evaluation models recognised emulator A in 0 of 20 Docker test sessions (17 undecided, 3 called C, none called benign). The detector depends on the server version's exact reply size: a candidate retrained on recordings from the new version recognised 19 of 20 on the same laptop and setup that supplied its training cycles, and a further 40-byte increase dropped it to 6 of 20.
 - Neural models and Raspberry Pi deployment remain future work.
 
 ## Running the demo
