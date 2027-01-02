@@ -47,8 +47,12 @@ try {
         $oldFlags[$flag]=[Environment]::GetEnvironmentVariable($flag,'Process')
         [Environment]::SetEnvironmentVariable($flag,'true','Process')
     }
-    $logger=Start-Process -FilePath $cli -ArgumentList ($cliPrefix+@('device-logger','--gateway',$Gateway,'--anchors',"`"$anchors`"")) -WorkingDirectory $root -WindowStyle Hidden -PassThru
-    Write-Host "[demo] Anchors: $anchors; logger PID: $($logger.Id)"
+    if (-not $Solo) {
+        $logger=Start-Process -FilePath $cli -ArgumentList ($cliPrefix+@('device-logger','--gateway',$Gateway,'--anchors',"`"$anchors`"")) -WorkingDirectory $root -WindowStyle Hidden -PassThru
+        Write-Host "[demo] Anchors: $anchors; logger PID: $($logger.Id)"
+    } else {
+        Write-Host "[demo] Anchors: $anchors"
+    }
     if ($Role -eq 'benign') {
         $work=if ($NetBirdGateway) { Join-Path $runDir 'benign-work' } else { Join-Path $root "data/demo-benign-$runId" }
         New-Item -ItemType Directory -Force $work | Out-Null
@@ -75,8 +79,7 @@ def average(values):
     if ($code -ne 0) { throw "Demo client exited with code $code." }
 } finally {
     if ($logger -and -not $logger.HasExited) {
-        if ($Solo) { Stop-SoloProcessTree $logger.Id }
-        else { Stop-Process -Id $logger.Id -ErrorAction SilentlyContinue }
+        Stop-Process -Id $logger.Id -ErrorAction SilentlyContinue
     }
     if ($Solo) { $env:PYTHONPATH=$oldPythonPath }
     $env:ANCHORGATE_ANCHOR_DIR=$oldAnchor
