@@ -5,6 +5,7 @@ param(
     [string]$StopFile,
     [string]$UplinkInterface,
     [switch]$Demo,
+    [switch]$Solo,
     [string]$PeerIP,
     [string]$RunDirectory,
     [ValidatePattern('^r[0-9]{2}$')][string]$Segment
@@ -117,11 +118,21 @@ if ($LASTEXITCODE -ne 0 -or $links -notmatch '(?im)^\s*NULL\s') {
 Write-Host '[capture] Loopback link type: DLT_NULL (4 bytes); IPv4 snaplen 38, IPv6 snaplen 58.'
 New-Item -ItemType Directory -Force data/pcap/raw | Out-Null
 $cli = Join-Path (Get-Location) '.venv\Scripts\anchorgate.exe'
+$python=Join-Path (Get-Location) '.venv/Scripts/python.exe'
+$cliPrefix=@()
+if ($Solo) {
+    . "$PSScriptRoot/demo-python.ps1"
+    $python=Get-VerificationPython (Get-Location).Path
+    $cli=$python
+    $cliPrefix=@('-m','anchorgate.cli')
+    # Solo capture runs in its own PowerShell process.
+    $env:PYTHONPATH=Join-Path (Get-Location) 'src'
+}
 # Recover closed raw rotations left by an interrupted earlier capture, but never touch
 # a file while another dumpcap may still be writing it.
 if (@(Get-ChildItem -LiteralPath 'data/pcap/raw' -Filter '*.pcap' -File).Count) {
     if (Get-Process -Name dumpcap -ErrorAction SilentlyContinue) { throw 'Raw capture files and a running dumpcap were found; stop the earlier capture before recovery.' }
-    & $cli sanitize --in data/pcap/raw --out data/pcap --closed
+    & $cli @cliPrefix sanitize --in data/pcap/raw --out data/pcap --closed
     if ($LASTEXITCODE -ne 0) { throw 'Recovery sanitization failed; original raw files remain for inspection.' }
 }
 $jobs = @()
@@ -131,7 +142,7 @@ try {
     $jobs += Start-Process $Dumpcap -WindowStyle Hidden -PassThru -ArgumentList @('-i', "`"$hostedInterface`"", '-f', '"tcp port 443"', '-s', '2048', '-F', 'pcap', '-b', 'duration:60', '-w', 'data/pcap/raw/net.pcap')
     $jobs += Start-Process $Dumpcap -WindowStyle Hidden -PassThru -ArgumentList @('-i', "`"$LoopbackInterface`"", '-y', 'NULL', '-f', '"ip and (tcp port 11434 or tcp port 18080)"', '-s', '38', '-F', 'pcap', '-b', 'duration:60', '-w', 'data/pcap/loopback-ipv4.pcap')
     $jobs += Start-Process $Dumpcap -WindowStyle Hidden -PassThru -ArgumentList @('-i', "`"$LoopbackInterface`"", '-y', 'NULL', '-f', '"ip6 and (tcp port 11434 or tcp port 18080)"', '-s', '58', '-F', 'pcap', '-b', 'duration:60', '-w', 'data/pcap/loopback-ipv6.pcap')
-    $jobs += Start-Process $cli -WindowStyle Hidden -PassThru -ArgumentList @('sanitize', '--in', 'data/pcap/raw', '--out', 'data/pcap', '--watch')
+    $jobs += Start-Process $cli -WindowStyle Hidden -PassThru -ArgumentList ($cliPrefix+@('sanitize', '--in', 'data/pcap/raw', '--out', 'data/pcap', '--watch'))
     if ($Demo) {
         # Reject malformed TCP headers and non-first fragments before capture. The fixed snap lengths
         # end no later than the minimum TCP header; payload is never written to these files.
@@ -143,7 +154,6 @@ try {
     function RecoveryIdentity($p) { @{pid=$p.Id;started=([DateTimeOffset]$p.StartTime.ToUniversalTime()).ToUnixTimeMilliseconds()/1000.0} }
     $recoveryState=$recoveryDone+'.json'
     @{ parent=(RecoveryIdentity (Get-Process -Id $PID)); children=@(@($jobs+$demoJobs) | ForEach-Object { RecoveryIdentity $_ }); raw=(Join-Path (Get-Location) 'data/pcap/raw'); out=(Join-Path (Get-Location) 'data/pcap'); done=$recoveryDone } | ConvertTo-Json -Depth 5 | Set-Content -Encoding UTF8 $recoveryState
-    $python=Join-Path (Get-Location) '.venv/Scripts/python.exe'
     $recovery=Start-Process $python -ArgumentList @('-m','anchorgate.raw_recovery','--state',"`"$recoveryState`"") -WorkingDirectory (Get-Location).Path -WindowStyle Hidden -PassThru -RedirectStandardOutput ($recoveryDone+'.log') -RedirectStandardError ($recoveryDone+'.err.log')
     Start-Sleep -Seconds 1
     $recovery.Refresh()
@@ -159,13 +169,20 @@ try {
     # Stop the watcher first so it cannot race the final sanitization.
     if ($jobs.Count -ge 4) {
         $watcher = $jobs[3]
-        if (-not $watcher.HasExited) { Stop-Process -Id $watcher.Id; $watcher.WaitForExit() }
+        if (-not $watcher.HasExited) {
+            if ($Solo) { Stop-SoloProcessTree $watcher.Id }
+            else { Stop-Process -Id $watcher.Id; $watcher.WaitForExit() }
+        }
     }
     foreach ($job in @($jobs | Select-Object -First 3)) {
         if (-not $job.HasExited) { Stop-Process -Id $job.Id; $job.WaitForExit() }
     }
     foreach ($job in $demoJobs) { if (-not $job.HasExited) { Stop-Process -Id $job.Id; $job.WaitForExit() } }
-    & $cli sanitize --in data/pcap/raw --out data/pcap --closed
-    if ($LASTEXITCODE -ne 0) { Write-Error 'Final sanitization failed; inspect data/pcap/raw.' }
-    New-Item -ItemType File -Force $recoveryDone | Out-Null
+    try {
+        & $cli @cliPrefix sanitize --in data/pcap/raw --out data/pcap --closed
+        if ($LASTEXITCODE -ne 0) { Write-Error 'Final sanitization failed; inspect data/pcap/raw.' }
+    } finally {
+        if ($Solo -or $LASTEXITCODE -eq 0) { New-Item -ItemType File -Force $recoveryDone | Out-Null }
+        if ($Solo -and $recovery -and -not $recovery.WaitForExit(5000)) { Stop-SoloProcessTree $recovery.Id }
+    }
 }

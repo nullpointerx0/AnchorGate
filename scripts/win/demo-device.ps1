@@ -1,17 +1,28 @@
 param([Parameter(Mandatory=$true)][ValidateSet('benign','A','B','C','L')][string]$Role,
       [Parameter(Mandatory=$true)][string]$Gateway,
       [int]$Seconds=600,
-      [string]$NetBirdGateway=$env:ANCHORGATE_NETBIRD_GATEWAY)
+      [string]$NetBirdGateway=$env:ANCHORGATE_NETBIRD_GATEWAY,
+      [switch]$Solo)
 $ErrorActionPreference='Stop'
 $root=(Resolve-Path (Join-Path $PSScriptRoot '../..')).Path
 Set-Location $root
 $cli=Join-Path $root '.venv/Scripts/anchorgate.exe'
 $python=Join-Path $root '.venv/Scripts/python.exe'
+$cliPrefix=@()
+$oldPythonPath=$env:PYTHONPATH
+if ($Solo) {
+    if ($Gateway -ne '127.0.0.1' -or $NetBirdGateway) { throw 'Solo demo clients require the loopback gateway.' }
+    . "$PSScriptRoot/demo-python.ps1"
+    $python=Get-VerificationPython $root
+    $cli=$python
+    $cliPrefix=@('-m','anchorgate.cli')
+}
 $oldAnchor=$env:ANCHORGATE_ANCHOR_DIR
 $oldNetBird=$env:ANCHORGATE_NETBIRD_GATEWAY
 $oldFlags=@{}
 $logger=$null
 try {
+    if ($Solo) { $env:PYTHONPATH=Join-Path $root 'src' }
     if ($NetBirdGateway -and $NetBirdGateway -ne $Gateway) { throw 'The NetBird opt-in must match -Gateway exactly.' }
     if ($NetBirdGateway) {
         . "$PSScriptRoot/netbird-demo.ps1"
@@ -36,7 +47,7 @@ try {
         $oldFlags[$flag]=[Environment]::GetEnvironmentVariable($flag,'Process')
         [Environment]::SetEnvironmentVariable($flag,'true','Process')
     }
-    $logger=Start-Process -FilePath $cli -ArgumentList @('device-logger','--gateway',$Gateway,'--anchors',"`"$anchors`"") -WorkingDirectory $root -WindowStyle Hidden -PassThru
+    $logger=Start-Process -FilePath $cli -ArgumentList ($cliPrefix+@('device-logger','--gateway',$Gateway,'--anchors',"`"$anchors`"")) -WorkingDirectory $root -WindowStyle Hidden -PassThru
     Write-Host "[demo] Anchors: $anchors; logger PID: $($logger.Id)"
     if ($Role -eq 'benign') {
         $work=if ($NetBirdGateway) { Join-Path $runDir 'benign-work' } else { Join-Path $root "data/demo-benign-$runId" }
@@ -57,13 +68,17 @@ def average(values):
     else {
         $argsList=@('lab-client','--role',$Role,'--target-host',$Gateway,'--model','qwen3:4b','--run-seconds',"$Seconds")
         if ($Role -eq 'L') { $argsList+=@('--subtype','L2') }
-        & $cli @argsList
+        & $cli @cliPrefix @argsList
     }
     $code=$LASTEXITCODE
     Start-Sleep -Seconds 2
     if ($code -ne 0) { throw "Demo client exited with code $code." }
 } finally {
-    if ($logger -and -not $logger.HasExited) { Stop-Process -Id $logger.Id -ErrorAction SilentlyContinue }
+    if ($logger -and -not $logger.HasExited) {
+        if ($Solo) { Stop-SoloProcessTree $logger.Id }
+        else { Stop-Process -Id $logger.Id -ErrorAction SilentlyContinue }
+    }
+    if ($Solo) { $env:PYTHONPATH=$oldPythonPath }
     $env:ANCHORGATE_ANCHOR_DIR=$oldAnchor
     $env:ANCHORGATE_NETBIRD_GATEWAY=$oldNetBird
     foreach ($flag in $oldFlags.Keys) { [Environment]::SetEnvironmentVariable($flag,$oldFlags[$flag],'Process') }

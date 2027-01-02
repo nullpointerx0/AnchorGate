@@ -26,9 +26,15 @@ Containers stand in for the client laptops. One gateway container sits between t
 | Gateway on the lab | `172.30.0.2`: 11434 (Ollama, by DNAT), 18080 (sink), 8080 (device log and time) |
 | Service, container and device name | the names in the diagram, plus `lookalike-l1` at `172.30.0.18` and `lookalike-l3` at `172.30.0.19` in the `recording` profile |
 | Base | `python:3.13.17-slim-bookworm` with the exact package versions of the laptop's `.venv`, because the model bundle is a pickle |
-| Model bundle | `data/models/stage-i-hosted-candidate.joblib`, one file, mounted read-only in the gateway |
+| Model bundle | Defaults to `data/models/stage-i-hosted-candidate.joblib`, mounted read-only in the gateway |
 | Recording | gateway volume `/data` contains `demo-<time>.sqlite`, `pcap/`, `proclog/` (empty), logs and `run.json` |
 | Kept copy | after stop, copied to a new folder `data/docker-demo/<run-id>/` |
+
+## Choosing the model
+
+Set `ANCHORGATE_DEMO_MODEL` before running `docker-demo.ps1 start` to rehearse with a different bundle. Use an absolute path or a path relative to the repository root. With the variable unset, the launcher uses `models/stage-i-hosted-candidate.joblib` under `-DataRoot` (or under the checkout's `data/` by default). Start prints the selected file and the gateway's `model_version`. Status reports the running version.
+
+The overnight recorder and feasibility comparison use the pinned `stage-i-hosted-candidate.joblib` bundle by default.
 
 ## Decisions
 
