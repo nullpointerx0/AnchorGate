@@ -170,10 +170,9 @@ C:\My_projects_1\AIML_Proj\.venv\Scripts\python.exe -m anchorgate.cli serve --re
 
 Open http://127.0.0.1:8080. Stop it with Ctrl+C.
 
-@@SOLO@@
-### Do not use solo mode as a fallback yet
+### Do not use solo mode as a fallback
 
-`demo-solo.ps1` failed its live check on 2 January. About four minutes in, when OpenCode finishes, A, B and L2 lose their program names and fall into one shared `unattributed` row with changing verdicts. The cause is the launcher, not the model (`results/docker-rehearsal/SOLO_RUN.md`).
+`demo-solo.ps1` failed its live check twice on 2 January (`results/docker-rehearsal/SOLO_RUN.md`, `SOLO_RUN_2.md`). The program names are fixed, but it first scores each minute when only half of it is recorded, and the look-alike L2 showed `A` for 10 s. It keeps the old model, which left A `undecided` in 8 of 9 minutes. Use the replay instead.
 
 ### Last fallback: the break-glass recording of 10 December
 

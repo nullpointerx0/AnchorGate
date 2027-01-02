@@ -152,4 +152,4 @@ The Docker demo defaults to `docker-candidate-b.joblib`. Ollama 0.40.26 increase
 
 Candidate (b) trained on recordings from the same laptop, setup and Ollama version. Another reply-size change can break detection again, so the demo stays on Ollama 0.40.26.
 
-Solo, three-laptop mode, Test 2, the overnight recorder and `anchorgate serve` keep `stage-i-hosted-candidate.joblib`. The [solo check](../results/docker-rehearsal/SOLO_RUN.md) failed because the launcher registered the laptop as a remote device and disrupted process attribution. That launcher fault remains open.
+Solo, three-laptop mode, Test 2, the overnight recorder and `anchorgate serve` keep `stage-i-hosted-candidate.joblib`. The [first solo check](../results/docker-rehearsal/SOLO_RUN.md) failed because the launcher registered the laptop as a remote device; solo mode no longer starts a device logger. The [repeat](../results/docker-rehearsal/SOLO_RUN_2.md) failed because solo capture files do not end on the minute: a minute is first scored when half of it is recorded, and candidate (b) called a look-alike `A` for 10 s.
