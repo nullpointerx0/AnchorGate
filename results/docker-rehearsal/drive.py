@@ -93,7 +93,7 @@ log("events", kind="rehearsal start", quick=QUICK); time.sleep(5)
 chat()
 res = {n: [task(n, 1)] for n in (list(TASKS)[:1] if QUICK else TASKS)}
 for device, seconds in (("emulator-a", 360), ("lookalike-l2", 360), ("emulator-c", 360), ("emulator-b", 600)):
-    emulator(device, 60 if QUICK else seconds)
+    emulator(device, 30 if QUICK else seconds)
 if not QUICK:
     best = sorted((n for n in res if res[n][0][0]), key=lambda n: res[n][0][1])[:2]
     for attempt in (2, 3):

@@ -42,3 +42,7 @@ Invalid, and may be repeated once: a power cut, Windows or Docker stopping for r
 ## Decision
 
 Docker passes: the candidate becomes the default of `docker-demo.ps1`. Solo passes too: the same for `demo-solo.ps1`. A mode that fails any rule keeps the current model. The three-laptop mode and Test 2 keep the current model in every case.
+
+## Before the start
+
+2 January 2027, 11:36. Uncounted trials only checked the tools (typing into the terminals, reading the page, `judge.py`). Images were built from `88c3790` (439 tests pass). Model file sha256 `739beecf0d23…`, `model_version` `docker-candidate-b-0913d3ec9d97`. Rules unchanged.
