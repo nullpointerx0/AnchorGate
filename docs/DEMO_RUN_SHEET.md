@@ -172,7 +172,7 @@ Open http://127.0.0.1:8080. Stop it with Ctrl+C.
 
 ### Do not use solo mode as a fallback
 
-`demo-solo.ps1` failed its live check twice on 2 January (`results/docker-rehearsal/SOLO_RUN.md`, `SOLO_RUN_2.md`). The program names are fixed, but it first scores each minute when only half of it is recorded, and the look-alike L2 showed `A` for 10 s. It keeps the old model, which left A `undecided` in 8 of 9 minutes. Use the replay instead.
+`demo-solo.ps1` failed its live check twice on 2 January (`results/docker-rehearsal/SOLO_RUN.md`, `SOLO_RUN_2.md`). The program names are fixed, but it first scores each minute when only half of it is recorded, and the look-alike L2 showed `A` for 10 s. It keeps the old model, which by calculation leaves A `undecided` in 8 of 9 minutes of that recording. Use the replay instead.
 
 ### Last fallback: the break-glass recording of 10 December
 
