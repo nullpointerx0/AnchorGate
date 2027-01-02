@@ -183,6 +183,58 @@ def test_solo_worktree_runtime_and_model(tmp_path, mode):
         assert f"model={rollback}" in lines
 
 
+def test_device_launches_logger_only_for_lan(tmp_path):
+    ps = shutil.which("powershell") or shutil.which("pwsh")
+    if not ps:
+        pytest.skip("PowerShell unavailable")
+    worktree = tmp_path / "demo worktree"
+    scripts = worktree / "scripts/win"
+    scripts.mkdir(parents=True)
+    for name in ("demo-device.ps1", "demo-python.ps1"):
+        shutil.copy(ROOT / "scripts/win" / name, scripts)
+    python = worktree / ".venv/Scripts/python.exe"
+    python.parent.mkdir(parents=True)
+    python.touch()
+
+    fake_launch = r"""
+$ErrorActionPreference='Stop'
+function Invoke-FakePython { $global:LASTEXITCODE=0 }
+Set-Alias -Name (Join-Path $PWD '.venv/Scripts/python.exe') -Value Invoke-FakePython
+function opencode {
+    Write-Host "opencode|$($args[0..2] -join '|')|$env:ANCHORGATE_ANCHOR_DIR"
+    $global:LASTEXITCODE=0
+}
+function Start-Process($FilePath,$ArgumentList,$WorkingDirectory,$WindowStyle,[switch]$PassThru) {
+    Write-Host "launch|$FilePath|$($ArgumentList -join '|')|$WorkingDirectory|$WindowStyle|$PassThru"
+    [pscustomobject]@{Id=123;HasExited=$false}
+}
+function Stop-Process { [CmdletBinding()] param([int]$Id); Write-Host "stop|$Id" }
+function Get-Process { [CmdletBinding()] param([int]$Id) }
+function Start-Sleep($Seconds) {}
+$env:ANCHORGATE_NETBIRD_GATEWAY=''
+& ./scripts/win/demo-device.ps1 -Role benign -Gateway 192.168.1.10
+Write-Host 'solo'
+& ./scripts/win/demo-device.ps1 -Role benign -Gateway 127.0.0.1 -Solo
+"""
+    result = subprocess.run([ps, "-NoProfile", "-NonInteractive", "-Command", fake_launch],
+                            cwd=worktree, capture_output=True, text=True, timeout=20)
+    output = result.stdout + result.stderr
+    assert result.returncode == 0, output
+    lan, solo = result.stdout.split("\nsolo\n")
+    lan_anchor = next(line.split("|")[-1] for line in lan.splitlines() if line.startswith("opencode|"))
+    assert Path(lan_anchor).parent == worktree / "data/demo-anchors"
+    cli = worktree / ".venv/Scripts/anchorgate.exe"
+    assert [line for line in lan.splitlines() if line.startswith(("launch|", "opencode|", "stop|"))] == [
+        f'launch|{cli}|device-logger|--gateway|192.168.1.10|--anchors|"{lan_anchor}"|{worktree}|Hidden|True',
+        f"opencode|run|--model|ollama/qwen3:4b|{lan_anchor}",
+        "stop|123",
+    ]
+    assert "logger PID: 123" in lan
+    assert "opencode|run|--model|ollama/qwen3:4b|" in solo
+    assert "launch|" not in solo, solo
+    assert "logger PID:" not in solo
+
+
 def test_ollama_warmup_and_preflight_with_stub():
     ps = shutil.which('powershell') or shutil.which('pwsh')
     if not ps:
