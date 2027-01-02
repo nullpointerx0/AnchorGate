@@ -46,7 +46,7 @@ class Detector:
     def process_file(self, path: str | Path) -> dict:
         return self._process_files([Path(path)], [Path(path)])
 
-    def _process_files(self, paths: list[Path], new_paths: list[Path]) -> dict:
+    def _process_files(self, paths: list[Path], new_paths: list[Path], *, full_rebuild: bool = False) -> dict:
         """Rebuild sessions, classify them and save metadata for the dashboard."""
         started = time.perf_counter()
         packets = load_pcaps(paths, self.settings.tls_ports)
@@ -80,10 +80,12 @@ class Detector:
         sessions = build_sessions(packets, settings)
         preds = baseline.predict(self.bundle, sessions)
         decisions: Counter = Counter()
-        n_alerts = 0
         merged = sessions.merge(preds, on="session_id") if not sessions.empty else sessions
         from anchorgate.dashboard_data import explain, group_packets, provider, timeline
         packet_groups = group_packets(packets, settings.window_s)
+        records = []
+        alerts = []
+        covered = set() if full_rebuild else None
         for row in merged.to_dict("records"):
             subset = packet_groups.get(row['session_id'], packets.iloc[0:0])
             rec = {
@@ -106,19 +108,25 @@ class Detector:
                 'explanation': explain(self.bundle, row, row['top_label']) if 'clf' in self.bundle else [],
                 'iforest_threshold': self.bundle.get('iforest_threshold'),
             }
-            self.store.upsert_session(rec)
+            records.append(rec)
+            if covered is not None:
+                # Use endpoints of packets that actually produced a prediction.
+                endpoints = subset[["client_ip", "sni", "server_ip", "server_port"]].drop_duplicates()
+                covered.update(
+                    (ip, rec["window_start"], rec["window_end"], sni or f"{server_ip}:{port}")
+                    for ip, sni, server_ip, port in endpoints.itertuples(index=False, name=None)
+                )
             decisions[row["decision"]] += 1
             if row["decision"] in MALICIOUS:
                 p = row["probabilities"].get(row["decision"], 0.0)
-                self.store.add_alert(rec, "high", f"class {row['decision']} (p={p:.2f}, conformal set={row['prediction_set']})")
-                n_alerts += 1
+                alerts.append((rec, "high", f"class {row['decision']} (p={p:.2f}, conformal set={row['prediction_set']})"))
             elif row["decision"] == DECISION_UNKNOWN:
-                self.store.add_alert(rec, "low", f"traffic unlike anything in training (outlier score {row['outlier_score']:.3f})")
-                n_alerts += 1
+                alerts.append((rec, "low", f"traffic unlike anything in training (outlier score {row['outlier_score']:.3f})"))
+        self.store.save_predictions(records, alerts, covered)
         elapsed = time.perf_counter() - started
         for new_path in new_paths:
             self.store.mark_processed(str(new_path), len(merged), elapsed / len(new_paths))
-        return {"pcap_path": str(path), "sessions": int(len(merged)), "alerts": n_alerts, "decisions": dict(decisions)}
+        return {"pcap_path": str(path), "sessions": int(len(merged)), "alerts": len(alerts), "decisions": dict(decisions)}
 
     def process_new(self, pcap_dir: str | Path, excluded_paths: set[Path] | None = None) -> list[dict]:
         excluded = excluded_paths or set()
@@ -127,5 +135,5 @@ class Detector:
         if not new_paths:
             return []
         if self.settings.session_key == "process":
-            return [self._process_files(paths, new_paths)]
+            return [self._process_files(paths, new_paths, full_rebuild=True)]
         return [self.process_file(path) for path in new_paths]

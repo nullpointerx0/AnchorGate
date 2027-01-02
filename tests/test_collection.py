@@ -1,5 +1,7 @@
 import json
 import random
+import sqlite3
+from contextlib import closing
 from pathlib import Path
 
 import pytest
@@ -119,6 +121,167 @@ def test_live_process_sessions_combine_pcaps(tmp_path, make_pcap, monkeypatch):
     assert len(result) == 1 and len(seen[0]) == 1
     assert seen[0].iloc[0].n_flows == 2
     assert seen[0].iloc[0].session_id == 'node.exe:77@1200'
+
+
+@pytest.fixture
+def live_process_detector(tmp_path, monkeypatch):
+    from anchorgate.config import Settings
+    from anchorgate.detect import Detector
+    from anchorgate.models import baseline
+
+    def predict(bundle, sessions):
+        result = sessions[["session_id"]].copy()
+        result["decision"] = ["A" if name == "unknown" else "benign" for name in sessions.get("process_name", [])]
+        result["top_label"] = result["decision"]
+        result["probabilities"] = [{"A": 1.0} if d == "A" else {"benign": 1.0} for d in result["decision"]]
+        result["prediction_set"] = [[d] for d in result["decision"]]
+        result["outlier_score"] = 0.0
+        return result
+
+    monkeypatch.setattr(baseline, "load", lambda path: {"version": "test", "window_s": 60.0})
+    monkeypatch.setattr(baseline, "predict", predict)
+    monkeypatch.setenv("ANCHORGATE_AI_ENDPOINTS", "172.30.0.2:11434,172.30.0.3:11434")
+    monkeypatch.setenv("ANCHORGATE_ATTRIBUTION", "legacy")
+    model = tmp_path / "model.joblib"
+    model.touch()
+    proc_dir = tmp_path / "proclog"
+    proc_dir.mkdir()
+    store = Store(tmp_path / "state.sqlite", wal=True)
+    with closing(store.conn):
+        detector = Detector(model, store, Settings(session_key="process"), str(proc_dir), demo_mode=True)
+        detector.gateway_id = "gateway"
+        yield detector
+
+
+def _watch_frames(start=1259.2, port=40001, endpoint="172.30.0.2", client="172.30.0.11"):
+    from conftest import _frame
+
+    return [
+        (start, _frame(client, endpoint, port, 11434, b"req")),
+        (start + 0.1, _frame(endpoint, client, 11434, port, b"resp")),
+    ]
+
+
+def _watch_owner(detector, port=40001, pid=77, endpoint="172.30.0.2"):
+    from anchorgate.schemas import DeviceBatch
+
+    record = dict(ts=1260.1, pid=pid, process_name="node", laddr="172.30.0.11",
+                  lport=port, raddr=endpoint, rport=11434)
+    if detector.settings.attribution == "lifetime":
+        record.update(seen_until=1260.4, observer="lifetime")
+    if detector.demo_mode:
+        batch = DeviceBatch(os="Linux", device_ip=record["laddr"], clock_offset=0, records=[record])
+        detector.store.add_device_batch("client", batch)
+    else:
+        with (Path(detector.proclog) / "owners.jsonl").open("a", encoding="utf-8") as log:
+            log.write(json.dumps(record) + "\n")
+
+
+@pytest.mark.parametrize("demo_mode,attribution", [(True, "legacy"), (False, "legacy"), (True, "lifetime")])
+def test_live_rebuild_replaces_late_owner_and_alert(live_process_detector, make_pcap, tmp_path, demo_mode, attribution):
+    detector = live_process_detector
+    detector.demo_mode = demo_mode
+    detector.settings.attribution = attribution
+    make_pcap(_watch_frames(), "01.pcap")
+    detector.process_new(tmp_path)
+    stale_id = ("gateway:" if demo_mode else "") + "unknown:172.30.0.2:11434@1200"
+    old, = detector.store.sessions()
+    assert old["session_id"] == stale_id
+    assert detector.store.alerts()[0]["session_id"] == stale_id
+
+    _watch_owner(detector)
+    make_pcap(_watch_frames(start=1259.7), "02.pcap")
+    detector.process_new(tmp_path)
+    replacement, = detector.store.sessions()
+    assert replacement["session_id"] == ("client:" if demo_mode else "") + "node:77@1200"
+    assert len(replacement["packet_timeline"]) == 4
+    assert detector.store.alerts() == []
+
+
+def test_live_rebuild_keeps_unknown_alongside_two_named_pids(live_process_detector, make_pcap, tmp_path):
+    detector = live_process_detector
+    _watch_owner(detector)
+    _watch_owner(detector, port=40002, pid=78)
+    make_pcap(_watch_frames(port=40003), "01.pcap")
+    detector.process_new(tmp_path)
+    unknown, = detector.store.sessions()
+    make_pcap(_watch_frames() + _watch_frames(port=40002), "02.pcap")
+    detector.process_new(tmp_path)
+    assert {row["session_id"] for row in detector.store.sessions()} == {
+        unknown["session_id"], "client:node:77@1200", "client:node:78@1200",
+    }
+    assert [alert["session_id"] for alert in detector.store.alerts()] == [unknown["session_id"]]
+
+
+@pytest.mark.parametrize("endpoint,client,start", [
+    ("172.30.0.3", "172.30.0.11", 1259.7),
+    ("172.30.0.2", "172.30.0.12", 1259.7),
+    ("172.30.0.2", "172.30.0.11", 1260.2),
+])
+def test_live_rebuild_keeps_unknown_without_matching_packets(
+    live_process_detector, make_pcap, tmp_path, endpoint, client, start,
+):
+    detector = live_process_detector
+    detector.demo_mode = False
+    missing = make_pcap(_watch_frames(), "01.pcap")
+    detector.process_new(tmp_path)
+    unknown, = detector.store.sessions()
+    missing.unlink()
+    _watch_owner(detector, port=40002, endpoint=endpoint)
+    make_pcap(_watch_frames(start=start, port=40002, endpoint=endpoint, client=client), "02.pcap")
+    detector.process_new(tmp_path)
+    rows = {row["session_id"]: row for row in detector.store.sessions()}
+    assert rows[unknown["session_id"]] == unknown
+    assert len(rows) == 2
+    assert [alert["session_id"] for alert in detector.store.alerts()] == [unknown["session_id"]]
+
+
+def test_single_pcap_api_detection_leaves_unknown_and_alert(live_process_detector, make_pcap, tmp_path):
+    detector = live_process_detector
+    detector.demo_mode = False
+    pcap = make_pcap(_watch_frames(), "01.pcap")
+    detector.process_new(tmp_path)
+    unknown, = detector.store.sessions()
+    _watch_owner(detector)
+    with TestClient(create_app(
+        str(tmp_path / "state.sqlite"), str(tmp_path / "model.joblib"), str(tmp_path),
+        watch=False, proclog=detector.proclog, session_key="process",
+    )) as api:
+        response = api.post("/api/v1/detect", json={"pcap_path": str(pcap)})
+    assert response.status_code == 200
+    assert {row["session_id"] for row in detector.store.sessions()} == {unknown["session_id"], "node:77@1200"}
+    assert [alert["session_id"] for alert in detector.store.alerts()] == [unknown["session_id"]]
+
+
+def test_live_rebuild_reader_and_retry_see_complete_replacement(
+    live_process_detector, make_pcap, tmp_path, monkeypatch,
+):
+    detector = live_process_detector
+    make_pcap(_watch_frames(), "01.pcap")
+    detector.process_new(tmp_path)
+    _watch_owner(detector)
+    pcap = make_pcap(_watch_frames(start=1259.7), "02.pcap")
+    old, = detector.store.sessions()
+    upsert = detector.store._upsert_session
+    with closing(sqlite3.connect(tmp_path / "state.sqlite")) as reader:
+        def ids(table):
+            return reader.execute(f"SELECT session_id FROM {table}").fetchall()
+
+        def fail_after_insert(record):
+            upsert(record)
+            assert ids("sessions") == ids("alerts") == [(old["session_id"],)]
+            raise sqlite3.OperationalError("simulated write failure")
+
+        with monkeypatch.context() as patch:
+            patch.setattr(detector.store, "_upsert_session", fail_after_insert)
+            with pytest.raises(sqlite3.OperationalError, match="simulated write failure"):
+                detector.process_new(tmp_path)
+        assert ids("sessions") == ids("alerts") == [(old["session_id"],)]
+        assert not detector.store.is_processed(str(pcap))
+
+        detector.process_new(tmp_path)
+        assert ids("sessions") == [("client:node:77@1200",)]
+        assert ids("alerts") == []
 
 
 def test_role_weights_and_overnight_budget():
@@ -250,9 +413,9 @@ def test_only_new_excludes_startup_pcaps_from_combined_sessions(tmp_path):
     det.settings = Settings(); det.settings.session_key = 'process'
     det.store = Store(tmp_path/'state.db')
     calls = []
-    det._process_files = lambda paths, fresh: calls.append((paths, fresh)) or {'ok': True}
+    det._process_files = lambda paths, fresh, *, full_rebuild: calls.append((paths, fresh, full_rebuild)) or {'ok': True}
     assert det.process_new(tmp_path, excluded) == [{'ok': True}]
-    assert calls == [([new], [new])]
+    assert calls == [([new], [new], True)]
 
 
 def test_only_new_snapshot_blocks_existing_manual_detection(tmp_path, monkeypatch):

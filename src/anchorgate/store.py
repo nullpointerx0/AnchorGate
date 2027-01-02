@@ -103,28 +103,65 @@ class Store:
 
     # --- writes -------------------------------------------------------------
     def upsert_session(self, rec: dict) -> None:
-        with self._lock:
-            self.conn.execute(
-                "INSERT OR REPLACE INTO sessions (session_id,client_ip,window_start,window_end,decision,top_label,probabilities,prediction_set,outlier_score,model_version,pcap_file,created_at,process_name,pid,device_id,provider,packet_timeline,explanation,iforest_threshold) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
-                (
-                    rec["session_id"], rec["client_ip"], rec["window_start"], rec["window_end"],
-                    rec["decision"], rec["top_label"], json.dumps(rec["probabilities"]),
-                    json.dumps(rec["prediction_set"]), rec["outlier_score"], rec["model_version"],
-                    rec.get("pcap_file", ""), time.time(), rec.get("process_name", ""), rec.get("pid", 0), rec.get("device_id", ""),
-                    rec.get('provider','Unknown'), json.dumps(rec.get('packet_timeline',[])), json.dumps(rec.get('explanation',[])), rec.get('iforest_threshold'),
-                ),
-            )
-            self.conn.commit()
+        with self._lock, self.conn:
+            self._upsert_session(rec)
+
+    def _upsert_session(self, rec: dict) -> None:
+        self.conn.execute(
+            "INSERT OR REPLACE INTO sessions (session_id,client_ip,window_start,window_end,decision,top_label,probabilities,prediction_set,outlier_score,model_version,pcap_file,created_at,process_name,pid,device_id,provider,packet_timeline,explanation,iforest_threshold) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+            (
+                rec["session_id"], rec["client_ip"], rec["window_start"], rec["window_end"],
+                rec["decision"], rec["top_label"], json.dumps(rec["probabilities"]),
+                json.dumps(rec["prediction_set"]), rec["outlier_score"], rec["model_version"],
+                rec.get("pcap_file", ""), time.time(), rec.get("process_name", ""), rec.get("pid", 0), rec.get("device_id", ""),
+                rec.get('provider','Unknown'), json.dumps(rec.get('packet_timeline',[])), json.dumps(rec.get('explanation',[])), rec.get('iforest_threshold'),
+            ),
+        )
 
     def add_alert(self, rec: dict, severity: str, reason: str) -> None:
-        with self._lock:
-            self.conn.execute(
-                "INSERT OR REPLACE INTO alerts (created_at, session_id, client_ip, window_start, window_end, "
-                "decision, severity, reason, model_version) VALUES (?,?,?,?,?,?,?,?,?)",
-                (time.time(), rec["session_id"], rec["client_ip"], rec["window_start"], rec["window_end"],
-                 rec["decision"], severity, reason, rec["model_version"]),
-            )
-            self.conn.commit()
+        with self._lock, self.conn:
+            self._add_alert(rec, severity, reason)
+
+    def _add_alert(self, rec: dict, severity: str, reason: str) -> None:
+        self.conn.execute(
+            "INSERT OR REPLACE INTO alerts (created_at, session_id, client_ip, window_start, window_end, "
+            "decision, severity, reason, model_version) VALUES (?,?,?,?,?,?,?,?,?)",
+            (time.time(), rec["session_id"], rec["client_ip"], rec["window_start"], rec["window_end"],
+             rec["decision"], severity, reason, rec["model_version"]),
+        )
+
+    def save_predictions(
+        self,
+        records: list[dict],
+        alerts: list[tuple[dict, str, str]],
+        covered: set[tuple[str, float, float, str]] | None = None,
+    ) -> None:
+        """Save predictions atomically, with optional full-rebuild packet coverage."""
+        with self._lock, self.conn:
+            if covered:
+                self._remove_stale_unknowns({rec["session_id"] for rec in records}, covered)
+            for rec in records:
+                self._upsert_session(rec)
+            for rec, severity, reason in alerts:
+                self._add_alert(rec, severity, reason)
+
+    def _remove_stale_unknowns(
+        self, rebuilt: set[str], covered: set[tuple[str, float, float, str]],
+    ) -> None:
+        candidates = self.conn.execute(
+            "SELECT session_id, device_id, client_ip, window_start, window_end "
+            "FROM sessions WHERE process_name = 'unknown'"
+        )
+        stale = []
+        for session_id, device_id, ip, start, end in candidates:
+            identity = session_id.rsplit("@", 1)[0]
+            if device_id:
+                identity = identity.removeprefix(f"{device_id}:")
+            endpoint = identity.removeprefix("unknown:")
+            if session_id not in rebuilt and (ip, start, end, endpoint) in covered:
+                stale.append((session_id,))
+        self.conn.executemany("DELETE FROM alerts WHERE session_id = ?", stale)
+        self.conn.executemany("DELETE FROM sessions WHERE session_id = ?", stale)
 
     def mark_processed(self, path: str, sessions: int, duration_s: float = 0) -> None:
         with self._lock:
