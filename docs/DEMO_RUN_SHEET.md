@@ -122,7 +122,7 @@ The login stays in the Docker volume `anchorgate-demo-claude-login`, so steps 4 
 |---|---|
 | A host is not `ready` in step 3 | Check the internet connection, wait one minute (it retries every minute), look again |
 | `claude auth login` tells you to use `/login` | `docker exec -it claude-code claude`, then type `/login` |
-| The container reports a blocked or unreachable host | Note only the host name and send it to me. Do not open anything else |
+| The container reports a blocked or unreachable host | Note only the host name and give it to the orchestrator. Do not open anything else |
 | `stop` says a `claude-code` container exists | Add `-ClaudeCode` |
 
 In the demo: use `-ClaudeCode` on `start`, `status` and `stop`, and run step 6. If it does not work, leave it out; everything else works without it.
