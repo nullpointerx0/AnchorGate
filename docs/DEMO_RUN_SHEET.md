@@ -1,6 +1,6 @@
 # Demo run sheet: one laptop, Docker
 
-For the review on 5 January 2027. Times and verdicts come from the live rehearsal on 2 January (`results/docker-rehearsal/`): 52 sessions, 52 right verdicts.
+For the review on 5 January 2027. Times and verdicts come from the live rehearsal on 2 January (`results/docker-rehearsal/`): 52 sessions, 52 right verdicts. The commands below were then run once more in this order with 3-minute attacks: 18 sessions, 17 right, one minute of C `undecided`.
 
 Every command runs in PowerShell 7, in this folder:
 
@@ -18,7 +18,7 @@ cd C:\My_projects_1\AIML_Proj\data\docker-demo-worktree
 |---|---|---|
 | Laptop on mains, lid open, Docker Desktop running | | |
 | Ollama is the held version | `.\scripts\win\ollama-hold.ps1 status` | `Version 0.40.26`, listening on `127.0.0.1`, `TrayRunning False` |
-| Start the demo | `.\scripts\win\docker-demo.ps1 start -DataRoot C:\My_projects_1\AIML_Proj\data` | `model_version: docker-candidate-b-0913d3ec9d97`, then `Dashboard http://127.0.0.1:8080` |
+| Start the demo | `.\scripts\win\docker-demo.ps1 start -DataRoot C:\My_projects_1\AIML_Proj\data` | `model_version: docker-candidate-b-0913d3ec9d97`, then `Dashboard http://127.0.0.1:8080`. Takes about 15 s |
 | Open the page | http://127.0.0.1:8080 | `Live` in the top bar |
 | **Wait 30 s before the first client** | | Otherwise the first connection can show as a separate `unattributed` row |
 
@@ -66,20 +66,66 @@ An audience member may choose their own prompt for OpenCode or the chat. That is
 .\scripts\win\docker-demo.ps1 stop -DataRoot C:\My_projects_1\AIML_Proj\data
 ```
 
-It takes about 2 minutes, mostly a fixed 75 s wait for the last minute. It ends with `Verified recording saved at C:\My_projects_1\AIML_Proj\data\docker-demo\<time>`.
+It takes about 85 s, mostly a fixed 75 s wait for the last minute. It ends with `Verified recording saved at C:\My_projects_1\AIML_Proj\data\docker-demo\<time>`.
 
-## 4. Claude Code (only after you have logged in)
+## 4. Claude Code
 
-Not rehearsed: the login was still to be done. **Its verdict has never been checked in this setup.** Try it once in private first. It is the only client that needs internet.
+### Log in once (before the review, in private, with internet)
 
-```powershell
-.\scripts\win\docker-demo.ps1 start -ClaudeCode -DataRoot C:\My_projects_1\AIML_Proj\data
-docker exec -it claude-code claude auth login
-docker exec -it claude-code claude
-.\scripts\win\docker-demo.ps1 stop -ClaudeCode -DataRoot C:\My_projects_1\AIML_Proj\data
-```
+The containers, the two allowed Claude hosts and the empty login volume were checked on 2 January without a login. The login itself and **the verdict on Claude traffic have not been checked in this setup.**
 
-The login is needed once. It stays in the Docker volume `anchorgate-demo-claude-login`. Details: `docs/DOCKER_DEMO.md`.
+1. `cd C:\My_projects_1\AIML_Proj\data\docker-demo-worktree`
+2. Start with the Claude container:
+
+   ```powershell
+   .\scripts\win\docker-demo.ps1 start -ClaudeCode -DataRoot C:\My_projects_1\AIML_Proj\data
+   ```
+
+3. Check that both hosts are ready. You should see `api.anthropic.com ... ready` and `platform.claude.com ... ready`:
+
+   ```powershell
+   docker logs gateway 2>&1 | Select-String ':443'
+   ```
+
+4. Log in. It prints a link. Open it in the laptop's browser, sign in, copy the code and paste it into this window:
+
+   ```powershell
+   docker exec -it claude-code claude auth login
+   ```
+
+   Do not show this window to anyone and do not save its text: the link and the code are secret.
+
+5. Check it. You should see `"loggedIn": true`:
+
+   ```powershell
+   docker exec claude-code claude auth status
+   ```
+
+6. Try one question. On first use Claude Code may ask for a theme and whether it may trust the folder; accept both. Then type `What does stats.py do? Answer in one sentence.`
+
+   ```powershell
+   docker exec -it claude-code claude
+   ```
+
+7. Within about 75 s the page should show a row with device `claude-code` and program `claude`. Expected verdict: `benign`. Write down what it really shows. Leave Claude Code with Ctrl+C twice.
+8. Stop:
+
+   ```powershell
+   .\scripts\win\docker-demo.ps1 stop -ClaudeCode -DataRoot C:\My_projects_1\AIML_Proj\data
+   ```
+
+The login stays in the Docker volume `anchorgate-demo-claude-login`, so steps 4 and 5 are needed only once. Never delete that volume unless you want to log in again.
+
+### If the login fails
+
+| What you see | Do this |
+|---|---|
+| A host is not `ready` in step 3 | Check the internet connection, wait one minute (it retries every minute), look again |
+| `claude auth login` tells you to use `/login` | `docker exec -it claude-code claude`, then type `/login` |
+| The container reports a blocked or unreachable host | Note only the host name and send it to me. Do not open anything else |
+| `stop` says a `claude-code` container exists | Add `-ClaudeCode` |
+
+In the demo: use `-ClaudeCode` on `start`, `status` and `stop`, and run step 6. If it does not work, leave it out; everything else works without it.
 
 ## 5. If something goes wrong
 
@@ -96,7 +142,7 @@ The login is needed once. It stays in the Docker volume `anchorgate-demo-claude-
 | An `unattributed` row with very few packets | A connection opened before the process logger was ready. Say so; it is not a second copy of the traffic |
 | A wrong or `undecided` verdict | Do not hide it. Open the reasons, and show the next minute |
 | No internet | Nothing changes, except that Claude Code does not work |
-| `stop` ends with an error | It keeps the containers. Read the message and run `stop` again |
+| `stop` ends with an error | It keeps the containers. Read the message and run `stop` again. If it says the database has no sessions, run one client for a minute first |
 
 ### Switch back to the old model
 
@@ -124,9 +170,25 @@ C:\My_projects_1\AIML_Proj\.venv\Scripts\python.exe -m anchorgate.cli serve --re
 
 Open http://127.0.0.1:8080. Stop it with Ctrl+C.
 
+@@SOLO@@
 ### Do not use solo mode as a fallback yet
 
 `demo-solo.ps1` failed its live check on 2 January. About four minutes in, when OpenCode finishes, A, B and L2 lose their program names and fall into one shared `unattributed` row with changing verdicts. The cause is the launcher, not the model (`results/docker-rehearsal/SOLO_RUN.md`).
+
+### Last fallback: the break-glass recording of 10 December
+
+Needs neither Docker, Ollama nor internet. Run it in the **main** folder. Tested on 2 January: checksums and features pass, and the page opens after 12 s.
+
+```powershell
+cd C:\My_projects_1\AIML_Proj
+.\scripts\win\break-glass.ps1 -Package 'dist\break-glass-20261210-225620.zip'
+```
+
+It prints each decision again, then opens http://127.0.0.1:18088 with the `Replay` badge: 37 sessions, 32 right, 4 `undecided`, no attack called benign. It has only one minute each of A, B and C, and **its A is `undecided`**, so prefer fallback 2. Close the page when done; the server it starts keeps running hidden until you stop it:
+
+```powershell
+Get-CimInstance Win32_Process | Where-Object CommandLine -match '--replay' | ForEach-Object { Stop-Process -Id $_.ProcessId -Force }
+```
 
 ## What to say about the limits
 
