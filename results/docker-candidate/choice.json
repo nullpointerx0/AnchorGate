@@ -1,0 +1,81 @@
+{
+  "manifest": "0913d3ec9d9784efd82ae3126d74503bf6be8e8b",
+  "calibration_cycle": "cycle-03",
+  "choice": "b",
+  "trials": {
+    "a": [
+      {
+        "shift": -40,
+        "wrong_way": 0,
+        "mean_client_error": 0.14285714285714285,
+        "clients": 8
+      },
+      {
+        "shift": -23,
+        "wrong_way": 0,
+        "mean_client_error": 0.14285714285714285,
+        "clients": 8
+      },
+      {
+        "shift": 0,
+        "wrong_way": 0,
+        "mean_client_error": 0.017857142857142856,
+        "clients": 8
+      },
+      {
+        "shift": 23,
+        "wrong_way": 0,
+        "mean_client_error": 0.09740259740259741,
+        "clients": 8
+      },
+      {
+        "shift": 40,
+        "wrong_way": 0,
+        "mean_client_error": 0.09740259740259741,
+        "clients": 8
+      }
+    ],
+    "b": [
+      {
+        "shift": -40,
+        "wrong_way": 0,
+        "mean_client_error": 0.0,
+        "clients": 8
+      },
+      {
+        "shift": -23,
+        "wrong_way": 0,
+        "mean_client_error": 0.0,
+        "clients": 8
+      },
+      {
+        "shift": 0,
+        "wrong_way": 0,
+        "mean_client_error": 0.0,
+        "clients": 8
+      },
+      {
+        "shift": 23,
+        "wrong_way": 0,
+        "mean_client_error": 0.03409090909090909,
+        "clients": 8
+      },
+      {
+        "shift": 40,
+        "wrong_way": 0,
+        "mean_client_error": 0.11363636363636363,
+        "clients": 8
+      }
+    ]
+  },
+  "criteria": {
+    "a": [
+      0,
+      0.09967532467532467
+    ],
+    "b": [
+      0,
+      0.02954545454545454
+    ]
+  }
+}
