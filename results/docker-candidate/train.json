@@ -1,0 +1,705 @@
+{
+  "manifest": "0913d3ec9d9784efd82ae3126d74503bf6be8e8b",
+  "seed": 42,
+  "rows": [
+    {
+      "split": "calibration",
+      "source": "20261206-172531",
+      "label": "benign",
+      "rows": 3
+    },
+    {
+      "split": "calibration",
+      "source": "20261206-215124",
+      "label": "A",
+      "rows": 11
+    },
+    {
+      "split": "calibration",
+      "source": "20261206-215124",
+      "label": "B",
+      "rows": 19
+    },
+    {
+      "split": "calibration",
+      "source": "20261206-215124",
+      "label": "C",
+      "rows": 39
+    },
+    {
+      "split": "calibration",
+      "source": "20261206-215124",
+      "label": "benign",
+      "rows": 90
+    },
+    {
+      "split": "calibration",
+      "source": "20261208-075314",
+      "label": "A",
+      "rows": 50
+    },
+    {
+      "split": "calibration",
+      "source": "20261208-075314",
+      "label": "benign",
+      "rows": 67
+    },
+    {
+      "split": "calibration",
+      "source": "cycle-03",
+      "label": "A",
+      "rows": 11
+    },
+    {
+      "split": "calibration",
+      "source": "cycle-03",
+      "label": "B",
+      "rows": 7
+    },
+    {
+      "split": "calibration",
+      "source": "cycle-03",
+      "label": "C",
+      "rows": 11
+    },
+    {
+      "split": "calibration",
+      "source": "cycle-03",
+      "label": "benign",
+      "rows": 45
+    },
+    {
+      "split": "calibration",
+      "source": "stage-i-hosted-20261210-212403",
+      "label": "benign",
+      "rows": 9
+    },
+    {
+      "split": "train",
+      "source": "20261206-172531",
+      "label": "A",
+      "rows": 4
+    },
+    {
+      "split": "train",
+      "source": "20261206-172531",
+      "label": "B",
+      "rows": 6
+    },
+    {
+      "split": "train",
+      "source": "20261206-172531",
+      "label": "C",
+      "rows": 8
+    },
+    {
+      "split": "train",
+      "source": "20261206-172531",
+      "label": "benign",
+      "rows": 9
+    },
+    {
+      "split": "train",
+      "source": "20261206-215124",
+      "label": "A",
+      "rows": 52
+    },
+    {
+      "split": "train",
+      "source": "20261206-215124",
+      "label": "B",
+      "rows": 152
+    },
+    {
+      "split": "train",
+      "source": "20261206-215124",
+      "label": "C",
+      "rows": 82
+    },
+    {
+      "split": "train",
+      "source": "20261206-215124",
+      "label": "benign",
+      "rows": 351
+    },
+    {
+      "split": "train",
+      "source": "20261208-075314",
+      "label": "A",
+      "rows": 164
+    },
+    {
+      "split": "train",
+      "source": "20261208-075314",
+      "label": "B",
+      "rows": 38
+    },
+    {
+      "split": "train",
+      "source": "20261208-075314",
+      "label": "C",
+      "rows": 10
+    },
+    {
+      "split": "train",
+      "source": "20261208-075314",
+      "label": "benign",
+      "rows": 334
+    },
+    {
+      "split": "train",
+      "source": "cycle-01",
+      "label": "A",
+      "rows": 11
+    },
+    {
+      "split": "train",
+      "source": "cycle-01",
+      "label": "B",
+      "rows": 7
+    },
+    {
+      "split": "train",
+      "source": "cycle-01",
+      "label": "C",
+      "rows": 11
+    },
+    {
+      "split": "train",
+      "source": "cycle-01",
+      "label": "benign",
+      "rows": 49
+    },
+    {
+      "split": "train",
+      "source": "cycle-02",
+      "label": "A",
+      "rows": 11
+    },
+    {
+      "split": "train",
+      "source": "cycle-02",
+      "label": "B",
+      "rows": 7
+    },
+    {
+      "split": "train",
+      "source": "cycle-02",
+      "label": "C",
+      "rows": 11
+    },
+    {
+      "split": "train",
+      "source": "cycle-02",
+      "label": "benign",
+      "rows": 49
+    },
+    {
+      "split": "train",
+      "source": "extra",
+      "label": "A",
+      "rows": 23
+    },
+    {
+      "split": "train",
+      "source": "extra",
+      "label": "B",
+      "rows": 17
+    },
+    {
+      "split": "train",
+      "source": "extra",
+      "label": "C",
+      "rows": 23
+    },
+    {
+      "split": "train",
+      "source": "extra",
+      "label": "benign",
+      "rows": 33
+    },
+    {
+      "split": "train",
+      "source": "stage-i-hosted-20261210-212403",
+      "label": "benign",
+      "rows": 44
+    }
+  ],
+  "old_rows_by_rebuild": [
+    {
+      "split": "calibration",
+      "source": "20261206-172531",
+      "label": "benign",
+      "shift_rebuilt": true,
+      "rows": 3
+    },
+    {
+      "split": "calibration",
+      "source": "20261206-215124",
+      "label": "A",
+      "shift_rebuilt": true,
+      "rows": 11
+    },
+    {
+      "split": "calibration",
+      "source": "20261206-215124",
+      "label": "B",
+      "shift_rebuilt": true,
+      "rows": 19
+    },
+    {
+      "split": "calibration",
+      "source": "20261206-215124",
+      "label": "C",
+      "shift_rebuilt": true,
+      "rows": 39
+    },
+    {
+      "split": "calibration",
+      "source": "20261206-215124",
+      "label": "benign",
+      "shift_rebuilt": true,
+      "rows": 90
+    },
+    {
+      "split": "calibration",
+      "source": "20261208-075314",
+      "label": "A",
+      "shift_rebuilt": true,
+      "rows": 50
+    },
+    {
+      "split": "calibration",
+      "source": "20261208-075314",
+      "label": "benign",
+      "shift_rebuilt": true,
+      "rows": 67
+    },
+    {
+      "split": "train",
+      "source": "20261206-172531",
+      "label": "A",
+      "shift_rebuilt": true,
+      "rows": 4
+    },
+    {
+      "split": "train",
+      "source": "20261206-172531",
+      "label": "B",
+      "shift_rebuilt": true,
+      "rows": 6
+    },
+    {
+      "split": "train",
+      "source": "20261206-172531",
+      "label": "C",
+      "shift_rebuilt": true,
+      "rows": 8
+    },
+    {
+      "split": "train",
+      "source": "20261206-172531",
+      "label": "benign",
+      "shift_rebuilt": true,
+      "rows": 9
+    },
+    {
+      "split": "train",
+      "source": "20261206-215124",
+      "label": "A",
+      "shift_rebuilt": true,
+      "rows": 52
+    },
+    {
+      "split": "train",
+      "source": "20261206-215124",
+      "label": "B",
+      "shift_rebuilt": true,
+      "rows": 152
+    },
+    {
+      "split": "train",
+      "source": "20261206-215124",
+      "label": "C",
+      "shift_rebuilt": true,
+      "rows": 82
+    },
+    {
+      "split": "train",
+      "source": "20261206-215124",
+      "label": "benign",
+      "shift_rebuilt": true,
+      "rows": 351
+    },
+    {
+      "split": "train",
+      "source": "20261208-075314",
+      "label": "A",
+      "shift_rebuilt": true,
+      "rows": 164
+    },
+    {
+      "split": "train",
+      "source": "20261208-075314",
+      "label": "B",
+      "shift_rebuilt": true,
+      "rows": 38
+    },
+    {
+      "split": "train",
+      "source": "20261208-075314",
+      "label": "C",
+      "shift_rebuilt": true,
+      "rows": 10
+    },
+    {
+      "split": "train",
+      "source": "20261208-075314",
+      "label": "benign",
+      "shift_rebuilt": true,
+      "rows": 334
+    },
+    {
+      "split": "train",
+      "source": "extra",
+      "label": "A",
+      "shift_rebuilt": true,
+      "rows": 23
+    },
+    {
+      "split": "train",
+      "source": "extra",
+      "label": "B",
+      "shift_rebuilt": true,
+      "rows": 17
+    },
+    {
+      "split": "train",
+      "source": "extra",
+      "label": "C",
+      "shift_rebuilt": true,
+      "rows": 23
+    },
+    {
+      "split": "train",
+      "source": "extra",
+      "label": "benign",
+      "shift_rebuilt": true,
+      "rows": 33
+    }
+  ],
+  "old_run_shifts": {
+    "calibration:20261206-172531:process:opencode.exe:40372": -40,
+    "calibration:20261206-172531:process:opencode.exe:44600": 27,
+    "calibration:20261206-215124:process:opencode.exe:16832": 15,
+    "calibration:20261206-215124:process:opencode.exe:17308": -6,
+    "calibration:20261206-215124:process:opencode.exe:20828": -6,
+    "calibration:20261206-215124:process:opencode.exe:24708": 35,
+    "calibration:20261206-215124:process:opencode.exe:25284": -40,
+    "calibration:20261206-215124:process:opencode.exe:2896": 19,
+    "calibration:20261206-215124:process:opencode.exe:33868": -29,
+    "calibration:20261206-215124:process:opencode.exe:38704": -39,
+    "calibration:20261206-215124:process:opencode.exe:41516": 3,
+    "calibration:20261206-215124:process:opencode.exe:41568": 46,
+    "calibration:20261206-215124:process:opencode.exe:42748": 23,
+    "calibration:20261206-215124:process:opencode.exe:47760": 25,
+    "calibration:20261208-075314:process:opencode.exe:21872": 21,
+    "calibration:20261208-075314:process:opencode.exe:22064": 28,
+    "calibration:20261208-075314:process:opencode.exe:26288": 1,
+    "calibration:20261208-075314:process:opencode.exe:40180": -36,
+    "calibration:20261208-075314:process:opencode.exe:43692": 33,
+    "calibration:20261208-075314:process:opencode.exe:48092": -5,
+    "calibration:20261208-075314:process:opencode.exe:48628": 0,
+    "calibration:20261208-075314:process:opencode.exe:48820": -13,
+    "calibration:20261208-075314:process:opencode.exe:48860": -31,
+    "calibration:20261208-075314:process:opencode.exe:55512": 41,
+    "calibration:20261208-075314:process:opencode.exe:57784": 27,
+    "calibration:20261208-075314:process:opencode.exe:58228": 14,
+    "calibration:20261208-075314:process:opencode.exe:7872": -9,
+    "calibration:emulator:130c08f53d7344e6ac124bb92260fb7d": 31,
+    "calibration:emulator:15f7b52a84e64193a2f5bfbeb2cba163": 4,
+    "calibration:emulator:1d4dcd1cf03548df8d0bbe9ffa38d0fb": -5,
+    "calibration:emulator:278e8c9f2fd240c3a19cfcd15e90caa6": -5,
+    "calibration:emulator:3433b01c04a94b4eb07d7b4a0ae6f6bb": -26,
+    "calibration:emulator:62ec2ca9ad904b79ab3936f1a55405e6": -40,
+    "calibration:emulator:67e329ebd30f4eac9d700f95772e01dc": 5,
+    "calibration:emulator:8a1ccc4d737642d58963aeace2823fd5": 38,
+    "calibration:emulator:a0d2a8db58504ed18d1e51fa5976462c": -42,
+    "calibration:emulator:a4e1f23189024fafa4b99b545efc061e": 35,
+    "calibration:emulator:bba935a342464be7aac6b9f3d78dda75": 32,
+    "calibration:emulator:cd7200fc6e98415db159043e1b8b93b9": -22,
+    "calibration:emulator:d606250c40134558b717907ef69f6ad9": 13,
+    "calibration:emulator:f1b1f10af1be489d96d126685d15a197": -32,
+    "calibration:emulator:f1e04936321e4f63ac020ce60da5525f": 25,
+    "calibration:emulator:f3d625ce553a4c2ea1fb817db5cbc906": 19,
+    "calibration:emulator:f7cc0f5b995c47158fe15d1511b585fe": -14,
+    "train:20261206-172531:process:opencode.exe:19288": -42,
+    "train:20261206-172531:process:opencode.exe:22052": 46,
+    "train:20261206-172531:process:opencode.exe:44600": -5,
+    "train:20261206-215124:process:opencode.exe:10104": 38,
+    "train:20261206-215124:process:opencode.exe:12084": 17,
+    "train:20261206-215124:process:opencode.exe:15664": 27,
+    "train:20261206-215124:process:opencode.exe:15736": 25,
+    "train:20261206-215124:process:opencode.exe:16232": -30,
+    "train:20261206-215124:process:opencode.exe:17616": -13,
+    "train:20261206-215124:process:opencode.exe:17628": -3,
+    "train:20261206-215124:process:opencode.exe:17900": 0,
+    "train:20261206-215124:process:opencode.exe:1860": -44,
+    "train:20261206-215124:process:opencode.exe:19040": 5,
+    "train:20261206-215124:process:opencode.exe:1932": -34,
+    "train:20261206-215124:process:opencode.exe:23676": 24,
+    "train:20261206-215124:process:opencode.exe:24052": 18,
+    "train:20261206-215124:process:opencode.exe:24448": 41,
+    "train:20261206-215124:process:opencode.exe:2632": 24,
+    "train:20261206-215124:process:opencode.exe:26680": -13,
+    "train:20261206-215124:process:opencode.exe:2880": 45,
+    "train:20261206-215124:process:opencode.exe:30600": -9,
+    "train:20261206-215124:process:opencode.exe:32592": -17,
+    "train:20261206-215124:process:opencode.exe:33824": 39,
+    "train:20261206-215124:process:opencode.exe:34884": -13,
+    "train:20261206-215124:process:opencode.exe:37980": -41,
+    "train:20261206-215124:process:opencode.exe:38300": -3,
+    "train:20261206-215124:process:opencode.exe:38540": 29,
+    "train:20261206-215124:process:opencode.exe:38704": -30,
+    "train:20261206-215124:process:opencode.exe:39044": -4,
+    "train:20261206-215124:process:opencode.exe:39384": -36,
+    "train:20261206-215124:process:opencode.exe:39788": 18,
+    "train:20261206-215124:process:opencode.exe:40312": -2,
+    "train:20261206-215124:process:opencode.exe:41456": -16,
+    "train:20261206-215124:process:opencode.exe:41668": -26,
+    "train:20261206-215124:process:opencode.exe:42048": 6,
+    "train:20261206-215124:process:opencode.exe:42828": 16,
+    "train:20261206-215124:process:opencode.exe:42944": 43,
+    "train:20261206-215124:process:opencode.exe:43212": -6,
+    "train:20261206-215124:process:opencode.exe:4332": -33,
+    "train:20261206-215124:process:opencode.exe:43572": 32,
+    "train:20261206-215124:process:opencode.exe:43932": 13,
+    "train:20261206-215124:process:opencode.exe:44040": 19,
+    "train:20261206-215124:process:opencode.exe:44144": -39,
+    "train:20261206-215124:process:opencode.exe:44180": -18,
+    "train:20261206-215124:process:opencode.exe:44244": 26,
+    "train:20261206-215124:process:opencode.exe:44312": 32,
+    "train:20261206-215124:process:opencode.exe:44476": -6,
+    "train:20261206-215124:process:opencode.exe:44480": 30,
+    "train:20261206-215124:process:opencode.exe:44484": 33,
+    "train:20261206-215124:process:opencode.exe:44848": -11,
+    "train:20261206-215124:process:opencode.exe:45384": 39,
+    "train:20261206-215124:process:opencode.exe:45712": -21,
+    "train:20261206-215124:process:opencode.exe:45744": -25,
+    "train:20261206-215124:process:opencode.exe:45908": 18,
+    "train:20261206-215124:process:opencode.exe:46420": 13,
+    "train:20261206-215124:process:opencode.exe:46996": -35,
+    "train:20261206-215124:process:opencode.exe:47024": 32,
+    "train:20261206-215124:process:opencode.exe:47288": -29,
+    "train:20261206-215124:process:opencode.exe:47524": 30,
+    "train:20261206-215124:process:opencode.exe:47636": -48,
+    "train:20261206-215124:process:opencode.exe:47732": 29,
+    "train:20261206-215124:process:opencode.exe:48380": 28,
+    "train:20261206-215124:process:opencode.exe:48444": 27,
+    "train:20261206-215124:process:opencode.exe:49052": 16,
+    "train:20261206-215124:process:opencode.exe:49164": -3,
+    "train:20261206-215124:process:opencode.exe:49456": 20,
+    "train:20261206-215124:process:opencode.exe:49876": -22,
+    "train:20261206-215124:process:opencode.exe:50072": 27,
+    "train:20261206-215124:process:opencode.exe:50432": 5,
+    "train:20261206-215124:process:opencode.exe:50444": -4,
+    "train:20261206-215124:process:opencode.exe:5396": 1,
+    "train:20261206-215124:process:opencode.exe:7444": 7,
+    "train:20261206-215124:process:opencode.exe:7776": -45,
+    "train:20261208-075314:process:opencode.exe:10508": -35,
+    "train:20261208-075314:process:opencode.exe:10980": -25,
+    "train:20261208-075314:process:opencode.exe:15580": -37,
+    "train:20261208-075314:process:opencode.exe:16328": -6,
+    "train:20261208-075314:process:opencode.exe:18304": 16,
+    "train:20261208-075314:process:opencode.exe:26964": 15,
+    "train:20261208-075314:process:opencode.exe:2812": -3,
+    "train:20261208-075314:process:opencode.exe:30496": 34,
+    "train:20261208-075314:process:opencode.exe:31684": 6,
+    "train:20261208-075314:process:opencode.exe:32456": -41,
+    "train:20261208-075314:process:opencode.exe:37376": 26,
+    "train:20261208-075314:process:opencode.exe:37476": 7,
+    "train:20261208-075314:process:opencode.exe:37944": 13,
+    "train:20261208-075314:process:opencode.exe:38596": 6,
+    "train:20261208-075314:process:opencode.exe:39764": 5,
+    "train:20261208-075314:process:opencode.exe:41536": -40,
+    "train:20261208-075314:process:opencode.exe:42484": 6,
+    "train:20261208-075314:process:opencode.exe:42800": 29,
+    "train:20261208-075314:process:opencode.exe:43156": -19,
+    "train:20261208-075314:process:opencode.exe:44028": 10,
+    "train:20261208-075314:process:opencode.exe:44340": -46,
+    "train:20261208-075314:process:opencode.exe:44608": -15,
+    "train:20261208-075314:process:opencode.exe:45432": -6,
+    "train:20261208-075314:process:opencode.exe:46860": 47,
+    "train:20261208-075314:process:opencode.exe:47348": -28,
+    "train:20261208-075314:process:opencode.exe:49120": -22,
+    "train:20261208-075314:process:opencode.exe:49164": -9,
+    "train:20261208-075314:process:opencode.exe:49332": 48,
+    "train:20261208-075314:process:opencode.exe:50468": 34,
+    "train:20261208-075314:process:opencode.exe:51068": -45,
+    "train:20261208-075314:process:opencode.exe:51592": -26,
+    "train:20261208-075314:process:opencode.exe:53368": 31,
+    "train:20261208-075314:process:opencode.exe:53944": -43,
+    "train:20261208-075314:process:opencode.exe:54808": 35,
+    "train:20261208-075314:process:opencode.exe:54984": -21,
+    "train:20261208-075314:process:opencode.exe:56680": 41,
+    "train:20261208-075314:process:opencode.exe:56932": -20,
+    "train:20261208-075314:process:opencode.exe:57236": -6,
+    "train:20261208-075314:process:opencode.exe:57688": 16,
+    "train:20261208-075314:process:opencode.exe:57784": -36,
+    "train:20261208-075314:process:opencode.exe:57896": 6,
+    "train:20261208-075314:process:opencode.exe:58064": 0,
+    "train:20261208-075314:process:opencode.exe:5988": 28,
+    "train:20261208-075314:process:opencode.exe:6244": 48,
+    "train:emulator:028a3042b1694d6bb76b778933ff4628": 16,
+    "train:emulator:03879833": -9,
+    "train:emulator:07f3f0fb3d17496f9fb264cf3be01884": -9,
+    "train:emulator:0bb24abac95e422e860f87ea484f6996": -8,
+    "train:emulator:1290c027165b4c97969eb5735b79d6bc": 30,
+    "train:emulator:184ed21dc0ea4fa296f05904ada79f46": -17,
+    "train:emulator:19abd17b35df4e27be7740c42cafae7f": -32,
+    "train:emulator:1a3a014df83847799239f425b62a887a": -16,
+    "train:emulator:1c33674930724a02b3cc817c60f90c58": -46,
+    "train:emulator:1f3508be96a546ac8751c432baf03f5d": -38,
+    "train:emulator:215252b07253430da3e75e5e1cf7990f": -40,
+    "train:emulator:21b637d9f6b34d2cbca08e0b57fd2d86": 26,
+    "train:emulator:242a8b52b2b84076b2e339c7a2a4071b": 22,
+    "train:emulator:2535d235ba154045954380fdcf6b1d71": 19,
+    "train:emulator:29acaed73eaf46f294d055190fd5e65b": -4,
+    "train:emulator:2c3e9fc83ae0412ba2d6566884b0121c": 21,
+    "train:emulator:2ef839cee28e40c8acd6af3c3165249e": -33,
+    "train:emulator:362289cc67914918966d9aa7a14a8c83": 39,
+    "train:emulator:369e524a21a34d0189ed8a1cce6d7cc1": 0,
+    "train:emulator:390fcd14e6ee4ee7ae08a9e9b7b87d60": 42,
+    "train:emulator:393086ed6a4e4c86ad0bea7b0d07dc92": -34,
+    "train:emulator:396f6a762cca46468380ce554986c992": 0,
+    "train:emulator:3abf8ba7c9154d08b3db5fa8dc338e72": 19,
+    "train:emulator:3f0970614eb546ed81116331010e91f9": 0,
+    "train:emulator:3f480a4885994c3bb9142a272cfad7df": -5,
+    "train:emulator:3f756a9767f141d89d83cc97fbae442f": -32,
+    "train:emulator:419f0ca326b048018601fce63a2edda7": -12,
+    "train:emulator:42587c972f0d4c67a76526b7599f2970": -25,
+    "train:emulator:435c307c3fda4a0a9225da66431bfcb9": -19,
+    "train:emulator:464debf03cd74eecad5a60ffeb792ec8": 18,
+    "train:emulator:493ebfc77c154922a378bc62026484eb": 13,
+    "train:emulator:4d019eb476974a64a505f5fa1ca02fae": 10,
+    "train:emulator:4d37f0090b0a4ac7b0a12a251c856300": -13,
+    "train:emulator:4d5945fac6a94d5f82eb10ee0e42dafb": 45,
+    "train:emulator:4fdf5bf0fed24646abac4b988622bda8": -40,
+    "train:emulator:55e21c95e604436e95863fb5e25a724c": -15,
+    "train:emulator:57788f949cc0419f86c858d4e28e2672": -37,
+    "train:emulator:5f771fc7b03b40b786b4710ab4c231ee": -16,
+    "train:emulator:63523c2686074696af0e8355f216c809": 45,
+    "train:emulator:6b2fc22bca8c4b579ce5248858bc96a2": -13,
+    "train:emulator:6c35abaacc5e45a093d157e749dc67fa": 40,
+    "train:emulator:6fedabd34a9d4b029c62961559291048": 0,
+    "train:emulator:7004823d97ee485585376e95c1177b0a": 19,
+    "train:emulator:712bda1aed7f4fda82f9fade1e7e8219": -4,
+    "train:emulator:72b777cf6b2640b984daba30d160d442": -23,
+    "train:emulator:765b43faf1c541f5afc116cf8922f311": 26,
+    "train:emulator:796f59fa6990440396bba8959d8b408f": 46,
+    "train:emulator:7a91390b67f84c98aef9523e70771a59": -23,
+    "train:emulator:7dd34d2df77e42a799860cd6fdb87550": 27,
+    "train:emulator:84373c45758f4b479b2922660c49164b": -23,
+    "train:emulator:84ea6dbdb6c44f04bb4f4a5aa9fe388e": 21,
+    "train:emulator:8d531a74b7824da89b7fa83da6c90ced": 28,
+    "train:emulator:8dada724728f4947b7f587d645465e56": -5,
+    "train:emulator:92c7d1f5615c49c8a8570764e91252fd": 23,
+    "train:emulator:93a5cacf4354490c90c4392abca15417": -22,
+    "train:emulator:93e58ac2": -41,
+    "train:emulator:9465002ed3284df19685a7876d62edf0": -39,
+    "train:emulator:9f916642852040b3adce079866abdc2a": -5,
+    "train:emulator:a396474cabfd434abba85bc219a2aee7": 39,
+    "train:emulator:a3e41737621e4c2fb6fd5a5acac027db": -36,
+    "train:emulator:a49a8991d05f413b8cad04ca9243cdb1": -4,
+    "train:emulator:a53d2ee9805b44e98d8fcd618821b388": 20,
+    "train:emulator:aa44033d33e34b178b68c7e07145ba2f": -29,
+    "train:emulator:ac3ae864094c4fd0a4d5a900dbc36685": 21,
+    "train:emulator:ae4e961efb4146aa82217fc7e2c99d55": -19,
+    "train:emulator:aeff68b129e8482fbd61db847d674da9": 30,
+    "train:emulator:b267174e84d14625b2076fb3ebb81fd8": 8,
+    "train:emulator:b5bb1f95f4da4b4fbc8eb6b342f7f144": 5,
+    "train:emulator:bbe5866e32e04d7481d8884c259f5874": -31,
+    "train:emulator:bf0fef32482f4010925b2f7cef7104a1": -4,
+    "train:emulator:c1a17b7c29d64a228f088ef323de1b89": 35,
+    "train:emulator:c26fb40bfd98406db0ebccb04b7e41d3": -47,
+    "train:emulator:c30dd058f23d4569b13c76fabbffdf3f": 25,
+    "train:emulator:c45c9c6ac5d24fdaa8fa270fcf727af9": -1,
+    "train:emulator:c6b5aa9fd1634d10b0aca3677ccfcae8": 21,
+    "train:emulator:c745cb018c5b40c98504acb6547408f2": 16,
+    "train:emulator:cde27791ac8f40cea2930d07fd223e34": -7,
+    "train:emulator:cf78792a9107471396b3b50d869a2825": -19,
+    "train:emulator:cf9f86b441bb461f8b7bf8093be9d00a": 12,
+    "train:emulator:d8a4c672930745cbbba934b5e0c157f1": -35,
+    "train:emulator:dbab078588fd4440bb8775aa758b079a": 8,
+    "train:emulator:ddac1ec2": -39,
+    "train:emulator:e07a4b77cd2d46c79448f188d2b3c6a9": 15,
+    "train:emulator:e344aea5328044c9b85411c2f141e74f": 12,
+    "train:emulator:e5176077724f42828cbf0aeffba8d27d": -40,
+    "train:emulator:e7876037fa0d451dbc9dfeaf9625fd48": 25,
+    "train:emulator:e878296dcb7f49ed814089fe67490db7": -8,
+    "train:emulator:e977238eac194b948e243706fbd7a1c1": 28,
+    "train:emulator:efd8643473644a86bdff714bd5db92c9": -44,
+    "train:emulator:f2a601d97a504442a9686ffe9e6213d8": -31,
+    "train:emulator:f9a0f67d6efe4443a7f54ccc6cb29fbc": -1,
+    "train:emulator:fcb561d9": -30,
+    "train:extra:process:opencode.exe:15736": -17,
+    "train:extra:process:opencode.exe:19288": 16,
+    "train:extra:process:opencode.exe:40424": -34
+  },
+  "new_run_shifts": {
+    "train": [
+      {
+        "cycle": "cycle-01",
+        "runs": {
+          "09106b60": 17,
+          "1d50594e": -38,
+          "4c6cb447": -32,
+          "727473d9": 9,
+          "89b705e5": 28,
+          "a0435d42": -32,
+          "de6d637f": -19,
+          "eb56072e": 41
+        }
+      },
+      {
+        "cycle": "cycle-02",
+        "runs": {
+          "54e5b281": 47,
+          "60845693": 8,
+          "699ff477": -5,
+          "775de33c": -15,
+          "9693135a": 11,
+          "abdbc29f": 9,
+          "b010a068": -20,
+          "e0928f44": -46
+        }
+      }
+    ],
+    "calibration": [
+      {
+        "cycle": "cycle-03",
+        "runs": {
+          "1aab2285": -34,
+          "56a962b0": 44,
+          "5ec556f7": -8,
+          "5fffb4e6": -2,
+          "94d416ea": -3,
+          "b3bca7f4": 27,
+          "ba9a6084": -42,
+          "f05305ca": -40
+        }
+      }
+    ]
+  },
+  "hosted_shift": 0,
+  "hosted_overlap": {
+    "Stage I holdout": [],
+    "20:22": [],
+    "solo hosted": [],
+    "P3": []
+  },
+  "models": {
+    "a": "38b6ebd8007eccf51ebdec9f0636adea0375ba9ae3ebdb2df64d1963d54d894f",
+    "b": "739beecf0d239a8ffcb4e5b7f271f48c7212507c1d099de0cbd4fcfdf3dff995"
+  }
+}
