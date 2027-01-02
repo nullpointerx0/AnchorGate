@@ -69,7 +69,7 @@ Add the evasive variants from the adversarial ladder (timing mimic, structure mi
 
 ## 3. Training data rules
 
-- Train, calibration and test sets are disjoint **by time** and, for generalisation protocols, by framework or provider.
+- P4 uses collection-specific time cuts and assigns each emulator run as a unit. Benign processes can cross splits. Framework and provider holdouts apply to their respective generalisation protocols.
 - Calibration data is never used for fitting model weights.
 - Class balance: report counts; use class weights rather than oversampling duplicates.
 - Seeds: report mean ± std over 3 seeds for every learned model.
@@ -79,6 +79,10 @@ Add the evasive variants from the adversarial ladder (timing mimic, structure mi
 - M1: joblib bundle (scikit-learn available on the Pi).
 - M2 + M3: export to ONNX (`torch.onnx.export`, opset ≥ 17) and wrap with an object exposing `predict_proba` over a session table, so the bundle contract in API.md section 1.5 still holds.
 - Budget on the Pi: one 60 s window for all active clients processed in under 60 s (measured in E7).
+
+### Demo model
+
+After Ollama changed from 0.40.19 to 0.40.26, streamed replies grew by 23 bytes, and both the demo and evaluation models recognised emulator A in 0 of 20 Docker test sessions (17 undecided, 3 called C, none called benign). The detector depends on the server version's exact reply size: a candidate retrained on recordings from the new version recognised 19 of 20 on the same laptop and setup that supplied its training cycles, and a further 40-byte increase dropped it to 6 of 20.
 
 ## 5. Metrics recorded by `train`
 

@@ -57,7 +57,7 @@ Without the filter, attributing the uploads makes the demo model worse on B: cal
 ## Before citing
 
 - **Model:** these are final decisions of the live demo model, `stage-i-hosted-candidate.joblib`. The paper's main tables in [results/p6](../p6/RESULTS.md) use the earlier baseline model, trained without hosted sessions. Its final-decision false-alarm rate is 0.4% (1/275), against 0.7% (2/275) here. Do not mix the two sets.
-- **L1, L2 and L3 are in-sample:** the demo model was trained on every look-alike row. A, B, C, ordinary benign and the hosted sessions were not used to fit or calibrate it.
+- **L1, L2 and L3 are in-sample:** the demo model was trained on every look-alike row. The A, B, C, ordinary benign and P3 hosted test session IDs were excluded from fitting and calibration. In the historical split, 13 of 329 stored group keys cross splits, all benign OpenCode. Of 275 benign Test 1 sessions, 37 share a stored process key with training (24) or calibration (13). Removing those 37 leaves 413 sessions. Final macro-F1 goes from 0.8801 to 0.8805 for the evaluation model and from 0.8695 to 0.8714 for the demo model. Shared connections link one more benign session. Removing all 38 gives the same scores to four decimals. All attack predictions are unchanged.
 - **Correlation:** sessions are 60 s windows and neighbouring windows of one run are related, so the counts are not independent samples.
 - **Hosted and ordinary benign under "uploads attributed":** equal to "recorded" by construction, because only lab uploads were re-owned.
 

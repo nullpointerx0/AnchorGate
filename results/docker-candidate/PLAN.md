@@ -80,6 +80,10 @@ Sessions from one run are not independent. Counts are given with the number of r
 
 ## Changes
 
+2 January 2027, after the split overlap audit:
+
+- The exclusions apply to Test 1 session IDs. Old rows use the stored emulator run ID or collection/executable/PID key. Some historical fit rows share OpenCode keys or connections with Test 1. In the historical split, 13 of 329 stored group keys cross splits, all benign OpenCode. Of 275 benign Test 1 sessions, 37 share a stored process key with training (24) or calibration (13). Removing those 37 leaves 413 sessions. Final macro-F1 goes from 0.8801 to 0.8805 for the evaluation model and from 0.8695 to 0.8714 for the demo model. Shared connections link one more benign session. Removing all 38 gives the same scores to four decimals. All attack predictions are unchanged.
+
 1 January 2027, 20:20, before any recording:
 
 - The dry run uses all eight clients for about 80 to 90 s each. It is never used for training, calibration or testing.
